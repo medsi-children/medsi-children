@@ -13,45 +13,6 @@
   <link rel="shortcut icon" href="/favicon.ico">
   <link rel="apple-touch-icon" href="/apple-touch-icon2.png">
   <link rel="manifest" href="/tutors-manifest.json">
-  <link rel="stylesheet" href="/chat-overlay/overlay.css?v=20260905-production">
-  <link rel="stylesheet" href="/chat-overlay/educator-exact.css?v=20261117-reply-excerpt-1">
-  <link rel="stylesheet" href="/chat-overlay/overlay-fixes.css?v=20260905-production">
-  <link rel="stylesheet" href="/tutors/full-web.css?v=20260905-production">
-  <link rel="stylesheet" href="/tutors/full-web-fixes.css?v=20261103-inline-format-warning-1">
-  <link rel="stylesheet" href="/tutors/layout-stability.css?v=20260905-production">
-  <link rel="stylesheet" href="/tutors/dashboard-ui.css?v=20261005-therapy-wrap-1">
-  <link rel="stylesheet" href="/tutors/chat-ui.css?v=20260907-1">
-  <link rel="stylesheet" href="/tutors/report-ui.css?v=20260907-1">
-  <link rel="stylesheet" href="/tutors/chat-opening.css?v=20260907-1">
-  <link rel="stylesheet" href="/chat-overlay/composer-ui.css?v=20260907-1">
-  <link rel="stylesheet" href="/chat-overlay/media-ui.css?v=20260907-1">
-  <link rel="stylesheet" href="/chat-overlay/gallery-ui.css?v=20261125-spinner-1">
-  <link rel="stylesheet" href="/chat-overlay/chat-motion-ui.css?v=20260907-1">
-  <link rel="stylesheet" href="/chat-overlay/chat-surface-ui.css?v=20260907-1">
-  <link rel="stylesheet" href="/chat-overlay/chat-list-ui.css?v=20260911-delete-1">
-  <link rel="stylesheet" href="/chat-overlay/chat-peek.css?v=20261020-3">
-  <link rel="stylesheet" href="/tutors/phone-cards-ui.css?v=20261105-no-delete-2">
-  <link rel="stylesheet" href="/parents/bot-character.css?v=20261003-2">
-  <link rel="stylesheet" href="/parents/smart-bot-widget.css?v=20261005-1">
-  <link rel="stylesheet" href="/tutors/assistant.css?v=20261015-no-context-assistant-1">
-  <link rel="stylesheet" href="/tutors/qr-code.css?v=20261005-3">
-  <link rel="stylesheet" href="/tutors/next-settings.css?v=20261119-feedback-1">
-  <link rel="stylesheet" href="/tutors/parent-directory.css?v=20261117-clean-cards-1">
-  <link rel="stylesheet" href="/tutors/report-clarify.css?v=20261110-single-question-2">
-  <link rel="stylesheet" href="/tutors/home-card-concept-v4.css?v=20261105-concept-cards-1">
-  <link rel="preload" as="image" href="/parents/blob.webp" fetchpriority="high">
-  <link rel="preload" as="image" href="/tutors/medsi-bot-qr.svg" fetchpriority="high">
-  <style>
-    .educator-logo{width:96px!important;height:45px!important;margin-bottom:2px!important}
-    .educator-logo span:nth-child(1){width:28px!important;height:28px!important;left:0!important;bottom:0!important;top:auto!important}
-    .educator-logo span:nth-child(2){width:22px!important;height:22px!important;left:23px!important;top:0!important;bottom:auto!important}
-    .educator-logo span:nth-child(3){width:19px!important;height:19px!important;left:45px!important;top:20px!important;bottom:auto!important}
-    .educator-logo span:nth-child(4){width:16px!important;height:16px!important;left:66px!important;top:4px!important;bottom:auto!important}
-    .educator-logo span:nth-child(5){width:12px!important;height:12px!important;left:84px!important;top:24px!important;bottom:auto!important}
-    .auth-gate.checking #authForm{display:none!important}
-    .auth-checking{text-align:center;color:var(--muted);line-height:1.45}
-    .auth-checking p{margin:14px 0 0}
-  </style>
   <script>
     (function(){
       // Only recover before the work surface opens. Never reload a running
@@ -65,7 +26,7 @@
         '/tutors/live-chat-refresh.js','/tutors/report-ui.js',
         '/tutors/full-web.css','/chat-overlay/overlay.css','/chat-overlay/educator-exact.css'
       ];
-      var failed=false,domReady=false,launch=null,ready=false,recoveryTimer=0,watchdog=0;
+      var failed=false,domReady=false,launch=null,ready=false,recoveryTimer=0,watchdog=0,timedOut=false;
       var key='medsi_tutor_boot_retry_v1';
       function pathOf(value){try{return new URL(value,location.href).pathname}catch(_){return ''}}
       function started(){return ready||window.medsiTutorBootReady||!!(document.body&&document.body.dataset.started==='1')}
@@ -81,12 +42,12 @@
         }catch(_){return 0}
       }
       function recover(){
-        if(started()||recoveryTimer)return;
+        if(started()||recoveryTimer||navigator.onLine===false)return;
         var attempt=reserveAttempt();
         if(attempt){
           recoveryTimer=setTimeout(function(){
             recoveryTimer=0;
-            if(!started())location.reload();
+            if(!started()&&navigator.onLine!==false)location.reload();
           },attempt===1?1500:4000);
           return;
         }
@@ -138,17 +99,61 @@
       window.addEventListener('error',function(event){
         var node=event.target;
         if(started()||!node)return;
-        if(critical.indexOf(pathOf(node.src||node.href||''))!==-1)failed=true;
+        if(critical.indexOf(pathOf(event.filename||node.src||node.href||''))!==-1)failed=true;
       },true);
       document.addEventListener('DOMContentLoaded',function(){
         domReady=true;
         setTimeout(finish,0);
       },{once:true});
-      watchdog=setTimeout(recover,35000);
-      window.addEventListener('online',function(){if(!started()&&domReady)finish()});
-      window.addEventListener('pageshow',function(event){if(event.persisted&&!started()&&domReady)finish()});
+      watchdog=setTimeout(function(){timedOut=true;recover()},35000);
+      function resume(){
+        if(started())return;
+        if(domReady)finish();
+        else if(timedOut)recover();
+      }
+      window.addEventListener('online',resume);
+      window.addEventListener('pageshow',function(event){if(event.persisted)resume()});
     })();
   </script>
+  <link rel="stylesheet" href="/chat-overlay/overlay.css?v=20260905-production">
+  <link rel="stylesheet" href="/chat-overlay/educator-exact.css?v=20261117-reply-excerpt-1">
+  <link rel="stylesheet" href="/chat-overlay/overlay-fixes.css?v=20260905-production">
+  <link rel="stylesheet" href="/tutors/full-web.css?v=20260905-production">
+  <link rel="stylesheet" href="/tutors/full-web-fixes.css?v=20261103-inline-format-warning-1">
+  <link rel="stylesheet" href="/tutors/layout-stability.css?v=20260905-production">
+  <link rel="stylesheet" href="/tutors/dashboard-ui.css?v=20261005-therapy-wrap-1">
+  <link rel="stylesheet" href="/tutors/chat-ui.css?v=20260907-1">
+  <link rel="stylesheet" href="/tutors/report-ui.css?v=20260907-1">
+  <link rel="stylesheet" href="/tutors/chat-opening.css?v=20260907-1">
+  <link rel="stylesheet" href="/chat-overlay/composer-ui.css?v=20260907-1">
+  <link rel="stylesheet" href="/chat-overlay/media-ui.css?v=20260907-1">
+  <link rel="stylesheet" href="/chat-overlay/gallery-ui.css?v=20261125-spinner-1">
+  <link rel="stylesheet" href="/chat-overlay/chat-motion-ui.css?v=20260907-1">
+  <link rel="stylesheet" href="/chat-overlay/chat-surface-ui.css?v=20260907-1">
+  <link rel="stylesheet" href="/chat-overlay/chat-list-ui.css?v=20260911-delete-1">
+  <link rel="stylesheet" href="/chat-overlay/chat-peek.css?v=20261020-3">
+  <link rel="stylesheet" href="/tutors/phone-cards-ui.css?v=20261105-no-delete-2">
+  <link rel="stylesheet" href="/parents/bot-character.css?v=20261003-2">
+  <link rel="stylesheet" href="/parents/smart-bot-widget.css?v=20261005-1">
+  <link rel="stylesheet" href="/tutors/assistant.css?v=20261015-no-context-assistant-1">
+  <link rel="stylesheet" href="/tutors/qr-code.css?v=20261005-3">
+  <link rel="stylesheet" href="/tutors/next-settings.css?v=20261119-feedback-1">
+  <link rel="stylesheet" href="/tutors/parent-directory.css?v=20261117-clean-cards-1">
+  <link rel="stylesheet" href="/tutors/report-clarify.css?v=20261110-single-question-2">
+  <link rel="stylesheet" href="/tutors/home-card-concept-v4.css?v=20261105-concept-cards-1">
+  <link rel="preload" as="image" href="/parents/blob.webp" fetchpriority="high">
+  <link rel="preload" as="image" href="/tutors/medsi-bot-qr.svg" fetchpriority="high">
+  <style>
+    .educator-logo{width:96px!important;height:45px!important;margin-bottom:2px!important}
+    .educator-logo span:nth-child(1){width:28px!important;height:28px!important;left:0!important;bottom:0!important;top:auto!important}
+    .educator-logo span:nth-child(2){width:22px!important;height:22px!important;left:23px!important;top:0!important;bottom:auto!important}
+    .educator-logo span:nth-child(3){width:19px!important;height:19px!important;left:45px!important;top:20px!important;bottom:auto!important}
+    .educator-logo span:nth-child(4){width:16px!important;height:16px!important;left:66px!important;top:4px!important;bottom:auto!important}
+    .educator-logo span:nth-child(5){width:12px!important;height:12px!important;left:84px!important;top:24px!important;bottom:auto!important}
+    .auth-gate.checking #authForm{display:none!important}
+    .auth-checking{text-align:center;color:var(--muted);line-height:1.45}
+    .auth-checking p{margin:14px 0 0}
+  </style>
   <script defer src="/notify-client.js?v=20261124-chat-order-1"></script>
   <script defer src="/tutors/push-auth.js?v=20261117-device-test-1"></script>
   <script defer src="/chat-overlay/transport.js?v=20261031-session-list-recovery-1"></script>

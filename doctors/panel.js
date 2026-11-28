@@ -8,6 +8,8 @@
     if(text)element.textContent=text;
     return element;
   };
+  const entry=new URLSearchParams(location.search);
+  const fromTutors=entry.get('view')==='patients'&&entry.get('from')==='tutors';
   let screen='screenChoose';
   const titles={screenChoose:'Медси Бот',screenPhones:'Телефоны родителей',screenPatients:'Список пациентов',screenTherapy:'Психотерапия'};
   function setStatus(name,message){
@@ -49,7 +51,11 @@
   function enter(){
     hidden('tutorAuthGate',true);
     hidden('doctorWorkspace',false);
-    show('screenChoose');
+    if(fromTutors){
+      id('patientBack').setAttribute('aria-label','В панель воспитателей');
+      show('screenPatients');
+      loadPatients();
+    }else show('screenChoose');
   }
   async function restore(){
     try{await request('/session');enter();}
@@ -368,7 +374,12 @@
     }
     show('screenTherapy');
   };
-  document.querySelectorAll('[data-home]').forEach(button=>{button.onclick=()=>show('screenChoose');});
+  document.querySelectorAll('[data-home]').forEach(button=>{
+    button.onclick=()=>{
+      if(fromTutors&&button.id==='patientBack'){location.replace('/tutors');return}
+      show('screenChoose');
+    };
+  });
   let attempt;
   id('therapyForm').onsubmit=async event=>{
     event.preventDefault();

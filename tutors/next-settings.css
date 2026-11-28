@@ -70,6 +70,10 @@ body.medsi-report-library-open {overflow:hidden}
 .medsi-reports-refresh {justify-self:end;min-width:44px;font-size:25px}
 .medsi-reports-back:focus-visible,.medsi-reports-refresh:focus-visible {outline:2px solid #4fbfc8;outline-offset:2px}
 .medsi-reports-switch {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:7px;background:#eaf4f7;border:1px solid #e3eff2;border-radius:20px}
+/* Four educator report tabs on desktop; retain the two-column touch layout. */
+@media (min-width:850px) and (hover:hover) and (pointer:fine) {
+  html[data-assistant-role="educator"] .medsi-reports-switch {grid-template-columns:repeat(4,minmax(0,1fr))}
+}
 .medsi-reports-switch button {
   appearance:none;display:flex;align-items:center;justify-content:center;gap:10px;min-width:0;
   min-height:52px;padding:9px 9px;border:0;border-radius:14px;background:transparent;cursor:pointer;

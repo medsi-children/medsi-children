@@ -29,7 +29,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.doesNotMatch(css,/dark layered Settings tiles/);
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
-  assert.match(html,/next-settings\.css\?v=20261119-feedback-1/);
+  assert.match(html,/next-settings\.css\?v=20261128-desktop-report-tabs-1/);
   assert.match(html,/next-settings\.js\?v=20261121-report-headers-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
@@ -351,4 +351,14 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/stopRosterPolling\(\);\s*\/\/ Return to the settings cards/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
   assert.match(html,/next-settings\.js\?v=20261121-report-headers-1/);
+});
+
+test('educator report tabs use four columns only on wide desktop layouts',()=>{
+  const css=read('tutors/next-settings.css'),html=read('tutors.html');
+  assert.match(html,/<html[^>]*data-assistant-role="educator"/);
+  assert.match(css,/\.medsi-reports-switch\s*\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(css,/@media \(min-width:850px\) and \(hover:hover\) and \(pointer:fine\)\s*\{\s*html\[data-assistant-role="educator"\] \.medsi-reports-switch\s*\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)\}\s*\}/);
+  assert.match(css,/@media\(max-width:650px\)\s*\{[\s\S]*?\.medsi-reports-switch button\{min-height:48px/);
+  const doctor=read('doctors.html');
+  assert.doesNotMatch(doctor,/<html[^>]*data-assistant-role="educator"/);
 });

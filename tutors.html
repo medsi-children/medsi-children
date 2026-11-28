@@ -80,6 +80,16 @@
         script.src=src;
         document.head.appendChild(script);
       }
+      var assistantStarted=false;
+      function startAssistant(){
+        if(assistantStarted)return;
+        assistantStarted=true;
+        // Start as soon as the menu DOM exists, alongside the deferred core
+        // scripts. Neither the assistant nor its retry can block core startup.
+        loadOptional('/tutors/assistant.js?v=20261105-interface-2',function(){
+          if(window.MedsiTutorAssistant)loadOptional('/parents/smart-bot-widget.js?v=20261128-therapy-report-kind-1');
+        });
+      }
       function finish(){
         if(!domReady||started())return;
         if(!launch||failed||!coreAvailable()){recover();return}
@@ -88,14 +98,8 @@
         if(retry)retry.classList.add('hidden');
         ready=true;resetAttempts();
         launch();
-        // The optional assistant cannot delay or prevent chat/report startup.
-        setTimeout(function(){
-          loadOptional('/tutors/assistant.js?v=20261105-interface-2',function(){
-            if(window.MedsiTutorAssistant)loadOptional('/parents/smart-bot-widget.js?v=20261128-therapy-report-kind-1');
-          });
-        },500);
       }
-      window.MedsiTutorBoot={start:function(callback){launch=callback;finish()}};
+      window.MedsiTutorBoot={start:function(callback){launch=callback;finish()},startAssistant:startAssistant};
       window.addEventListener('error',function(event){
         var node=event.target;
         if(started()||!node)return;
@@ -141,6 +145,8 @@
   <link rel="stylesheet" href="/tutors/parent-directory.css?v=20261117-clean-cards-1">
   <link rel="stylesheet" href="/tutors/report-clarify.css?v=20261110-single-question-2">
   <link rel="stylesheet" href="/tutors/home-card-concept-v4.css?v=20261105-concept-cards-1">
+  <link rel="preload" as="script" href="/tutors/assistant.js?v=20261105-interface-2">
+  <link rel="preload" as="script" href="/parents/smart-bot-widget.js?v=20261128-therapy-report-kind-1">
   <link rel="preload" as="image" href="/parents/blob.webp" fetchpriority="high">
   <link rel="preload" as="image" href="/tutors/medsi-bot-qr.svg" fetchpriority="high">
   <style>
@@ -309,6 +315,7 @@
     <img src="/tutors/medsi-bot-qr.svg" alt="QR-код для подключения Медси Бота родителями">
   </div>
 
+  <script>window.MedsiTutorBoot.startAssistant();</script>
   <script defer src="/tutors/report-validation.js?v=20261125-age-heading-1"></script>
   <script defer src="/tutors/qr-code.js?v=20261005-1"></script>
   <script defer src="/tutors/report-clarify.js?v=20261110-single-question-2"></script>

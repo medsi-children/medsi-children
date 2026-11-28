@@ -53,13 +53,101 @@
     .auth-checking p{margin:14px 0 0}
   </style>
   <script>
-    setTimeout(function(){
-        if(window.medsiTutorBootReady)return;
+    (function(){
+      // Only recover before the work surface opens. Never reload a running
+      // panel, discard an editor draft, or retry a report/message write.
+      var critical=[
+        '/tutors/full-web.js','/tutors/report-validation.js','/tutors/report-clarify.js',
+        '/chat-overlay/transport.js','/chat-overlay/overlay-core.js',
+        '/chat-overlay/educator-chat.js','/chat-overlay/educator-new-chat.js',
+        '/parents/smart-bot.js','/chat-overlay/gallery-ui.js',
+        '/chat-overlay/chat-list-ui.js','/chat-overlay/composer-ui.js',
+        '/tutors/live-chat-refresh.js','/tutors/report-ui.js',
+        '/tutors/full-web.css','/chat-overlay/overlay.css','/chat-overlay/educator-exact.css'
+      ];
+      var failed=false,domReady=false,launch=null,ready=false,recoveryTimer=0,watchdog=0;
+      var key='medsi_tutor_boot_retry_v1';
+      function pathOf(value){try{return new URL(value,location.href).pathname}catch(_){return ''}}
+      function started(){return ready||window.medsiTutorBootReady||!!(document.body&&document.body.dataset.started==='1')}
+      function resetAttempts(){try{sessionStorage.removeItem(key)}catch(_){}}
+      function reserveAttempt(){
+        try{
+          var now=Date.now(),state=JSON.parse(sessionStorage.getItem(key)||'null');
+          if(!state||!Number.isFinite(state.since)||now<state.since||now-state.since>120000)state={since:now,count:0};
+          if(state.count>=2)return 0;
+          state.count++;
+          sessionStorage.setItem(key,JSON.stringify(state));
+          return state.count;
+        }catch(_){return 0}
+      }
+      function recover(){
+        if(started()||recoveryTimer)return;
+        var attempt=reserveAttempt();
+        if(attempt){
+          recoveryTimer=setTimeout(function(){
+            recoveryTimer=0;
+            if(!started())location.reload();
+          },attempt===1?1500:4000);
+          return;
+        }
+        // Retain the pre-existing last-resort screen, only after recovery
+        // is exhausted. No technical codes or new controls.
         var text=document.getElementById('authCheckingText');
         var retry=document.getElementById('authRetry');
         if(text)text.textContent='Не удалось полностью загрузить панель. Проверьте соединение и обновите страницу.';
         if(retry)retry.classList.remove('hidden');
-    },12000);
+      }
+      function has(obj,method){return !!obj&&typeof obj[method]==='function'}
+      function coreAvailable(){
+        var t=window.MedsiOverlayTransport;
+        return has(t,'chats')&&has(t,'thread')&&has(t,'parents')&&has(t,'sendMessage')&&
+          has(t,'reportSubmit')&&has(t,'reportStatus')&&
+          has(window.MedsiChatOverlay,'create')&&has(window.MedsiEducatorOverlayChat,'mount')&&
+          window.MedsiEducatorOverlayChat.__medsiNewChatWrapped===true&&
+          has(window.MedsiReportValidation,'validate')&&has(window.MedsiReportClarifier,'prepare')&&
+          has(window.MedsiChatGallery,'render')&&has(window.MedsiChatListUI,'install')&&
+          has(window.MedsiComposerUI,'install')&&!!window.MedsiQuickReplies;
+      }
+      function loadOptional(src,next,attempt){
+        var script=document.createElement('script');
+        script.async=true;
+        script.onload=function(){if(next)next()};
+        script.onerror=function(){
+          script.remove();
+          if(!attempt)setTimeout(function(){loadOptional(src,next,1)},2000);
+        };
+        script.src=src;
+        document.head.appendChild(script);
+      }
+      function finish(){
+        if(!domReady||started())return;
+        if(!launch||failed||!coreAvailable()){recover();return}
+        clearTimeout(watchdog);clearTimeout(recoveryTimer);recoveryTimer=0;
+        var retry=document.getElementById('authRetry');
+        if(retry)retry.classList.add('hidden');
+        ready=true;resetAttempts();
+        launch();
+        // The optional assistant cannot delay or prevent chat/report startup.
+        setTimeout(function(){
+          loadOptional('/tutors/assistant.js?v=20261105-interface-2',function(){
+            if(window.MedsiTutorAssistant)loadOptional('/parents/smart-bot-widget.js?v=20261128-therapy-report-kind-1');
+          });
+        },500);
+      }
+      window.MedsiTutorBoot={start:function(callback){launch=callback;finish()}};
+      window.addEventListener('error',function(event){
+        var node=event.target;
+        if(started()||!node)return;
+        if(critical.indexOf(pathOf(node.src||node.href||''))!==-1)failed=true;
+      },true);
+      document.addEventListener('DOMContentLoaded',function(){
+        domReady=true;
+        setTimeout(finish,0);
+      },{once:true});
+      watchdog=setTimeout(recover,35000);
+      window.addEventListener('online',function(){if(!started()&&domReady)finish()});
+      window.addEventListener('pageshow',function(event){if(event.persisted&&!started()&&domReady)finish()});
+    })();
   </script>
   <script defer src="/notify-client.js?v=20261124-chat-order-1"></script>
   <script defer src="/tutors/push-auth.js?v=20261117-device-test-1"></script>
@@ -217,11 +305,9 @@
   </div>
 
   <script defer src="/tutors/report-validation.js?v=20261125-age-heading-1"></script>
-  <script defer src="/tutors/assistant.js?v=20261105-interface-2"></script>
   <script defer src="/tutors/qr-code.js?v=20261005-1"></script>
-  <script defer src="/parents/smart-bot-widget.js?v=20261128-therapy-report-kind-1"></script>
   <script defer src="/tutors/report-clarify.js?v=20261110-single-question-2"></script>
-  <script defer src="/tutors/full-web.js?v=20261125-report-receipt-1"></script>
+  <script defer src="/tutors/full-web.js?v=20261128-critical-startup-1"></script>
   <script defer src="/tutors/page-scroll.js?v=20260907-1"></script>
   <script defer src="/tutors/report-ui.js?v=20260907-1"></script>
   <script defer src="/tutors/chat-opening.js?v=20260907-1"></script>

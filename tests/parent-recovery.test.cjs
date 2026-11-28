@@ -380,3 +380,61 @@ test('photo viewer close crosses stay centered regardless of iOS glyph baseline'
   assert.match(parentHtml,/chat-overlay\/gallery-ui\.css\?v=20261125-spinner-1/);
   assert.match(educatorHtml,/chat-overlay\/gallery-ui\.css\?v=20261125-spinner-1/);
 });
+
+test('educator startup keeps chat and report prerequisites mandatory, assistant optional, and recovers before opening the menu',()=>{
+  const html=fs.readFileSync(path.join(root,'tutors.html'),'utf8');
+  const source=html.match(/<script>\s*(\(function\(\)\{[\s\S]*?\}\)\(\);)\s*<\/script>/)?.[1];
+  assert.ok(source);
+  const main=fs.readFileSync(path.join(root,'tutors/full-web.js'),'utf8');
+  assert.match(main,/MedsiTutorBoot\.start\(launch\)/);
+  assert.doesNotMatch(html,/<script defer src="\/(?:tutors\/assistant|parents\/smart-bot-widget)\.js/);
+  function harness(storage=new Map()){
+    const timers=new Map(),events={},docEvents={},scripts=[],classes=new Set(['hidden']);
+    let n=0,reloads=0,launches=0;
+    const stub=()=>{},window={
+      addEventListener:(type,fn)=>{events[type]=fn},
+      MedsiOverlayTransport:{chats:stub,thread:stub,parents:stub,sendMessage:stub,reportSubmit:stub,reportStatus:stub},
+      MedsiChatOverlay:{create:stub},MedsiEducatorOverlayChat:{mount:stub,__medsiNewChatWrapped:true},
+      MedsiReportValidation:{validate:stub},MedsiReportClarifier:{prepare:stub},
+      MedsiChatGallery:{render:stub},MedsiChatListUI:{install:stub},MedsiComposerUI:{install:stub},MedsiQuickReplies:{}
+    };
+    const text={textContent:'Загружаем панель…'},retry={classList:{add:x=>classes.add(x),remove:x=>classes.delete(x)}};
+    const document={body:{dataset:{}},getElementById:id=>id==='authCheckingText'?text:retry,
+      addEventListener:(type,fn)=>{docEvents[type]=fn},createElement:()=>({remove(){}}),
+      head:{appendChild(script){scripts.push(script)}}};
+    const location={href:'https://example.test/tutors',reload(){reloads++}};
+    vm.runInNewContext(source,{window,document,location,URL,Date,
+      sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+      setTimeout:(fn,ms)=>{timers.set(++n,{fn,ms});return n},clearTimeout:id=>timers.delete(id)});
+    const run=ms=>{const item=[...timers].find(([,t])=>t.ms===ms);assert.ok(item,'Missing timer '+ms);timers.delete(item[0]);item[1].fn()};
+    const open=()=>{window.MedsiTutorBoot.start(()=>{launches++;window.medsiTutorBootReady=true;document.body.dataset.started='1'});docEvents.DOMContentLoaded();run(0)};
+    return {window,document,events,run,open,scripts,classes,text,timers,storage,get launches(){return launches},get reloads(){return reloads}};
+  }
+  const healthy=harness();healthy.open();
+  assert.equal(healthy.launches,1);assert.equal(healthy.scripts.length,0);
+  assert.equal(healthy.classes.has('hidden'),true);
+  healthy.run(500);assert.match(healthy.scripts[0].src,/tutors\/assistant\.js/);
+  healthy.scripts[0].onerror();healthy.run(2000);
+  assert.equal(healthy.scripts.length,2);
+  healthy.window.MedsiTutorAssistant={};healthy.scripts[1].onload();
+  assert.match(healthy.scripts[2].src,/smart-bot-widget\.js/);
+  healthy.events.online();assert.equal(healthy.reloads,0);assert.equal(healthy.launches,1);
+  for(const missing of ['MedsiOverlayTransport','MedsiReportValidation','MedsiReportClarifier','MedsiEducatorOverlayChat']){
+    const broken=harness();delete broken.window[missing];broken.open();
+    assert.equal(broken.launches,0);assert.equal(broken.classes.has('hidden'),true);
+    broken.run(1500);assert.equal(broken.reloads,1);
+    assert.equal(broken.scripts.length,0);
+  }
+  const shared=new Map(),first=harness(shared);
+  first.events.error({target:{src:'https://example.test/chat-overlay/educator-new-chat.js?v=1'}});
+  first.open();first.run(1500);assert.equal(first.reloads,1);
+  const second=harness(shared);delete second.window.MedsiOverlayTransport;second.open();second.run(4000);
+  assert.equal(second.reloads,1);
+  const last=harness(shared);delete last.window.MedsiOverlayTransport;last.open();
+  assert.equal(last.launches,0);assert.equal(last.classes.has('hidden'),false);
+  assert.equal(last.reloads,0);
+  const restored=harness(shared);restored.open();assert.equal(restored.launches,1);assert.equal(shared.size,0);
+  const slow=harness();slow.run(35000);slow.open();
+  assert.equal(slow.launches,1);assert.equal(slow.reloads,0);
+  assert.ok(![...slow.timers.values()].some(t=>t.ms===1500));
+});

@@ -47,14 +47,17 @@ export function createDoctorsRouter(services, env) {
     return res.json({ok:true});
   });
 
-  // The educator shortcut is read-only and authenticates using the existing
-  // educator login token. It never issues or accepts a doctor cookie as a substitute.
+  // Read-only shortcut uses the same role-checked worker token as educator
+  // chats. The old login-token header is retained only for cached clients.
   const educatorRead=fn=>async(req,res)=>{
     try{
-      const token=String(req.get('X-Medsi-Tutor-Session')||'');
-      if(!token||token.length>8192||!services.sessions?.verifyTutor ||
-        !await services.sessions.verifyTutor(token))
-        return fail(res,401,'Войдите в панель воспитателей.');
+      const token=String(req.get('X-Medsi-Chat-Session')||'');
+      const legacy=String(req.get('X-Medsi-Tutor-Session')||'');
+      const auth=token&&token.length<=8192&&services.sessions?.verifyWorker
+        ?await services.sessions.verifyWorker(token):null;
+      const allowed=token?auth?.role==='educator'&&!auth.preview:
+        !!(legacy&&legacy.length<=8192&&services.sessions?.verifyTutor&&await services.sessions.verifyTutor(legacy));
+      if(!allowed)return fail(res,401,'Войдите в панель воспитателей.');
       return res.json(await fn(req));
     }catch{return fail(res,503,'Сервис временно недоступен.');}
   };

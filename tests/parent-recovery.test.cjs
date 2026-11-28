@@ -385,6 +385,7 @@ test('educator startup keeps chat and report prerequisites mandatory, assistant 
   const html=fs.readFileSync(path.join(root,'tutors.html'),'utf8');
   const source=html.match(/<script>\s*(\(function\(\)\{[\s\S]*?\}\)\(\);)\s*<\/script>/)?.[1];
   assert.ok(source);
+  assert.ok(html.indexOf('window.MedsiTutorBoot=')<html.indexOf('<link rel="stylesheet"'), 'Recovery must start before blocking stylesheet downloads');
   const main=fs.readFileSync(path.join(root,'tutors/full-web.js'),'utf8');
   assert.match(main,/MedsiTutorBoot\.start\(launch\)/);
   assert.doesNotMatch(html,/<script defer src="\/(?:tutors\/assistant|parents\/smart-bot-widget)\.js/);
@@ -403,12 +404,13 @@ test('educator startup keeps chat and report prerequisites mandatory, assistant 
       addEventListener:(type,fn)=>{docEvents[type]=fn},createElement:()=>({remove(){}}),
       head:{appendChild(script){scripts.push(script)}}};
     const location={href:'https://example.test/tutors',reload(){reloads++}};
-    vm.runInNewContext(source,{window,document,location,URL,Date,
+    const navigator={onLine:true};
+    vm.runInNewContext(source,{window,document,location,URL,Date,navigator,
       sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
       setTimeout:(fn,ms)=>{timers.set(++n,{fn,ms});return n},clearTimeout:id=>timers.delete(id)});
     const run=ms=>{const item=[...timers].find(([,t])=>t.ms===ms);assert.ok(item,'Missing timer '+ms);timers.delete(item[0]);item[1].fn()};
     const open=()=>{window.MedsiTutorBoot.start(()=>{launches++;window.medsiTutorBootReady=true;document.body.dataset.started='1'});docEvents.DOMContentLoaded();run(0)};
-    return {window,document,events,run,open,scripts,classes,text,timers,storage,get launches(){return launches},get reloads(){return reloads}};
+    return {window,document,navigator,events,run,open,scripts,classes,text,timers,storage,get launches(){return launches},get reloads(){return reloads}};
   }
   const healthy=harness();healthy.open();
   assert.equal(healthy.launches,1);assert.equal(healthy.scripts.length,0);
@@ -434,6 +436,9 @@ test('educator startup keeps chat and report prerequisites mandatory, assistant 
   assert.equal(last.launches,0);assert.equal(last.classes.has('hidden'),false);
   assert.equal(last.reloads,0);
   const restored=harness(shared);restored.open();assert.equal(restored.launches,1);assert.equal(shared.size,0);
+  const offline=harness();offline.navigator.onLine=false;delete offline.window.MedsiOverlayTransport;offline.open();
+  assert.equal(offline.reloads,0);assert.equal(offline.storage.size,0);
+  offline.navigator.onLine=true;offline.events.online();offline.run(1500);assert.equal(offline.reloads,1);
   const slow=harness();slow.run(35000);slow.open();
   assert.equal(slow.launches,1);assert.equal(slow.reloads,0);
   assert.ok(![...slow.timers.values()].some(t=>t.ms===1500));

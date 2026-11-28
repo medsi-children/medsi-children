@@ -374,12 +374,12 @@ test('educator patient shortcut opens the doctors list after the existing sessio
   assert.match(panel,/await request\('\/login',\{body:\{login,password\}\}\);id\('tutorPassword'\)\.value='';enter\(\)/);
   const entry=panel.match(/  const entry=new URLSearchParams\(location\.search\);\n  const fromTutors=[^\n]+;/)?.[0];
   const enter=panel.slice(panel.indexOf('  function enter(){'),panel.indexOf('  async function restore(){'));
-  const requestSource=panel.slice(panel.indexOf('  function educatorToken(){'),panel.indexOf('  window.MedsiDoctors='));
-  assert.match(requestSource,/localStorage\.getItem\('medsi_tutor_session_v1'\)/);
-  assert.match(requestSource,/X-Medsi-Tutor-Session/);
+  const requestSource=panel.slice(panel.indexOf('  let renewedSession='),panel.indexOf('  window.MedsiDoctors='));
+  assert.match(requestSource,/medsi_d1_educator_session_v1/);
+  assert.match(requestSource,/X-Medsi-Chat-Session/);
   assert.match(requestSource,/fromTutors\?educatorPath\(path\):path/);
-  assert.match(requestSource,/response\.status===401&&fromTutors\)location\.replace\('\/tutors'\)/);
-  assert.match(panel,/if\(fromTutors\)\{\s*if\(error\.status===401\)return;/);
+  assert.doesNotMatch(requestSource,/location\.replace/);
+  assert.match(panel,/if\(fromTutors\)\{\s*hidden\('authForm',true\);/);
   assert.match(panel,/if\(fromTutors\)return;\s*const button=id\('tutorLoginBtn'\)/);
   assert.match(doctorHtml,/id="patientEntryBack"/);
   const back=panel.slice(panel.indexOf("  document.querySelectorAll('[data-home]')"),panel.indexOf('  let attempt;'));
@@ -400,22 +400,47 @@ test('educator patient shortcut opens the doctors list after the existing sessio
   }
 });
 
-test('patient shortcut uses the saved educator token and never calls doctor login or write routes',async()=>{
+
+test('patient shortcut uses chat session, renews once on rejection and never redirects or calls doctor writes',async()=>{
   const panel=read('doctors/panel.js');
-  const source=panel.slice(panel.indexOf('  function educatorToken(){'),panel.indexOf('  window.MedsiDoctors='));
-  const calls=[],redirects=[];
-  let status=200;
-  const request=new Function('fromTutors','localStorage','location','AbortSignal','fetch',source+';return request')(
-    true,{getItem:key=>{assert.equal(key,'medsi_tutor_session_v1');return 'existing-test-token'}},
-    {replace:url=>redirects.push(url),reload:()=>assert.fail('unexpected reload')},
-    {timeout:()=>null},async(url,opts)=>{calls.push({url,opts});return {status,ok:status===200,json:async()=>({ok:status===200})}});
-  await request('/session');
-  await request('/patients?includeHidden=1&refresh=1');
-  assert.deepEqual(calls.map(x=>x.url),['/doctors/api/educator-session','/doctors/api/educator-patients?includeHidden=1&refresh=1']);
-  assert.equal(calls[0].opts.headers['X-Medsi-Tutor-Session'],'existing-test-token');
+  const source=panel.slice(panel.indexOf('  let renewedSession='),panel.indexOf('  window.MedsiDoctors='));
+  function harness(initial,renewOK=true,rejectAll=false){
+    const calls=[],storage=new Map([['medsi_tutor_session_v1','saved-login']]);
+    if(initial)storage.set('medsi_d1_educator_session_v1',JSON.stringify(initial));
+    const request=new Function('fromTutors','localStorage','location','AbortController','fetch','setTimeout','clearTimeout',source+';return request')(
+      true,{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
+      {replace:()=>assert.fail('unexpected redirect'),reload:()=>assert.fail('unexpected reload')},
+      AbortController,async(url,opts)=>{
+        calls.push({url,opts});
+        if(url==='/__session/api'){
+          assert.deepEqual(JSON.parse(opts.body),{action:'api',method:'verifyTutorSession',args:['saved-login']});
+          return {status:200,ok:true,json:async()=>({ok:true,result:renewOK?
+            {ok:true,d1Session:{token:'renewed',expiresAt:Date.now()+86400000}}:{ok:false}})};
+        }
+        const token=opts.headers['X-Medsi-Chat-Session'];
+        const ok=!rejectAll&&['valid','renewed'].includes(token);
+        return {status:ok?200:401,ok,json:async()=>({ok})};
+      },setTimeout,clearTimeout);
+    return {request,calls};
+  }
+  const expiry=Date.now()+86400000;
+  const healthy=harness({token:'valid',expiresAt:expiry});
+  await healthy.request('/session');await healthy.request('/patients?includeHidden=1&refresh=1');
+  assert.deepEqual(healthy.calls.map(x=>x.url),['/doctors/api/educator-session','/doctors/api/educator-patients?includeHidden=1&refresh=1']);
   for(const path of ['/login','/discharge','/patient-visibility','/reports','/diagnostics','/phones','/psychology'])
-    await assert.rejects(request(path,{body:{}}),/Действие недоступно/);
-  assert.equal(calls.length,2);
-  status=401;await assert.rejects(request('/session'));
-  assert.deepEqual(redirects,['/tutors']);
+    await assert.rejects(healthy.request(path,{body:{}}),/Действие недоступно/);
+  assert.equal(healthy.calls.length,2);
+  const stale=harness({token:'rejected',expiresAt:expiry});
+  await stale.request('/session');await stale.request('/patients');
+  assert.deepEqual(stale.calls.map(x=>x.url),['/doctors/api/educator-session','/__session/api','/doctors/api/educator-session','/doctors/api/educator-patients']);
+  assert.equal(stale.calls.at(-1).opts.headers['X-Medsi-Chat-Session'],'renewed');
+  for(const initial of [null,{token:'expired',expiresAt:1}]){
+    const absent=harness(initial);await absent.request('/session');
+    assert.deepEqual(absent.calls.map(x=>x.url),['/__session/api','/doctors/api/educator-session']);
+  }
+  const denied=harness({token:'rejected',expiresAt:expiry},false);
+  await assert.rejects(denied.request('/session'),/Сохранённый вход/);
+  const rejected=harness({token:'rejected',expiresAt:expiry},true,true);
+  await assert.rejects(rejected.request('/session'));
+  assert.equal(rejected.calls.length,3);
 });

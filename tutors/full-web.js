@@ -405,5 +405,5 @@
       MedsiSmartBotWidget.navigate(actions[kind]);
     }
   });
-  window.medsiForgetCachedChatToken=()=>{safeRemove(D1_KEY);d1Session=null;return true};window.medsiLogoutTutor=()=>{clearAuth();location.reload()};window.medsiTutorBootReady=true;verifySaved();
+  window.medsiForgetCachedChatToken=()=>{safeRemove(D1_KEY);d1Session=null;return true};window.medsiLogoutTutor=()=>{clearAuth();location.reload()};const launch=()=>{window.medsiTutorBootReady=true;verifySaved()};if(window.MedsiTutorBoot)window.MedsiTutorBoot.start(launch);else launch();
 })();

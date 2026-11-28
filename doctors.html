@@ -42,7 +42,7 @@
   <script defer src="/tutors/qr-code.js?v=20261005-1"></script>
   <script defer src="/chat-overlay/gesture-navigation.js?v=20261126-doctors-1"></script>
   <script defer src="/tutors/phone-cards-ui.js"></script>
-  <script defer src="/doctors/panel.js?v=20261126-stable-dates-1"></script>
+  <script defer src="/doctors/panel.js?v=20261128-patient-shortcut-1"></script>
   <script defer src="/tutors/parent-directory.js?v=20261126-doctors-1"></script>
   <script defer src="/doctors/reports.js"></script>
 </head>
@@ -146,7 +146,7 @@
   <section id="screenPatients" class="medsi-tutor-reports hidden" aria-labelledby="patientTitle" tabindex="-1">
     <div class="medsi-reports-shell patient-shell">
       <header class="medsi-reports-header patient-header">
-        <button class="medsi-reports-back" type="button" data-home aria-label="В меню">←</button>
+        <button id="patientBack" class="medsi-reports-back" type="button" data-home aria-label="В меню">←</button>
         <h2 id="patientTitle">Список пациентов</h2>
         <button id="refreshPatients" class="medsi-reports-refresh" type="button" aria-label="Обновить список">↻</button>
       </header>

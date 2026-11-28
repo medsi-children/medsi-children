@@ -9,6 +9,7 @@ import express from 'express';
 import pg from 'pg';
 import {createPostgresSql} from '../src/connection.mjs';
 import {createDoctorsRouter} from '../app/doctors-router.mjs';
+import {createSessionService,signCompatibleWorkerSession} from '../app/session-auth.mjs';
 import {createDoctorsPlans,selectCurrentPlans} from '../app/doctors-plans.mjs';
 import {createDoctorsLocalDates} from '../app/doctors-local-dates.mjs';
 import {createDoctorsDiskRead,candidateFolder,candidateRootPlan,chooseReadOnlyPlan,nearAdmission,collectNestedPlans} from '../app/doctors-disk-read.mjs';
@@ -956,8 +957,15 @@ test('nested depth and smart write paths share the same boundary',async()=>{
 
 test('educator shortcut is authenticated separately and exposes only read-only visible patients',async t=>{
   const listCalls=[];
+  const secret='synthetic-key-that-is-more-than-32-characters';
+  const sessions=createSessionService({sql:{begin:async()=>({auth:{generation_id:'fixture',created_at:0},profile:{}})},
+    secret,login:'test',password:'test-pass',tutorVersion:'test-1'});
+  const valid=sessions.loginTutor('test','test-pass');
+  const parent=signCompatibleWorkerSession({role:'parent',phone10:'9000000000',authGeneration:'fixture',exp:Date.now()+86400000},secret);
+  const expired=signCompatibleWorkerSession({role:'educator',exp:Date.now()-1},secret);
+  const preview=signCompatibleWorkerSession({role:'parent',phone10:'9000000000',authGeneration:'fixture',preview:true,exp:Date.now()+86400000},secret);
   const service={
-    sessions:{verifyTutor:token=>token==='educator-valid'},
+    sessions,
     doctorsRoster:{list:async options=>{
       listCalls.push(options);
       return [
@@ -973,15 +981,16 @@ test('educator shortcut is authenticated separately and exposes only read-only v
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   await once(server,'listening');
   const base='http://127.0.0.1:'+server.address().port+'/doctors/api';
-  const headers={'X-Medsi-Tutor-Session':'educator-valid'};
+  const headers={'X-Medsi-Chat-Session':valid.d1Session.token};
   for(const endpoint of ['/educator-session','/educator-patients']){
-    for(const denied of [{},{'X-Medsi-Tutor-Session':'invalid'},{'X-Medsi-Chat-Session':'parent'}]){
+    for(const denied of [{},{'X-Medsi-Tutor-Session':'invalid'},{'X-Medsi-Chat-Session':parent},{'X-Medsi-Chat-Session':expired},{'X-Medsi-Chat-Session':preview},{'X-Medsi-Chat-Session':parent,'X-Medsi-Tutor-Session':valid.token}]){
       assert.equal((await fetch(base+endpoint,{headers:denied})).status,401);
     }
   }
   assert.equal(listCalls.length,0);
   const session=await fetch(base+'/educator-session',{headers});
   assert.equal(session.status,200);assert.equal(session.headers.get('set-cookie'),null);
+  assert.equal((await fetch(base+'/educator-session',{headers:{'X-Medsi-Tutor-Session':valid.token}})).status,200);
   const response=await fetch(base+'/educator-patients?includeHidden=1&refresh=1',{headers});
   assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
   assert.deepEqual(listCalls,[{refresh:true,includeHidden:false}]);

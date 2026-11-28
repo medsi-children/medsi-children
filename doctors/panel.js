@@ -35,8 +35,46 @@
     }
     window.scrollTo(0,0);
   }
+  // Use the same signed educator worker session as the chat and reports.
+  // The saved login token is only needed to renew an absent/rejected session.
+  let renewedSession=null,renewingSession=null;
+  function stored(key){try{return localStorage.getItem(key)||''}catch{return ''}}
   function educatorToken(){
-    try{return localStorage.getItem('medsi_tutor_session_v1')||''}catch{return ''}
+    try{
+      const session=renewedSession||JSON.parse(stored('medsi_d1_educator_session_v1')||'null');
+      return session?.token&&Number(session.expiresAt)>Date.now()+30000?session.token:'';
+    }catch{return ''}
+  }
+  function requestTimeout(ms){
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),ms);
+    return {signal:controller.signal,clear:()=>clearTimeout(timer)};
+  }
+  async function renewEducator(){
+    if(renewingSession)return renewingSession;
+    renewingSession=(async()=>{
+      const saved=stored('medsi_tutor_session_v1');
+      if(!saved)throw Object.assign(new Error('Сохранённый вход недоступен. Вернитесь в панель воспитателей.'),{status:401});
+      const deadline=requestTimeout(22000);
+      try{
+        const response=await fetch('/__session/api',{method:'POST',cache:'no-store',signal:deadline.signal,
+          headers:{'content-type':'text/plain;charset=UTF-8'},
+          body:JSON.stringify({action:'api',method:'verifyTutorSession',args:[saved]})});
+        const envelope=await response.json().catch(()=>null);
+        if(!response.ok||!envelope?.ok)throw Object.assign(new Error('Не удалось проверить сохранённый вход.'),{status:response.status});
+        const result=envelope.result;
+        const session=result?.d1Session||result?.session||(result?.token?result:null);
+        if(result?.ok===false||!session?.token||Number(session.expiresAt)<=Date.now())
+          throw Object.assign(new Error('Сохранённый вход недоступен. Вернитесь в панель воспитателей.'),{status:401});
+        renewedSession=session;
+        // Do not recreate a logged-out session if storage changed during renewal.
+        if(stored('medsi_tutor_session_v1')===saved){
+          try{localStorage.setItem('medsi_d1_educator_session_v1',JSON.stringify(session))}catch{}
+        }else throw Object.assign(new Error('Сохранённый вход завершился.'),{status:401});
+        return session.token;
+      }finally{deadline.clear()}
+    })().finally(()=>{renewingSession=null});
+    return renewingSession;
   }
   function educatorPath(path){
     if(path==='/session')return '/educator-session';
@@ -47,19 +85,26 @@
   async function request(path,{body,signal}={}){
     const endpoint=fromTutors?educatorPath(path):path;
     if(fromTutors&&(!endpoint||body))throw new Error('Действие недоступно.');
-    const headers=fromTutors?{'X-Medsi-Tutor-Session':educatorToken()}:
-      body?{'content-type':'application/json'}:{};
-    const response=await fetch('/doctors/api'+endpoint,{
-      method:body?'POST':'GET',cache:'no-store',
-      signal:signal||AbortSignal.timeout(18000),headers,
-      ...(body?{body:JSON.stringify(body)}:{})
-    });
-    const data=await response.json().catch(()=>null);
-    if(response.status===401&&fromTutors)location.replace('/tutors');
-    else if(response.status===401 && !['/session','/login'].includes(path))location.reload();
-    if(!response.ok || !data?.ok)
-      throw Object.assign(new Error(data?.message||'Сервис временно недоступен.'),{status:response.status});
-    return data;
+    let token=fromTutors?(educatorToken()||await renewEducator()):'';
+    for(let attempt=0;attempt<(fromTutors?2:1);attempt++){
+      const headers=fromTutors?{'X-Medsi-Chat-Session':token}:
+        body?{'content-type':'application/json'}:{};
+      const deadline=signal?null:requestTimeout(18000);
+      let response,data;
+      try{
+        response=await fetch('/doctors/api'+endpoint,{
+          method:body?'POST':'GET',cache:'no-store',
+          signal:signal||deadline.signal,headers,
+          ...(body?{body:JSON.stringify(body)}:{})
+        });
+        data=await response.json().catch(()=>null);
+      }finally{deadline?.clear()}
+      if(fromTutors&&response.status===401&&attempt===0){token=await renewEducator();continue}
+      if(!fromTutors&&response.status===401&&!['/session','/login'].includes(path))location.reload();
+      if(!response.ok||!data?.ok)
+        throw Object.assign(new Error(data?.message||'Сервис временно недоступен.'),{status:response.status});
+      return data;
+    }
   }
   window.MedsiDoctors={request};
   function enter(){
@@ -75,9 +120,10 @@
     try{await request('/session');enter();}
     catch(error){
       if(fromTutors){
-        if(error.status===401)return; // The request already returns to /tutors.
         hidden('authForm',true);
-        id('authCheckingText').textContent='Список пациентов временно недоступен.';
+        id('authCheckingText').textContent=error.status===401?
+          'Не удалось подтвердить сохранённый вход. Вернитесь в панель воспитателей.':
+          'Список пациентов временно недоступен.';
         hidden('authRetry',false);
         hidden('patientEntryBack',false);
         id('authChecking').querySelector('.boot-spinner').classList.add('hidden');

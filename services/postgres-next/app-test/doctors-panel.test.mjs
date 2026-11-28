@@ -953,3 +953,44 @@ test('nested depth and smart write paths share the same boundary',async()=>{
   assert.equal(allowedSmartPlanWritePath('disk:/Рабочая',folder+'/План.xlsx'),false);
   assert.equal(allowedPlanWritePath(root,folder+'/Вложенная/План.xlsx'),false);
 });
+
+test('educator shortcut is authenticated separately and exposes only read-only visible patients',async t=>{
+  const listCalls=[];
+  const service={
+    sessions:{verifyTutor:token=>token==='educator-valid'},
+    doctorsRoster:{list:async options=>{
+      listCalls.push(options);
+      return [
+        {id:'fixture-a',childName:'Test Patient',parents:[],admission:'2026-11-01',discharge:'2026-11-30',dischargeSource:'doctor',editable:true,hideable:true,revision:'private',diskWriteStatus:'pending'},
+        {id:'fixture-b',childName:'Hidden Patient',parents:[],hidden:true}
+      ];
+    }}
+  };
+  const app=express();
+  app.use('/doctors/api',createDoctorsRouter(service,{NEXT_TUTOR_LOGIN:'test',NEXT_TUTOR_PASSWORD:'test-pass',
+    NEXT_SESSION_SECRET:'synthetic-key-that-is-more-than-32-characters',DOCTORS_LOCAL_HTTP:'1'}));
+  const server=app.listen(0,'127.0.0.1');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  await once(server,'listening');
+  const base='http://127.0.0.1:'+server.address().port+'/doctors/api';
+  const headers={'X-Medsi-Tutor-Session':'educator-valid'};
+  for(const endpoint of ['/educator-session','/educator-patients']){
+    for(const denied of [{},{'X-Medsi-Tutor-Session':'invalid'},{'X-Medsi-Chat-Session':'parent'}]){
+      assert.equal((await fetch(base+endpoint,{headers:denied})).status,401);
+    }
+  }
+  assert.equal(listCalls.length,0);
+  const session=await fetch(base+'/educator-session',{headers});
+  assert.equal(session.status,200);assert.equal(session.headers.get('set-cookie'),null);
+  const response=await fetch(base+'/educator-patients?includeHidden=1&refresh=1',{headers});
+  assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.deepEqual(listCalls,[{refresh:true,includeHidden:false}]);
+  assert.deepEqual((await response.json()).patients,[{
+    id:'fixture-a',childName:'Test Patient',parents:[],admission:'2026-11-01',discharge:'2026-11-30',
+    dischargeSource:'doctor',editable:false,hideable:false
+  }]);
+  for(const endpoint of ['/session','/patients','/reports','/diagnostics','/parent-directory','/phones'])
+    assert.equal((await fetch(base+endpoint,{headers})).status,401);
+  for(const endpoint of ['/discharge','/patient-visibility','/psychology','/educator-patients'])
+    assert.equal((await fetch(base+endpoint,{method:'POST',headers:{...headers,'content-type':'application/json'},body:'{}'})).status,401);
+});

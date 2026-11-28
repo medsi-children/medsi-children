@@ -47,6 +47,28 @@ export function createDoctorsRouter(services, env) {
     return res.json({ok:true});
   });
 
+  // The educator shortcut is read-only and authenticates using the existing
+  // educator login token. It never issues or accepts a doctor cookie as a substitute.
+  const educatorRead=fn=>async(req,res)=>{
+    try{
+      const token=String(req.get('X-Medsi-Tutor-Session')||'');
+      if(!token||token.length>8192||!services.sessions?.verifyTutor ||
+        !await services.sessions.verifyTutor(token))
+        return fail(res,401,'Войдите в панель воспитателей.');
+      return res.json(await fn(req));
+    }catch{return fail(res,503,'Сервис временно недоступен.');}
+  };
+  router.get('/educator-session',educatorRead(()=>({ok:true})));
+  router.get('/educator-patients',educatorRead(async req=>({
+    ok:true,
+    patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:false}))
+      .filter(patient=>!patient.hidden)
+      .map(({id,childName,parents,admission,discharge,dischargeSource})=>({
+        id,childName,parents:parents||[],admission,discharge,dischargeSource,
+        editable:false,hideable:false
+      }))
+  })));
+
   router.use((req,res,next)=>{
     const token=req.get('cookie')?.split(/;\s*/u).find(v=>v.startsWith(COOKIE+'='))?.slice(COOKIE.length+1);
     const [expiry,signature,extra]=String(token || '').split('.');

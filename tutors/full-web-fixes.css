@@ -159,3 +159,10 @@ body:not([data-screen="screenChoose"]) .tutor-settings-open{display:none}
   line-height:1.5;
   white-space:pre-line;
 }
+
+/* Patient shortcut matches the gear without affecting its position or other screens. */
+.tutor-settings-open.tutor-patients-open{left:64px;box-sizing:border-box;text-decoration:none}
+.tutor-patients-open svg{display:block;width:32px;height:32px;opacity:.65;transition:opacity .18s ease}
+.tutor-patients-open:hover svg,.tutor-patients-open:focus-visible svg{opacity:1}
+@media(max-width:560px){.tutor-settings-open.tutor-patients-open{left:57px}}
+@media(prefers-reduced-motion:reduce){.tutor-patients-open svg{transition:none}}

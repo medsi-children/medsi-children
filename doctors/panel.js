@@ -8,6 +8,8 @@
     if(text)element.textContent=text;
     return element;
   };
+  const entry=new URLSearchParams(location.search);
+  const fromTutors=entry.get('view')==='patients'&&entry.get('from')==='tutors';
   let screen='screenChoose';
   const titles={screenChoose:'Медси Бот',screenPhones:'Телефоны родителей',screenPatients:'Список пациентов',screenTherapy:'Психотерапия'};
   function setStatus(name,message){
@@ -33,14 +35,28 @@
     }
     window.scrollTo(0,0);
   }
+  function educatorToken(){
+    try{return localStorage.getItem('medsi_tutor_session_v1')||''}catch{return ''}
+  }
+  function educatorPath(path){
+    if(path==='/session')return '/educator-session';
+    if(path==='/patients'||path.startsWith('/patients?'))
+      return '/educator-patients'+path.slice('/patients'.length);
+    return null;
+  }
   async function request(path,{body,signal}={}){
-    const response=await fetch('/doctors/api'+path,{
+    const endpoint=fromTutors?educatorPath(path):path;
+    if(fromTutors&&(!endpoint||body))throw new Error('Действие недоступно.');
+    const headers=fromTutors?{'X-Medsi-Tutor-Session':educatorToken()}:
+      body?{'content-type':'application/json'}:{};
+    const response=await fetch('/doctors/api'+endpoint,{
       method:body?'POST':'GET',cache:'no-store',
-      signal:signal||AbortSignal.timeout(18000),
-      ...(body?{body:JSON.stringify(body),headers:{'content-type':'application/json'}}:{})
+      signal:signal||AbortSignal.timeout(18000),headers,
+      ...(body?{body:JSON.stringify(body)}:{})
     });
     const data=await response.json().catch(()=>null);
-    if(response.status===401 && !['/session','/login'].includes(path))location.reload();
+    if(response.status===401&&fromTutors)location.replace('/tutors');
+    else if(response.status===401 && !['/session','/login'].includes(path))location.reload();
     if(!response.ok || !data?.ok)
       throw Object.assign(new Error(data?.message||'Сервис временно недоступен.'),{status:response.status});
     return data;
@@ -49,11 +65,24 @@
   function enter(){
     hidden('tutorAuthGate',true);
     hidden('doctorWorkspace',false);
-    show('screenChoose');
+    if(fromTutors){
+      id('patientBack').setAttribute('aria-label','В панель воспитателей');
+      show('screenPatients');
+      loadPatients();
+    }else show('screenChoose');
   }
   async function restore(){
     try{await request('/session');enter();}
     catch(error){
+      if(fromTutors){
+        if(error.status===401)return; // The request already returns to /tutors.
+        hidden('authForm',true);
+        id('authCheckingText').textContent='Список пациентов временно недоступен.';
+        hidden('authRetry',false);
+        hidden('patientEntryBack',false);
+        id('authChecking').querySelector('.boot-spinner').classList.add('hidden');
+        return;
+      }
       if(error.status===401){hidden('authChecking',true);hidden('authForm',false);return;}
       id('authCheckingText').textContent='Панель временно недоступна.';
       hidden('authRetry',false);
@@ -62,6 +91,7 @@
   }
   id('authForm').onsubmit=async event=>{
     event.preventDefault();
+    if(fromTutors)return;
     const button=id('tutorLoginBtn');
     if(button.disabled)return;
     const login=id('tutorLogin').value.trim(),password=id('tutorPassword').value;
@@ -368,7 +398,12 @@
     }
     show('screenTherapy');
   };
-  document.querySelectorAll('[data-home]').forEach(button=>{button.onclick=()=>show('screenChoose');});
+  document.querySelectorAll('[data-home]').forEach(button=>{
+    button.onclick=()=>{
+      if(fromTutors&&button.id==='patientBack'){location.replace('/tutors');return}
+      show('screenChoose');
+    };
+  });
   let attempt;
   id('therapyForm').onsubmit=async event=>{
     event.preventDefault();
@@ -394,5 +429,11 @@
     attempt=null;id('therapyText').value='';
     hidden('therapyDone',true);hidden('therapyForm',false);show('screenChoose');
   };
+  if(fromTutors){
+    id('patientEntryBack').onclick=()=>location.replace('/tutors');
+    hidden('authForm',true);
+    hidden('patientEntryBack',false);
+    id('tutorAuthGate').querySelector('.auth-subtitle').textContent='Список пациентов';
+  }
   restore();
 })();

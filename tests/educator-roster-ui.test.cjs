@@ -374,6 +374,14 @@ test('educator patient shortcut opens the doctors list after the existing sessio
   assert.match(panel,/await request\('\/login',\{body:\{login,password\}\}\);id\('tutorPassword'\)\.value='';enter\(\)/);
   const entry=panel.match(/  const entry=new URLSearchParams\(location\.search\);\n  const fromTutors=[^\n]+;/)?.[0];
   const enter=panel.slice(panel.indexOf('  function enter(){'),panel.indexOf('  async function restore(){'));
+  const requestSource=panel.slice(panel.indexOf('  function educatorToken(){'),panel.indexOf('  window.MedsiDoctors='));
+  assert.match(requestSource,/localStorage\.getItem\('medsi_tutor_session_v1'\)/);
+  assert.match(requestSource,/X-Medsi-Tutor-Session/);
+  assert.match(requestSource,/fromTutors\?educatorPath\(path\):path/);
+  assert.match(requestSource,/response\.status===401&&fromTutors\)location\.replace\('\/tutors'\)/);
+  assert.match(panel,/if\(fromTutors\)\{\s*if\(error\.status===401\)return;/);
+  assert.match(panel,/if\(fromTutors\)return;\s*const button=id\('tutorLoginBtn'\)/);
+  assert.match(doctorHtml,/id="patientEntryBack"/);
   const back=panel.slice(panel.indexOf("  document.querySelectorAll('[data-home]')"),panel.indexOf('  let attempt;'));
   assert.ok(entry&&enter&&back);
   for(const [search,direct] of [['?view=patients&from=tutors',true],['',false],['?view=patients&from=other',false]]){
@@ -390,4 +398,24 @@ test('educator patient shortcut opens the doctors list after the existing sessio
     other.onclick();
     assert.equal(calls.at(-1),'screenChoose');
   }
+});
+
+test('patient shortcut uses the saved educator token and never calls doctor login or write routes',async()=>{
+  const panel=read('doctors/panel.js');
+  const source=panel.slice(panel.indexOf('  function educatorToken(){'),panel.indexOf('  window.MedsiDoctors='));
+  const calls=[],redirects=[];
+  let status=200;
+  const request=new Function('fromTutors','localStorage','location','AbortSignal','fetch',source+';return request')(
+    true,{getItem:key=>{assert.equal(key,'medsi_tutor_session_v1');return 'existing-test-token'}},
+    {replace:url=>redirects.push(url),reload:()=>assert.fail('unexpected reload')},
+    {timeout:()=>null},async(url,opts)=>{calls.push({url,opts});return {status,ok:status===200,json:async()=>({ok:status===200})}});
+  await request('/session');
+  await request('/patients?includeHidden=1&refresh=1');
+  assert.deepEqual(calls.map(x=>x.url),['/doctors/api/educator-session','/doctors/api/educator-patients?includeHidden=1&refresh=1']);
+  assert.equal(calls[0].opts.headers['X-Medsi-Tutor-Session'],'existing-test-token');
+  for(const path of ['/login','/discharge','/patient-visibility','/reports','/diagnostics','/phones','/psychology'])
+    await assert.rejects(request(path,{body:{}}),/Действие недоступно/);
+  assert.equal(calls.length,2);
+  status=401;await assert.rejects(request('/session'));
+  assert.deepEqual(redirects,['/tutors']);
 });

@@ -13,7 +13,7 @@ body[data-screen="screenChat"] #chips{display:none!important}
 .parent-chat-msg{max-width:85%;min-width:150px;padding:10px 12px 28px;border-radius:14px;line-height:1.45;white-space:pre-wrap;word-break:break-word;position:relative}
 @keyframes parentChatMsgIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 .parent-chat-msg.parent{align-self:flex-end;background:linear-gradient(135deg,#eefcfd,#e3fafc);border:1px solid rgba(36,211,218,.18);color:#5cb7be}
-.parent-chat-msg.educator{align-self:flex-start;background:linear-gradient(135deg,#0fc7ce,#44dbe1);border:1px solid rgba(15,199,206,.32);color:#fff}
+.parent-chat-msg.educator{align-self:flex-start;background:linear-gradient(135deg,#10BBC5,#36CDD2);border:1px solid #18BDC7;color:#fff}
 .parent-chat-author{font-size:12px;font-weight:700;opacity:.76;margin-bottom:4px}
 .parent-chat-time{position:absolute;right:12px;bottom:8px;font-size:11px;opacity:.72;line-height:1;white-space:nowrap}
 .parent-chat-media-frame{width:min(300px,68vw);aspect-ratio:4/5;border-radius:11px;overflow:hidden;margin-bottom:7px;background:rgba(255,255,255,.34);cursor:zoom-in}
@@ -42,5 +42,8 @@ body[data-screen="screenChat"] #chips{display:none!important}
 .parent-chat-lightbox-close::after{transform:translate(-50%,-50%) rotate(-45deg)}
 
 /* Specialist messages retain the staff alignment and distinct role colors. */
-#parentChatMessages .parent-chat-msg.educator[data-sender-role="doctor"]{background:linear-gradient(135deg,#e0f2ff,#d1e8ff)!important;color:#254b70!important}
-#parentChatMessages .parent-chat-msg.educator[data-sender-role="psychologist"]{background:linear-gradient(135deg,#ffe3f0,#fbd5e8)!important;color:#77364f!important}
+#parentChatMessages .parent-chat-msg.educator[data-sender-role="doctor"]{background:linear-gradient(135deg,#569DDD,#7AB9EA)!important;border-color:#60A5E0!important;color:#fff!important}
+#parentChatMessages .parent-chat-msg.educator[data-sender-role="psychologist"]{background:linear-gradient(135deg,#E47BA8,#F09DBD)!important;border-color:#E887AE!important;color:#fff!important}
+
+#parentChatMessages .parent-chat-msg.educator .parent-chat-author{color:#fff;opacity:.9}
+#parentChatMessages .parent-chat-msg.educator .parent-chat-time{color:#fff;opacity:.8}

@@ -207,7 +207,7 @@
     ]))
   }
   function messageKey(m){const key=String(m&&m.messageKey||'').trim();return key||['fallback',m&&m.side||'',m&&m.timestamp||'',m&&m.type||'',m&&m.fileId||'',m&&m.text||''].join('|')}
-  function messageSig(m){return JSON.stringify([m&&m.side||'',m&&m.type||'',m&&m.text||'',m&&m.fileId||'',m&&m.reaction||'',m&&m.editedAt||'',m&&m.timestamp||'',m&&m.replyToKey||'',m&&m.reply&&m.reply.messageKey||'',m&&m.reply&&m.reply.text||'',receiptState(m)])}
+  function messageSig(m){return JSON.stringify([m?.senderRole||'',m&&m.side||'',m&&m.type||'',m&&m.text||'',m&&m.fileId||'',m&&m.reaction||'',m&&m.editedAt||'',m&&m.timestamp||'',m&&m.replyToKey||'',m&&m.reply&&m.reply.messageKey||'',m&&m.reply&&m.reply.text||'',receiptState(m)])}
   function isPending(m){return String(m&&m.messageKey||'').startsWith('pending-')}
   function samePendingMessage(pending,confirmed){return isPending(pending)&&!isPending(confirmed)&&String(pending&&pending.side||'')===String(confirmed&&confirmed.side||'')&&String(pending&&pending.type||'')===String(confirmed&&confirmed.type||'')&&String(pending&&pending.text||'')===String(confirmed&&confirmed.text||'')&&String(pending&&pending.fileId||'')===String(confirmed&&confirmed.fileId||'')&&Math.abs(Number(pending&&pending.timestamp||0)-Number(confirmed&&confirmed.timestamp||0))<120000}
   function nearBottom(){const box=$('parentChatMessages');return !box||box.scrollHeight-box.scrollTop-box.clientHeight<90}
@@ -289,12 +289,12 @@
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeLightbox();closeReactionMenu()}});
 
   function messageNode(m,quiet,stick){
-      const el=document.createElement('article');el.className='parent-chat-msg '+(m.side==='parent'?'parent':'educator');el.dataset.medsiMessageKey=messageKey(m);el.dataset.medsiMessageSignature=messageSig(m);
+      const el=document.createElement('article');el.className='parent-chat-msg '+(m.side==='parent'?'parent':'educator');el.dataset.medsiMessageKey=messageKey(m);el.dataset.medsiMessageSignature=messageSig(m);if(m.side==='educator')el.dataset.senderRole=m.senderRole||'educator';
       if(quiet)el.dataset.medsiAnimated='1';
       const author=document.createElement('div');author.className='parent-chat-author';
       author.textContent=m.side==='parent'
         ?'Родитель'+(state.parentName?' '+state.parentName:'')
-        :'Детское Отделение Медси';
+        :m.senderRole==='doctor'?'Ваш лечащий врач':m.senderRole==='psychologist'?'Ваш психолог':'Детское Отделение Медси';
       el.appendChild(author);
       if(m.type==='gallery'&&window.MedsiChatGallery){
         const gallery=window.MedsiChatGallery.render(m.fileId,t);

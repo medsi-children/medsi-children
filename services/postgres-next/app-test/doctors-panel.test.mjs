@@ -824,6 +824,86 @@ test('doctor edit writes verified folder and root plans, ignores older and unrel
   assert.equal((await fourth.local.dates(id,patient)).diskWriteStatus,'conflict');
 });
 
+test('backfill migrates only saved current local dates and rebases unrelated workbook changes',{
+  skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT
+},async t=>{
+  const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),
+    database:process.env.PGDATABASE||'postgres',max:2});
+  t.after(()=>pool.end());
+  const sql=createPostgresSql(pool),root='disk:/',folder=root+'Тестов Пациент',id='synthetic-'+randomUUID();
+  const patient={id,childName:'Тестов Пациент',episode:'2024-02-01',registry:true,registryDischarge:'2024-02-10'};
+  const nested=folder+'/Ноябрь',deep=nested+'/Документы';
+  const ordinary=folder+'/План.xlsx',final=deep+'/План итог.xlsx',named=root+'План Тестов.xlsx',
+    old=nested+'/План старый.xlsx',wrong=deep+'/План чужой.xlsx';
+  const records=new Map([[ordinary,book('01.02.2024')],[final,book('01.02.2024-16.02.2024')],
+    [named,book('01.02.2024-14.02.2024')],[old,book('01.01.2024-16.01.2024')],
+    [wrong,book('01.02.2024-18.02.2024','Другой Пациент')]]);
+  const stat=path=>({type:'file',name:path.split('/').at(-1),path,sha256:hash(records.get(path)),modified:'2024-02-05T00:00:00Z'});
+  const writes=[],backups=new Map();
+  const dir=path=>({type:'dir',path,name:path.split('/').at(-1)});
+  const disk={async list(path){return path===root?[dir(folder),stat(named)]:
+    [...[nested,deep].map(dir),...[...records.keys()].map(stat)].filter(item=>directDiskChild(path,item));},
+    async stat(path){return stat(path);},async download(path){return records.get(path);},
+    async upload(path,bytes){assert.ok(backups.size>=6);writes.push(path);records.set(path,bytes);}};
+  const storage={configured:true,async hasObject(key){return backups.has(key);},
+    async putBuffer(key,bytes){backups.set(key,bytes);},async sha256Object(key){return hash(backups.get(key));},
+    async removeObject(key){backups.delete(key);return true;}};
+  const env={DOCTORS_DISK_ROOT:root,DOCTORS_DISK_TOKEN:'synthetic',DOCTORS_GREENWOOD_SHEET_ID:'synthetic',
+    DOCTORS_DISK_SMART_WRITE_ENABLED:'1',DOCTORS_DISK_CONCURRENT_EDIT_ACK:'1',DOCTORS_DISK_WRITE_EPOCH:'smart-synthetic-'+randomUUID()};
+  const listPatients=async()=>[patient],greenwood={configured:true,diagnostics:()=>({})};
+  const create=(mode='on')=>{
+    const scanner=createDoctorsDiskRead({env:{...env,DOCTORS_DISK_SMART_WRITE_ENABLED:mode==='off'?'0':'1',
+      DOCTORS_DISK_BACKFILL_LOCAL_ENABLED:mode==='backfill'?'1':'0'},sql,storage,disk,listPatients});
+    const local=createDoctorsLocalDates({sql,greenwood,listPatients,diskRead:scanner});
+    return {scanner,local};
+  };
+  const cycle=async mode=>{const app=create(mode);await app.scanner.start();app.scanner.stop();return app;};
+  await cycle('backfill');assert.equal(writes.length,0,'inferred dates are never backfilled');
+  const localOnly=await cycle('off');
+  const before=await localOnly.local.dates(id,patient);
+  assert.equal((await localOnly.local.enqueue(id,'2024-02-21',before.revision)).ok,true);
+  const newer=await localOnly.local.dates(id,patient);
+  assert.equal((await localOnly.local.enqueue(id,'2024-02-22',newer.revision)).ok,true);
+  await cycle('on');assert.equal(writes.length,0,'backfill needs explicit opt-in');
+  const originalList=disk.list;
+  disk.list=async path=>path===root?[dir(folder)]:[];
+  const waiting=await cycle('backfill');
+  assert.equal(waiting.scanner.diagnostics().issues.writeBackfillWaiting,1);
+  assert.equal(writes.length,0);
+  disk.list=originalList;
+  const queued=await cycle('backfill');
+  assert.equal(queued.scanner.diagnostics().issues.writeBackfillQueued,1);
+  assert.equal((await queued.local.dates(id,patient)).diskWriteStatus,'pending');
+  assert.equal(writes.length,0);
+  const synced=await cycle('backfill');
+  assert.equal((await synced.local.dates(id,patient)).diskWriteStatus,'synced');
+  assert.deepEqual(new Set(writes),new Set([ordinary,final,named]));
+  for(const path of writes)assert.equal(readPlanDates(records.get(path)).discharge,'2024-02-22');
+  assert.equal(readPlanDates(records.get(old)).discharge,'2024-01-16');
+  assert.equal(readPlanDates(records.get(wrong)).discharge,'2024-02-18');
+  await cycle('backfill');assert.equal(writes.length,3,'restart does not repeat completed backfill');
+  const latest=await cycle('backfill');
+  const date=await latest.local.dates(id,patient);
+  assert.equal((await latest.local.enqueue(id,'2024-02-25',date.revision)).ok,true);
+  records.set(final,modifySyntheticBook(records.get(final),s=>s.replace('<f>C6*D6</f>','<f>C6+D6</f>')).toBuffer());
+  const rebase=await cycle('backfill');
+  assert.equal(rebase.scanner.diagnostics().issues.writeRebased,1);
+  assert.equal(writes.length,3);
+  const completed=await cycle('backfill');
+  assert.equal((await completed.local.dates(id,patient)).diskWriteStatus,'synced');
+  assert.equal(writes.length,6);
+  assert.equal(readPlanDates(records.get(final)).discharge,'2024-02-25');
+  assert.match(new AdmZip(records.get(final)).readAsText('xl/worksheets/sheet1.xml'),/<f>C6\+D6<\/f>/);
+  assert.equal(backups.size,0);
+  const current=await cycle('backfill');
+  assert.equal((await current.local.enqueue(id,'2024-02-26',(await current.local.dates(id,patient)).revision)).ok,true);
+  records.set(final,book('01.02.2024-27.02.2024'));
+  const conflict=await cycle('backfill');
+  assert.equal((await conflict.local.dates(id,patient)).diskWriteStatus,'conflict');
+  assert.equal(writes.length,6);
+  await cycle('backfill');assert.equal(writes.length,6,'real date conflicts require explicit confirmation');
+});
+
 test('display keeps its last complete Disk dates across failures and restarts without reusing write targets',{
   skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT
 },async t=>{

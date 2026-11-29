@@ -48,7 +48,7 @@ export function createWardCalendar(sql){
     return {ok:true,month,events:rows.map(map).map(event=>wardEventOccurrence(event,month)).filter(Boolean)};
   }
   async function save(input,actor){
-    if(!['educator','doctor','psychologist'].includes(actor))throw Error('INVALID_CALENDAR_ROLE');
+    if(!['educator','doctor','psychologist','administrator'].includes(actor))throw Error('INVALID_CALENDAR_ROLE');
     const event=validateWardEvent(input),id=String(input?.id||''),revision=String(input?.revision||'');
     if(!ID.test(id)||revision&&!ID.test(revision))throw Error('INVALID_CALENDAR_EVENT');
     await prepare();

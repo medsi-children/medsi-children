@@ -714,3 +714,12 @@ test('shift role order and doctor pastel tags are scoped to the requested panels
  assert.match(css,/html:is\(\[data-staff-role="doctor"\],\[data-staff-view="doctor"\]\)[^\n]*\.ward-shift-tag[^\n]*background:var\(--shift-tag-pastel\);color:var\(--shift-tag-ink\)/);
  assert.match(read('tutors.html'),/Справочник контактов<\/span>/);
 });
+
+test('lighter solid staff tags exclude doctor and doctor preview',()=>{
+ const css=read('tutors/ward-calendar.css');
+ const block=css.slice(css.indexOf('/* Lighter solid tags inspired'));
+ assert.ok(block.startsWith('/* Lighter solid tags inspired'));
+ const expected=[["nurse","#efbd4b"],["psychologist","#e88fb7"],["educator","#59c59f"],["doctor","#6a9ed9"],["night","#9b75d4"],["kind-morning","#efb347"],["kind-midday","#59c59f"],["kind-evening","#86bef0"],["kind-double","#bba0ea"]];
+ for(const [role,color] of expected)assert.ok(block.includes("html:not(:is([data-staff-role=\"doctor\"],[data-staff-view=\"doctor\"]))"+' .ward-shift-'+role+'{--shift-tag-fill:'+color+'}'));
+ assert.match(read('tutors.html'),/ward-calendar\.css\?v=20261129-lighter-tags-1/);
+});

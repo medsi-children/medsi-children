@@ -363,17 +363,17 @@ test('educator report tabs use four columns only on wide desktop layouts',()=>{
   assert.doesNotMatch(doctor,/<html[^>]*data-assistant-role="educator"/);
 });
 
-test('educator patient shortcut opens the doctors list after the existing session check and returns to educators',()=>{
+test('educator patient shortcut opens the doctors list after the existing session check and returns to educators',async()=>{
   const html=read('tutors.html'),css=read('tutors/full-web-fixes.css'),doctorHtml=read('doctors.html'),panel=read('doctors/panel.js');
   assert.match(html,/<button id="tutorSettingsOpen"[^>]*>[^\n]*<\/button>\s*<a id="tutorPatientsOpen" class="tutor-settings-open tutor-patients-open" href="\/doctors\?view=patients&amp;from=tutors"[^>]*><svg[^>]*stroke="#67a6ae" stroke-width="1\.7"[^>]*>/);
   assert.match(css,/\.tutor-settings-open\.tutor-patients-open\{left:64px;/);
   assert.match(css,/@media\(max-width:560px\)\{\.tutor-settings-open\.tutor-patients-open\{left:57px\}\}/);
   assert.match(css,/body:not\(\[data-screen="screenChoose"\]\) \.tutor-settings-open\{display:none\}/);
   assert.match(doctorHtml,/id="patientBack"[^>]*data-home/);
-  assert.match(panel,/await request\('\/session'\);enter\(\)/);
+  assert.match(panel,/await request\('\/session'\);await enter\(\)/);
   assert.match(panel,/await request\('\/login',\{body:\{login,password\}\}\);id\('tutorPassword'\)\.value='';enter\(\)/);
   const entry=panel.match(/  const entry=new URLSearchParams\(location\.search\);\n  const fromTutors=[^\n]+;/)?.[0];
-  const enter=panel.slice(panel.indexOf('  function enter(){'),panel.indexOf('  async function restore(){'));
+  const enter=panel.slice(panel.indexOf('  async function enter(){'),panel.indexOf('  async function restore(){'));
   const requestSource=panel.slice(panel.indexOf('  let renewedSession='),panel.indexOf('  window.MedsiDoctors='));
   assert.match(requestSource,/medsi_d1_educator_session_v1/);
   assert.match(requestSource,/X-Medsi-Chat-Session/);
@@ -387,9 +387,17 @@ test('educator patient shortcut opens the doctors list after the existing sessio
   for(const [search,direct] of [['?view=patients&from=tutors',true],['',false],['?view=patients&from=other',false]]){
     const calls=[],patient={id:'patientBack',setAttribute:(key,value)=>calls.push([key,value])},other={id:'other'};
     const loc={search,replace:url=>calls.push(url)};
-    new Function('location','URLSearchParams','hidden','id','show','loadPatients','document',entry+'\n'+enter+'\n'+back+'\nenter();')(
-      loc,URLSearchParams,()=>{},()=>patient,name=>calls.push(name),()=>calls.push('loadPatients'),
-      {querySelectorAll:()=>[patient,other]});
+    let resolveRead;
+    const readGate=new Promise(resolve=>{resolveRead=resolve});
+    const opening=new Function('location','URLSearchParams','hidden','id','show','loadPatients','document','patientEntryReady','leavePatientEntry',entry+'\n'+enter+'\n'+back+'\nreturn enter();')(
+      loc,URLSearchParams,()=>{},()=>patient,name=>calls.push(name),()=>{calls.push('loadPatients');return readGate},
+      {querySelectorAll:()=>[patient,other]},()=>calls.push('ready'),()=>loc.replace('/tutors'));
+    if(direct){
+      assert.deepEqual(calls,[['aria-label','В панель воспитателей'],'loadPatients']);
+      resolveRead();
+    }
+    await opening;
+    if(direct)assert.deepEqual(calls.slice(-2),['screenPatients','ready']);
     assert.equal(calls.includes('screenPatients'),direct);
     assert.equal(calls.includes('loadPatients'),direct);
     assert.equal(calls.includes('screenChoose'),!direct);
@@ -443,4 +451,46 @@ test('patient shortcut uses chat session, renews once on rejection and never red
   const rejected=harness({token:'rejected',expiresAt:expiry},true,true);
   await assert.rejects(rejected.request('/session'));
   assert.equal(rejected.calls.length,3);
+});
+
+test('patient shortcut keeps menu visible until an authenticated same-origin frame announces readiness',()=>{
+  const html=read('tutors.html'),doctorHtml=read('doctors.html'),panel=read('doctors/panel.js');
+  const script=html.match(/<script>\s*(\(function\(\)\{\s*\/\/ Keep the working menu visible[\s\S]*?\}\)\(\);)\s*<\/script>/)?.[1];
+  assert.ok(script);
+  assert.match(doctorHtml,/html\[data-patient-entry="pending"\] #tutorAuthGate\{visibility:hidden\}/);
+  assert.match(panel,/await loadPatients\(\);\s*hidden\('tutorAuthGate',true\);[\s\S]*?show\('screenPatients'\);\s*patientEntryReady\(\)/);
+  assert.match(panel,/if\(embedded\)window.parent.postMessage\('medsi-patients-close',location.origin\)/);
+  const events={},docEvents={},linkEvents={},frames=[],dialogs=[],timers=new Map(),navigations=[];
+  let busy=false,next=0;
+  const link={href:'https://example.test/doctors?view=patients&from=tutors',addEventListener:(k,fn)=>linkEvents[k]=fn,
+    getClientRects:()=>[{}],contains:target=>target===link,setAttribute:()=>busy=true,removeAttribute:()=>busy=false};
+  class Dialog{
+    constructor(){this.style={};this.open=false;this.events={};dialogs.push(this)}
+    setAttribute(){} appendChild(frame){this.frame=frame} addEventListener(k,fn){this.events[k]=fn}
+    showModal(){this.open=true} close(){this.open=false;this.events.close?.()} remove(){this.removed=true}
+  }
+  const document={body:{dataset:{screen:'screenChoose'},appendChild(){}},getElementById:()=>link,
+    addEventListener:(k,fn)=>docEvents[k]=fn,createElement:tag=>{
+      if(tag==='dialog')return new Dialog();
+      const frame={style:{},contentWindow:{}};frames.push(frame);return frame;
+    }};
+  const window={addEventListener:(k,fn)=>events[k]=fn};
+  const location={origin:'https://example.test',assign:url=>navigations.push(url)};
+  new Function('document','window','location','HTMLDialogElement','setTimeout','clearTimeout',script)(
+    document,window,location,Dialog,(fn,ms)=>{timers.set(++next,{fn,ms});return next},id=>timers.delete(id));
+  const click=()=>linkEvents.click({button:0,preventDefault(){}});
+  const signal=(data,origin=location.origin,source=frames.at(-1).contentWindow)=>events.message({data,origin,source});
+  click();click();
+  assert.equal(dialogs.length,1);assert.equal(dialogs[0].open,false);assert.equal(busy,true);
+  assert.match(frames[0].src,/embedded=1$/);
+  signal('medsi-patients-ready','https://other.test');signal('medsi-patients-ready',location.origin,{});
+  assert.equal(dialogs[0].open,false);
+  signal('medsi-patients-ready');assert.equal(dialogs[0].open,true);assert.equal(busy,false);
+  signal('medsi-patients-close');assert.equal(dialogs[0].removed,true);
+  click();docEvents.click({target:{}});assert.equal(dialogs[1].removed,true);
+  signal('medsi-patients-ready');assert.equal(dialogs[1].open,false);
+  click();document.body.dataset.screen='screenPhones';signal('medsi-patients-ready');
+  assert.equal(dialogs[2].removed,true);assert.equal(dialogs[2].open,false);
+  document.body.dataset.screen='screenChoose';click();
+  [...timers.values()][0].fn();assert.deepEqual(navigations,[link.href]);assert.equal(dialogs[3].removed,true);
 });

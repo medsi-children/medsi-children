@@ -294,7 +294,7 @@
       const author=document.createElement('div');author.className='parent-chat-author';
       author.textContent=m.side==='parent'
         ?'Родитель'+(state.parentName?' '+state.parentName:'')
-        :m.senderRole==='doctor'?'Ваш лечащий врач':m.senderRole==='psychologist'?'Ваш психолог':m.senderRole==='administrator'?'Администратор отделения':'Детское Отделение Медси';
+        :m.senderRole==='doctor'?'Ваш лечащий врач':m.senderRole==='psychologist'?'Ваш психолог':'Детское Отделение Медси';
       el.appendChild(author);
       if(m.type==='gallery'&&window.MedsiChatGallery){
         const gallery=window.MedsiChatGallery.render(m.fileId,t);

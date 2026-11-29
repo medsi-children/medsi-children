@@ -22,6 +22,16 @@
   root.className = 'medsi-settings-next';
   root.innerHTML = `
     <div class="medsi-setting-grid" role="group" aria-label="Настройки воспитателей">
+      <button type="button" id="medsiOpenReportLibrary" class="medsi-setting-tile medsi-tile-reports">
+        <span class="medsi-tile-icon">${bookIcon}</span>
+        <span class="medsi-tile-heading">Отчёты и имена</span>
+        <span class="medsi-tile-sub">История отчётов по детям</span>
+      </button>
+      <button type="button" id="medsiParentDirectoryCard" class="medsi-setting-tile medsi-tile-directory">
+        <span class="medsi-tile-icon">${archiveIcon}</span>
+        <span class="medsi-tile-heading">База родителей</span>
+        <span class="medsi-tile-sub">Регистрации и поиск</span>
+      </button>
       <button type="button" id="medsiPushCard" class="medsi-setting-tile medsi-tile-push" aria-pressed="false" disabled>
         <span class="medsi-tile-icon">${bellIcon}</span>
         <span id="medsiPushCardLabel" class="medsi-tile-heading">Проверяем уведомления…</span>
@@ -156,7 +166,7 @@
   library.innerHTML = `
     <div class="medsi-reports-shell">
       <header class="medsi-reports-header">
-        <button type="button" id="medsiReportsBack" class="medsi-reports-back">← <span>Меню</span></button>
+        <button type="button" id="medsiReportsBack" class="medsi-reports-back">← <span>Назад</span></button>
         <h2 id="medsiReportsTitle">Отчёты и имена</h2>
         <button type="button" id="medsiReportsRefresh" class="medsi-reports-refresh" aria-label="Обновить отчёты">↻</button>
       </header>
@@ -182,7 +192,7 @@
     const logout=document.createElement('button');logout.type='button';logout.className='medsi-setting-tile medsi-staff-logout';logout.textContent='Выйти из панели';logout.onclick=()=>window.medsiLogoutTutor?.();chooseCard.append(logout);
   }
 
-  let opened = false;
+  let opened = false,returnToSettings=false;
   let activeTab = 'raw';
   let reportData = null;
   let refreshController = null;
@@ -878,6 +888,7 @@
   }
 
   function openLibrary(kind) {
+    returnToSettings=!dialog.classList.contains('hidden');
     byId('tutorSettingsClose').click();
     opened = true;
     document.body.classList.add('medsi-report-library-open');
@@ -896,8 +907,8 @@
     library.classList.add('hidden');
     if (refreshController) { refreshController.abort(); refreshController = null; }
     stopRosterPolling();
-    // Return directly to the home menu.
-    byId('medsiOpenReportLibrary').focus({preventScroll:true});
+    if(returnToSettings){byId('tutorSettingsOpen').click();byId('medsiOpenReportLibrary').focus({preventScroll:true});}
+    else byId('tutorSettingsOpen').focus({preventScroll:true});
   }
   window.MedsiReportLibrary=Object.freeze({open:openLibrary});
   byId('medsiOpenReportLibrary').addEventListener('click', openLibrary);

@@ -405,6 +405,10 @@
   async function refreshUnreadBadge(){const badge=$('newParentMsgBanner');if(!d1Session||!window.MedsiOverlayTransport){badge.classList.add('hidden');return}try{const res=await MedsiOverlayTransport.chats(d1Session,'unread');const chats=Array.isArray(res&&res.chats)?res.chats:[];badge.classList.toggle('hidden',!chats.some(x=>!!x.hasUnread))}catch(_){badge.classList.add('hidden')}}
 
   function configureStaffHome(){
+    if(staffRole==='doctor'){
+      const patients=$('tutorPatientsOpen'),chat=$('btnParentChats'),host=patients.parentElement;
+      host.insertBefore(patients,chat);host.append(chat);
+    }
     if(educator)return;
     const subtitle=document.querySelector('.educator-start-subtitle');
     if(subtitle)subtitle.textContent=administrator?'Панель администратора':staffRole==='doctor'?'Панель врачей':'Панель психологов';

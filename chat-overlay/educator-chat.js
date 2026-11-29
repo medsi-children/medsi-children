@@ -2,7 +2,7 @@
   const staffRole=window.MedsiStaffRole||'educator';
   const manage=['educator','administrator'].includes(staffRole);
   const messageRole=m=>m?.senderRole||m?.side||'educator';
-  const authorLabel=m=>messageRole(m)==='doctor'?'Ваш лечащий врач':messageRole(m)==='psychologist'?'Ваш психолог':messageRole(m)==='administrator'?'Администратор отделения':'Детское Отделение Медси';
+  const authorLabel=m=>messageRole(m)==='doctor'?'Ваш лечащий врач':messageRole(m)==='psychologist'?'Ваш психолог':'Детское Отделение Медси';
   const THREAD_LOAD_TIMEOUT_MS=8000;
   const REACTIONS=['❤️','👍','👌','🙏','🥰','😁','🔥'];
   const QUICK_REPLIES=window.MedsiQuickReplies;

@@ -1,8 +1,10 @@
 (function(){
   const APP_BASE_URL='/__session/api';
-  const TUTOR_KEY='medsi_tutor_session_v1';
-  const D1_KEY='medsi_d1_educator_session_v1';
-  const DELETION_KEY='medsi_parent_deletions_v1';
+  const staffRole=window.MedsiStaffRole||'educator',educator=staffRole==='educator';
+  const roleSuffix=educator?'':'_'+staffRole;
+  const TUTOR_KEY='medsi_tutor_session_v1'+roleSuffix;
+  const D1_KEY='medsi_d1_educator_session_v1'+roleSuffix;
+  const DELETION_KEY='medsi_parent_deletions_v1'+roleSuffix;
   const $=id=>document.getElementById(id);
   let tutorToken='';
   let d1Session=null;
@@ -50,7 +52,9 @@
       const controller=new AbortController();
       const timer=setTimeout(()=>controller.abort(),sessionMethod?Math.max(timeoutMs||0,method==='verifyTutorAccess'?30000:22000):(timeoutMs||15000));
       try{
-        const body=JSON.stringify({action:'api',method,args:args||[]});
+        const wireMethod=!educator&&method==='verifyTutorAccess'?'verifyStaffAccess':!educator&&method==='verifyTutorSession'?'verifyStaffSession':method;
+        const wireArgs=wireMethod===method?(args||[]):[staffRole,...(args||[])];
+        const body=JSON.stringify({action:'api',method:wireMethod,args:wireArgs});
         const r=await fetch(APP_BASE_URL,{method:'POST',headers:{'content-type':'text/plain;charset=UTF-8'},body,cache:'no-store',signal:controller.signal});
         const raw=await r.text();let p;try{p=JSON.parse(raw)}catch(_){throw new Error('Сервер вернул некорректный ответ.')}
         if(!r.ok||!p||p.ok!==true)throw new Error((p&&p.message)||('HTTP '+r.status));
@@ -162,9 +166,10 @@
     $('title').textContent=title||'Медси Бот';$('meta').textContent=meta||'Что хотите сделать?';animateScreen($(name));window.scrollTo(0,0)
   }
   function showMenu(){if(deletionStatusTimer){clearTimeout(deletionStatusTimer);deletionStatusTimer=null}setScreen('screenChoose','Медси Бот','Что хотите сделать?');refreshUnreadBadge();refreshDeletionJobs();scheduleD1Warm();warmPatientPanel()}
-  function openReport(type){scheduleD1Warm();$('btnSend').dataset.type=type;$('reportError').classList.add('hidden');$('reportError').classList.remove('report-validation-warning');$('text').value='';const spec=type==='morning'?['Утренний отчёт','Вставьте текст утреннего отчёта.']:type==='evening'?['Вечерний отчёт','Вставьте текст вечернего отчёта.']:['Психотерапия','Вставьте отчёт по групповой терапии.'];setScreen('screenForm',spec[0],spec[1])}
+  const canWriteReport=kind=>educator||(staffRole==='psychologist'&&kind==='psychology');
+  function openReport(type){if(!canWriteReport(type)){if(window.MedsiReportLibrary)window.MedsiReportLibrary.open(type);else $('medsiOpenReportLibrary').click();return}scheduleD1Warm();$('btnSend').dataset.type=type;$('reportError').classList.add('hidden');$('reportError').classList.remove('report-validation-warning');$('text').value='';const spec=type==='morning'?['Утренний отчёт','Вставьте текст утреннего отчёта.']:type==='evening'?['Вечерний отчёт','Вставьте текст вечернего отчёта.']:['Психотерапия','Вставьте отчёт по групповой терапии.'];setScreen('screenForm',spec[0],spec[1])}
   async function submitReportPayload(type,text,submissionId) {
-    if (!tutorToken || !['morning','evening','psychology'].includes(type) || !String(text).trim()) throw new Error('Некорректный отчёт.');
+    if (!tutorToken || !canWriteReport(type) || !['morning','evening','psychology'].includes(type) || !String(text).trim()) throw new Error('Некорректный отчёт.');
     const validator=window.MedsiReportValidation;
     if(!validator)throw new Error('Не загрузилась проверка отчёта. Обновите страницу и попробуйте ещё раз.');
     const validation=validator.validate(type,text);
@@ -278,6 +283,7 @@
     });
   }
   async function refreshDeletionJobs(){
+    if(!educator)return;
     if(deletionStatusTimer){clearTimeout(deletionStatusTimer);deletionStatusTimer=null}
     try{
       const session=await ensureD1Fresh();const result=await MedsiOverlayTransport.parentDeletePending(session);const jobs=result&&result.operations||[];
@@ -303,6 +309,7 @@
     alert(String(message||'Не удалось удалить ребёнка.'));
   }
   async function deleteParent(row,card){
+    if(!educator)throw Error('Недостаточно прав.');
     const child=String(row.childName||'ребёнка').trim();
     if(!confirm('Удалить ребёнка '+child+' из бота?\nЧат с родителем исчезнет, доступ к боту закроется.'))return;
     const snapshot=removePhoneCardOptimistically(row,card);
@@ -349,9 +356,10 @@
   function getPatientPanel(){
     if(!patientPanel&&window.MedsiPatients){
       patientPanel=window.MedsiPatients.mount({
-        canEdit:false,
+        canEdit:!educator,
         onSnapshot:rows=>wardCalendar?.setPatients(rows),
         request:async(path,{body}={})=>{
+          if(!educator)return MedsiOverlayTransport.request(await ensureD1Fresh(),'/doctors/api'+path,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:undefined,false);
           if(body||!path.startsWith('/patients?'))throw Error('Действие недоступно.');
           return MedsiOverlayTransport.request(await ensureD1Fresh(),'/doctors/api/educator-patients'+path.slice('/patients'.length));
         },
@@ -367,7 +375,7 @@
   function getWardCalendar(){
     if(!wardCalendar&&window.MedsiWardCalendar){
       wardCalendar=window.MedsiWardCalendar.mount({
-        request:async(path,{body}={})=>MedsiOverlayTransport.request(await ensureD1Fresh(),'/doctors/api/educator'+path.replace('/calendar','-calendar'),body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:undefined,true),
+        request:async(path,{body}={})=>MedsiOverlayTransport.request(await ensureD1Fresh(),'/doctors/api'+(educator?'/educator'+path.replace('/calendar','-calendar'):path),body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:undefined,true),
         loadPatients:()=>getPatientPanel()?.loadPatients(true),
         patientsReady:()=>Boolean(getPatientPanel()?.hasData())
       });
@@ -396,12 +404,20 @@
   async function openChat(){try{const s=await ensureD1Fresh();overlay.open({type:'medsi:chat-overlay',action:'open',role:'educator',session:s})}catch(e){alert(String(e&&e.message||e))}}
   async function refreshUnreadBadge(){const badge=$('newParentMsgBanner');if(!d1Session||!window.MedsiOverlayTransport){badge.classList.add('hidden');return}try{const res=await MedsiOverlayTransport.chats(d1Session,'unread');const chats=Array.isArray(res&&res.chats)?res.chats:[];badge.classList.toggle('hidden',!chats.some(x=>!!x.hasUnread))}catch(_){badge.classList.add('hidden')}}
 
+  function configureStaffHome(){
+    if(educator)return;
+    const subtitle=document.querySelector('.educator-start-subtitle');
+    if(subtitle)subtitle.textContent=staffRole==='doctor'?'Панель врачей':'Панель психологов';
+    for(const [id,kind] of [['btnMorning','morning'],['btnEvening','evening'],['btnPsychology','psychology']]){
+      if(!canWriteReport(kind))$(id).querySelector('.menu-card-text').textContent='Посмотреть отчёт.';
+    }
+  }
   function startApp(){
     if(document.body.dataset.started==='1'){showMenu();return}
     if(!window.MedsiChatOverlay||typeof MedsiChatOverlay.create!=='function'||!window.MedsiEducatorOverlayChat||typeof MedsiEducatorOverlayChat.mount!=='function')throw new Error('UI_MODULE_UNAVAILABLE');
     window.MEDSI_APP_BASE_URL=APP_BASE_URL;
     overlay=window.MedsiChatOverlay.create({frameId:'__no_iframe__',onOpen:(state,api)=>{if(overlayCleanup){try{overlayCleanup()}catch(_){}overlayCleanup=null}if(window.MedsiEducatorOverlayChat)overlayCleanup=MedsiEducatorOverlayChat.mount(api,state)||null},onClose:()=>{if(overlayCleanup){try{overlayCleanup()}catch(_){}overlayCleanup=null}showMenu()}});
-    document.body.dataset.started='1';
+    configureStaffHome();document.body.dataset.started='1';
     showMenu();prewarmParents()
   }
 
@@ -409,7 +425,7 @@
   function fillSettingsSelect(select,rows,placeholder){select.replaceChildren();const first=document.createElement('option');first.value='';first.textContent=placeholder;select.appendChild(first);rows.forEach((row,index)=>{const option=document.createElement('option');option.value=String(index);option.textContent=[row.childName||'Без имени',row.parentName?'— '+row.parentName:'',row.relationship&&row.relationship!=='Родитель'?'('+row.relationship+')':''].filter(Boolean).join(' ');select.appendChild(option)})}
   async function refreshSettings(){const status=$('previewParentStatus');status.textContent='';$('previewChildSelect').innerHTML='<option value="">Загружаем список…</option>';$('deleteChildSelect').innerHTML='<option value="">Загружаем список…</option>';try{const rows=await refreshPhones();fillSettingsSelect($('previewChildSelect'),rows,'Выберите ребёнка');fillSettingsSelect($('deleteChildSelect'),rows,'Выберите ребёнка')}catch(error){fillSettingsSelect($('previewChildSelect'),[],'Не удалось загрузить список');fillSettingsSelect($('deleteChildSelect'),[],'Не удалось загрузить список');status.textContent=String(error&&error.message||error)}}
   async function updatePushControl(){const button=$('tutorPushToggle'),status=$('tutorPushStatus');button.disabled=false;button.dataset.enabled='';try{if(!window.MedsiPush)throw new Error('Управление уведомлениями ещё загружается.');const enabled=await MedsiPush.getEnabled();button.textContent=enabled?'Отключить уведомления':'Включить уведомления';button.dataset.enabled=enabled?'1':'0';status.textContent=Notification.permission==='denied'&&!enabled?'Разрешите уведомления в настройках браузера.':''}catch(error){button.textContent='Уведомления недоступны';button.disabled=true;status.textContent=String(error&&error.message||'Не удалось проверить уведомления.')}}
-  $('tutorSettingsOpen').addEventListener('click',()=>{settingsDialog.classList.remove('hidden');refreshSettings();refreshDeletionJobs();updatePushControl()});
+  $('tutorSettingsOpen').addEventListener('click',()=>{settingsDialog.classList.remove('hidden');if(educator){refreshSettings();refreshDeletionJobs();updatePushControl()}});
   const closeSettings=()=>{settingsDialog.classList.add('hidden');if(deletionStatusTimer){clearTimeout(deletionStatusTimer);deletionStatusTimer=null}};
   $('tutorSettingsClose').addEventListener('click',closeSettings);
   settingsDialog.addEventListener('click',event=>{if(event.target===settingsDialog)closeSettings()});
@@ -434,6 +450,7 @@
       });
     },
     async deleteRecord(target) {
+      if (!educator)throw new Error('Недостаточно прав.');
       if (!tutorToken) throw new Error('AUTH_REQUIRED');
       const rows = await refreshPhones();
       const current = rows.find(row => phone10(row.phone) === phone10(target.phone) && row.childName === target.childName && row.parentName === target.parentName);

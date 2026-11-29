@@ -1,7 +1,7 @@
 (function(){
   'use strict';
   if(document.getElementById('medsiParentDirectoryDialog'))return;
-  const doctor=Boolean(window.MedsiDoctors);
+  const doctor=Boolean(window.MedsiDoctors)||(window.MedsiStaffRole||'educator')!=='educator';
   const overlay=document.createElement('div');
   overlay.id='medsiParentDirectoryDialog';
   overlay.className='medsi-directory-overlay hidden';
@@ -96,7 +96,7 @@
   async function load(){
     feedback.textContent='';count.textContent='Загружаем базу родителей…';setBusy(true);
     try{
-      const data=doctor?await MedsiDoctors.request('/parent-directory'):await request('/lab/admin/parent-directory');
+      const data=window.MedsiDoctors?await MedsiDoctors.request('/parent-directory'):await request('/lab/admin/parent-directory');
       records=Array.isArray(data.rows)?data.rows:[];
       render();
     }catch(error){feedback.textContent=error.message;count.textContent='База недоступна'}

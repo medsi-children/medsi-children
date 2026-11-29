@@ -40,3 +40,7 @@ body[data-screen="screenChat"] #chips{display:none!important}
 .parent-chat-lightbox-close::before,.parent-chat-lightbox-close::after{content:'';position:absolute;left:50%;top:50%;width:20px;height:2.5px;border-radius:2px;background:currentColor;pointer-events:none}
 .parent-chat-lightbox-close::before{transform:translate(-50%,-50%) rotate(45deg)}
 .parent-chat-lightbox-close::after{transform:translate(-50%,-50%) rotate(-45deg)}
+
+/* Specialist messages retain the staff alignment and distinct role colors. */
+#parentChatMessages .parent-chat-msg.educator[data-sender-role="doctor"]{background:linear-gradient(135deg,#e0f2ff,#d1e8ff)!important;color:#254b70!important}
+#parentChatMessages .parent-chat-msg.educator[data-sender-role="psychologist"]{background:linear-gradient(135deg,#ffe3f0,#fbd5e8)!important;color:#77364f!important}

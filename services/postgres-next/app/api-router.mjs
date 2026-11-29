@@ -1,5 +1,6 @@
 import express from 'express';
 import {createHash} from 'node:crypto';
+import {isStaff} from './session-auth.mjs';
 
 // Mount ONLY inside the independent test application until approved cutover.
 // app.use('/lab', createNextLabRouter(services)) is intentionally absent from
@@ -48,6 +49,18 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     return auth;
   };
   const educator=async(req,res)=>authenticate(req,res,'educator');
+  const staff=async(req,res)=>{
+    const auth=await authenticate(req,res);
+    if(!auth)return null;
+    if(!isStaff(auth.role)||auth.preview){res.status(403).json({ok:false,message:'Недостаточно прав.'});return null}
+    return auth;
+  };
+  const reportWriter=async(req,res,kind)=>{
+    const auth=await staff(req,res);
+    if(!auth)return null;
+    if(auth.role==='educator'||(auth.role==='psychologist'&&kind==='psychology'))return auth;
+    res.status(403).json({ok:false,message:'Недостаточно прав для редактирования отчёта.'});return null;
+  };
   const owner=async(req,res,rawPhone)=>{
     const auth=await authenticate(req,res);
     if(!auth)return null;
@@ -127,7 +140,7 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     return {ok:true,parentSession:session.token,expiresAt:session.expiresAt};
   }));
   router.get('/admin/reports/dashboard',run(async(req,res)=>{
-    if(!await educator(req,res))return;
+    if(!await staff(req,res))return;
     return dashboard.readForEducator();
   }));
   router.get('/admin/reports/history-review',run(async(req,res)=>{
@@ -141,7 +154,7 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     return reportHistoryReview.assign(req.body||{});
   }));
   router.get('/admin/roster',run(async(req,res)=>{
-    if(!await educator(req,res))return;
+    if(!await staff(req,res))return;
     if(typeof roster?.list!=='function')throw new Error('Roster unavailable.');
     return roster.list();
   }));
@@ -151,13 +164,13 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     return roster.update(req.body||{});
   }));
   router.post('/report-clarify',run(async(req,res)=>{
-    if(!await educator(req,res))return;
+    if(!await reportWriter(req,res,req.body?.reportType||req.body?.kind))return;
     return reports.preview({kind:req.body?.reportType||req.body?.kind,
       rawText:req.body?.text,correctionOf:req.body?.publicationId||''});
   }));
   router.post('/admin/reports/raw',run(async(req,res)=>{
-    if(!await educator(req,res))return;
-    return reports.submit({...req.body,rawText:req.body.text,authorId:'educator_edit',
+    const auth=await reportWriter(req,res,req.body?.kind);if(!auth)return;
+    return reports.submit({...req.body,rawText:req.body.text,authorId:auth.role+'_edit',
       correctionOf:req.body.publicationId,clarification:req.body.clarification});
   }));
   router.post('/admin/reports/edit',run(async(req,res)=>{
@@ -182,7 +195,7 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     return nameVariants.remove(req.params.baseKey);
   }));
   router.get('/parents',run(async(req,res)=>{
-    if(!await educator(req,res))return;
+    if(!await staff(req,res))return;
     return chatOperations.listParents();
   }));
   const broadcastSnapshot=async()=>{
@@ -231,7 +244,7 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
       delivered,duplicates,failed};
   }));
   router.get('/admin/parent-directory',run(async(req,res)=>{
-    const auth=await educator(req,res);if(!auth)return;
+    const auth=await staff(req,res);if(!auth)return;
     if(rejectPreview(auth,res))return;
     return parentDirectory.list();
   }));
@@ -246,7 +259,7 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     return parentDirectory.remove(req.params.entryId);
   }));
   router.get('/chats',run(async(req,res)=>{
-    if(!await educator(req,res))return;
+    if(!await staff(req,res))return;
     return chatOperations.listChats(String(req.query.bucket||'all'));
   }));
   router.get('/threads/:phone',run(async(req,res)=>{
@@ -257,21 +270,22 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     const authorized=await owner(req,res,req.body?.phone);
     if(!authorized)return;
     if(rejectPreview(authorized.auth,res))return;
-    if(req.body?.side && req.body.side!==authorized.auth.role)return res.status(403).json({ok:false,message:'Недостаточно прав.'});
-    const message={...req.body,phone10:authorized.phone,side:authorized.auth.role};
+    const role=authorized.auth.role,side=isStaff(role)?'educator':role;
+    if(req.body?.side && req.body.side!==side)return res.status(403).json({ok:false,message:'Недостаточно прав.'});
+    const message={...req.body,phone10:authorized.phone,side,senderRole:role};
     const result=await chatStore.send(message);
     return {ok:true,duplicate:result.status==='duplicate',
-      message:{messageKey:result.messageKey,phone:authorized.phone,side:authorized.auth.role,
+      message:{messageKey:result.messageKey,phone:authorized.phone,side,senderRole:role,
         type:message.type||'text',text:message.text||'',fileId:message.fileId||'',
         reply:message.replyToKey?{messageKey:message.replyToKey}:null,
         timestamp:result.timestamp||Date.now()}};
   }));
   router.post('/read/:phone',run(async(req,res)=>{
-    if(!await educator(req,res))return;
+    if(!await staff(req,res))return;
     return chatOperations.markRead('educator',req.params.phone,false);
   }));
   router.post('/unread/:phone',run(async(req,res)=>{
-    if(!await educator(req,res))return;
+    if(!await staff(req,res))return;
     return chatOperations.markRead('educator',req.params.phone,true);
   }));
   router.post('/read-parent/:phone',run(async(req,res)=>{
@@ -286,7 +300,7 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     return chatOperations.markRead('parent',phone);
   }));
   router.post('/pin/:phone',run(async(req,res)=>{
-    if(!await educator(req,res))return;
+    if(!await staff(req,res))return;
     return chatOperations.pin(req.params.phone,String(req.body?.bucket||''));
   }));
   for(const kind of ['reaction','edit','delete']) {
@@ -332,15 +346,15 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
       parentSession:session.token,expiresAt};
   }));
   router.post('/report-submit',run(async(req,res)=>{
-    const auth=await educator(req,res);if(!auth)return;
+    const auth=await reportWriter(req,res,req.body?.reportType);if(!auth)return;
     const token=String(req.get('X-Medsi-Chat-Session')||'');
-    const authorId='educator_'+createHash('sha256').update(token).digest('hex').slice(0,20);
+    const authorId=auth.role+'_'+createHash('sha256').update(token).digest('hex').slice(0,20);
     const {text,reportType,submissionId,clarification}=req.body||{};
     const result=await reports.submit({kind:reportType,rawText:text,submissionId,authorId,clarification});
     return {ok:true,accepted:true,submissionId,status:'completed',result};
   }));
   router.get('/report-submit/status',run(async(req,res)=>{
-    if(!await educator(req,res))return;
+    if(!await staff(req,res))return;
     const submissionId=String(req.query.submissionId||'');
     const result=await reports.status(submissionId);
     return {ok:true,submissionId,...result};

@@ -1,7 +1,7 @@
 (function(){
   'use strict';
   if(document.getElementById('medsiParentDirectoryDialog'))return;
-  const doctor=Boolean(window.MedsiDoctors)||(window.MedsiStaffRole||'educator')!=='educator';
+  const doctor=Boolean(window.MedsiDoctors)||!['educator','administrator'].includes(window.MedsiStaffRole||'educator');
   const overlay=document.createElement('div');
   overlay.id='medsiParentDirectoryDialog';
   overlay.className='medsi-directory-overlay hidden';

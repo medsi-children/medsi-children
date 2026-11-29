@@ -2,6 +2,22 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 const ONE_DAY = 86400000;
 const PHONE = /^\d{10}$/;
+export const isSpecialist=role=>role==='doctor'||role==='psychologist';
+export const isStaff=role=>role==='educator'||isSpecialist(role);
+// Distinct explicit credential pairs are essential: the URL is not an authorization boundary.
+export function configuredStaffRoles(env){
+  if(env.DOCTORS_ENABLED!=='1')return {};
+  const same=(a,b)=>a.login===b.login&&a.password===b.password;
+  const educator={login:env.NEXT_TUTOR_LOGIN,password:env.NEXT_TUTOR_PASSWORD};
+  const legacy={login:env.NEXT_LEGACY_TUTOR_LOGIN,password:env.NEXT_LEGACY_TUTOR_PASSWORD};
+  const doctor={login:env.DOCTORS_LOGIN,password:env.DOCTORS_PASSWORD};
+  const psychologist={login:env.PSYCHOLOGY_LOGIN,password:env.PSYCHOLOGY_PASSWORD};
+  const valid=v=>typeof v.login==='string'&&!!v.login.trim()&&typeof v.password==='string'&&!!v.password;
+  const result={};
+  if(valid(doctor)&&!same(doctor,educator)&&!same(doctor,legacy)&&!same(doctor,psychologist))result.doctor=doctor;
+  if(valid(psychologist)&&!same(psychologist,educator)&&!same(psychologist,legacy)&&!same(psychologist,doctor))result.psychologist=psychologist;
+  return result;
+}
 function hmac(secret, value) {
   return createHmac('sha256', secret).update(value, 'utf8').digest('base64url');
 }
@@ -40,7 +56,7 @@ export function verifyCompatibleWorkerSession(token, secret, now=Date.now()) {
   try {
     const claims=decode(parts[0]);
     if (!claims || !numberCheck(claims.exp) || Number(claims.exp) <= now) return null;
-    if (!['parent','educator'].includes(claims.role)) return null;
+    if (claims.role!=='parent'&&!isStaff(claims.role)) return null;
     if (claims.role === 'parent' && !PHONE.test(String(claims.phone10 || ''))) return null;
     return claims;
   } catch (_) {
@@ -66,7 +82,7 @@ export function verifyCompatibleTutorSession(token, login, password, version) {
 
 export function createSessionService({
   sql,secret,login,password,tutorVersion,
-  legacyWorkerSecret='',legacyTutor=null,now=()=>Date.now(),currentChildMode=false
+  legacyWorkerSecret='',legacyTutor=null,staffCredentials={},now=()=>Date.now(),currentChildMode=false
 }) {
   if (!sql || typeof sql.begin !== 'function') throw new Error('PostgreSQL client required.');
   if (String(secret || '').length < 32 || !login || !password || !tutorVersion) {
@@ -89,10 +105,20 @@ export function createSessionService({
     });
     return rows?.auth && rows?.profile ? rows.auth : null;
   };
+  const staffVersion=role=>{
+    const entry=staffCredentials[role];
+    return isSpecialist(role)&&entry?.login&&entry?.password?
+      hmac(secret,JSON.stringify(['medsi-staff-v1',role,entry.login,entry.password])):'';
+  };
   const verifyWorker = async token => {
-    const claims=verifyCompatibleWorkerSession(token,secret,now()) ||
-      (legacyWorkerSecret ? verifyCompatibleWorkerSession(token,legacyWorkerSecret,now()) : null);
+    const current=verifyCompatibleWorkerSession(token,secret,now());
+    const claims=current||(legacyWorkerSecret ? verifyCompatibleWorkerSession(token,legacyWorkerSecret,now()) : null);
     if (!claims) return null;
+    if(isSpecialist(claims.role)){
+      const version=staffVersion(claims.role);
+      if(!current||!version||!secureEqual(version,claims.staffVersion)||claims.preview)return null;
+      return claims;
+    }
     if (claims.role === 'parent') {
       const profile = await loadParent(claims.phone10);
       if (!profile) return null;
@@ -141,5 +167,19 @@ export function createSessionService({
     if (!verifyTutor(token)) return {ok:false};
     return {ok:true,d1Session:issueEducator()};
   };
-  return {verifyWorker,issueParent,issueEducator,verifyTutor,loginTutor,renewTutor,loadParent};
+  const loginStaff=(role,enteredLogin,enteredPassword)=>{
+    const entry=staffCredentials[role],version=staffVersion(role);
+    if(!version)return {ok:false,message:'Доступ для этой роли пока не настроен.'};
+    if(!secureEqual(enteredLogin,entry.login)||!secureEqual(enteredPassword,entry.password))
+      return {ok:false,message:'Неверный логин или пароль.'};
+    const expiresAt=now()+30*ONE_DAY;
+    const token=signCompatibleWorkerSession({role,phone10:'',exp:expiresAt,staffVersion:version},secret);
+    return {ok:true,token,d1Session:{token,expiresAt,staffRole:role}};
+  };
+  const renewStaff=async(role,token)=>{
+    const claims=await verifyWorker(token);
+    if(!isSpecialist(role)||claims?.role!==role)return {ok:false};
+    return {ok:true,d1Session:{token,expiresAt:Number(claims.exp),staffRole:role}};
+  };
+  return {verifyWorker,issueParent,issueEducator,verifyTutor,loginTutor,renewTutor,loadParent,loginStaff,renewStaff};
 }

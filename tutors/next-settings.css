@@ -502,3 +502,16 @@ body.medsi-report-library-open {overflow:hidden}
 .medsi-operation-card{padding:24px;border-radius:20px;background:#fff;box-shadow:0 12px 40px rgba(17,66,74,.12)}
 .medsi-operation-card .boot-spinner{margin:0}
 .medsi-operation-notice{position:fixed;z-index:31000;top:max(24px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);padding:16px 22px;border:1px solid #c5e6e7;border-radius:16px;background:#fff;color:#174a52;box-shadow:0 10px 35px rgba(17,66,74,.18);font-size:15px;line-height:1.5;text-align:center}
+
+/* Report-ready name template at the end of the educator directory. */
+.medsi-roster-copy{
+  appearance:none;display:flex;align-items:center;justify-content:center;gap:10px;
+  flex:none;width:100%;min-height:50px;margin-top:6px;padding:12px 16px;
+  border:1px solid #c7e8ec;border-radius:14px;background:linear-gradient(135deg,#f2fcfd,#e3f5f7);
+  color:#1594a2;font:inherit;font-weight:760;cursor:pointer;
+  box-shadow:0 3px 10px #1d687b0b;transition:background .15s ease;
+}
+.medsi-roster-copy svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.medsi-roster-copy:hover:not(:disabled){background:#d9f2f4}
+.medsi-roster-copy:focus-visible{outline:2px solid #1594a2;outline-offset:2px}
+.medsi-roster-copy:disabled{opacity:.5;cursor:default}

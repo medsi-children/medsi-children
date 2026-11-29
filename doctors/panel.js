@@ -129,7 +129,7 @@
       hidden('tutorAuthGate',true);
       hidden('doctorWorkspace',false);
       show('screenChoose');
-      setTimeout(()=>loadPatients(true),400);
+      setTimeout(()=>{loadPatients(true);wardCalendar?.warm()},400);
     }
   }
   async function restore(){
@@ -174,8 +174,12 @@
     return link;
   };
   let phones=[];
-  const patientPanel=window.MedsiPatients.mount({request,canEdit:!fromTutors});
+  let wardCalendar=null;
+  const patientPanel=window.MedsiPatients.mount({request,canEdit:!fromTutors,onSnapshot:rows=>wardCalendar?.setPatients(rows)});
   const loadPatients=patientPanel.loadPatients;
+  if(!fromTutors&&window.MedsiWardCalendar)wardCalendar=window.MedsiWardCalendar.mount({
+    request,loadPatients:()=>loadPatients(true),patientsReady:()=>patientPanel.hasData()
+  });
   function renderPhones(){
     const value=normalize(id('phoneSearch').value);
     const rows=phones.flatMap(patient=>patient.parents.map(parent=>({...parent,childName:patient.childName})));

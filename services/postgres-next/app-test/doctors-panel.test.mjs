@@ -1092,6 +1092,9 @@ test('calendar validates dates, annual birthdays and multi-day events',()=>{
   assert.equal(calendarDate('2025-04-31'),false);
   const birthday=validateWardEvent({title:' Тест ',category:'birthday',start:'2024-02-29',annual:true});
   assert.equal(birthday.title,'Тест');
+  assert.equal(birthday.icon,'');
+  assert.equal(validateWardEvent({...birthday,icon:'gift'}).icon,'gift');
+  assert.throws(()=>validateWardEvent({...birthday,icon:'<svg>'}),/INVALID_CALENDAR_EVENT/);
   assert.equal(wardEventOccurrence(birthday,'2025-02'),null);
   assert.equal(wardEventOccurrence(birthday,'2028-02').occurrenceStart,'2028-02-29');
   const vacation=validateWardEvent({title:'Тест',category:'vacation',start:'2026-11-28',end:'2026-12-03'});
@@ -1113,8 +1116,11 @@ test('calendar persists shared events and rejects stale revisions',{
     assert.equal((await calendar.save(input,'educator')).event.revision,saved.event.revision);
     const doctor=createWardCalendar(sql);
     assert.equal((await doctor.list('2026-12')).events.find(e=>e.id===id).title,input.title);
-    const updated=await doctor.save({...input,title:'Synthetic updated',revision:saved.event.revision},'doctor');
+    assert.equal((await doctor.list('2026-12')).events.find(e=>e.id===id).icon,'');
+    const updated=await doctor.save({...input,title:'Synthetic updated',icon:'gift',revision:saved.event.revision},'doctor');
     assert.notEqual(updated.event.revision,saved.event.revision);
+    assert.equal((await calendar.list('2026-11')).events.find(e=>e.id===id).icon,'gift');
+    assert.equal((await calendar.save({...input,title:'Synthetic updated',revision:updated.event.revision},'educator')).event.icon,'gift');
     await assert.rejects(()=>calendar.save({...input,title:'Stale',revision:saved.event.revision},'educator'),/CALENDAR_CONFLICT/);
     await assert.rejects(()=>calendar.remove({id,revision:saved.event.revision}),/CALENDAR_CONFLICT/);
     await doctor.remove({id,revision:updated.event.revision});

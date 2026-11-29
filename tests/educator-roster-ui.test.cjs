@@ -30,7 +30,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
   assert.match(html,/next-settings\.css\?v=20261129-admin-layout-1/);
-  assert.match(html,/next-settings\.js\?v=20261129-admin-1/);
+  assert.match(html,/next-settings\.js\?v=20261129-calendar-editor-2/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -352,7 +352,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261129-admin-1/);
+  assert.match(html,/next-settings\.js\?v=20261129-calendar-editor-2/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -489,7 +489,7 @@ test('staff home uses one wave geometry and equal-height cards with single-line 
   assert.match(polish,/\.menu-card::after\{[\s\S]*?background:var\(--medsi-home-wave\)/);
   assert.match(polish,/white-space:nowrap!important/);
   assert.match(polish,/\.frame\.choose-mode \.scene\{[^}]*overflow:visible!important/);
-  assert.match(read('tutors/next-settings.js'),/Регистрации и поиск/);
+  assert.match(read('tutors/next-settings.js'),/История регистраций и поиск/);
   assert.doesNotMatch(scroll,/setTimeout\(|addEventListener\('load'|addEventListener\('pageshow'/);
   const warm=main.slice(main.indexOf('  function warmPatientPanel(){'),main.indexOf('  let patientPoll'));
   assert.match(warm,/const calendar=getWardCalendar\(\);[\s\S]*calendar\?\.warm\(\);[\s\S]*getPatientPanel\(\)\?\.loadPatients\(true\)/);
@@ -565,4 +565,26 @@ test('staff card content starts at a common top inset and patient card has a tan
  assert.doesNotMatch(polish,/justify-content:center!important/);
  assert.match(css,/\.menu-card-patients\{background-image:linear-gradient\(128deg,#ffd099,#f2a04f\)/);
  assert.match(css,/padding:18px 15px 15px!important;\s*height:auto!important/);
+});
+
+test('settings restore the historic six-tile order',()=>{
+ const html=read('tutors/next-settings.js');
+ const grid=html.slice(html.indexOf('root.innerHTML'),html.indexOf('settingsBody.prepend'));
+ const order=[...grid.matchAll(/<button type="button" id="([^"]+)"/g)].map(m=>m[1]);
+ assert.deepEqual(order,['medsiOpenReportLibrary','medsiPushCard','medsiParentPreviewCard','medsiDeleteParentCard','medsiBroadcastCard','medsiParentDirectoryCard']);
+});
+test('calendar manual event titles and custom icon precedence',()=>{
+ const source=read('tutors/ward-calendar.js');
+ const helper=source.slice(source.indexOf('  const categories='),source.indexOf('  const calendarIcon='));
+ const resolve=new Function(helper+';return eventIcon')();
+ assert.equal(resolve({category:'therapy'})[0],'Групповая терапия');
+ assert.equal(resolve({category:'therapy',icon:'gift'})[0],'Подарок');
+ assert.equal(resolve({category:'vacation',icon:'gift'})[0],'Подарок');
+ assert.equal(resolve({category:'vacation',icon:''})[0],'Отпуск');
+ assert.equal(resolve({category:'discharge',icon:'gift'})[0],'Выписка');
+ assert.equal(resolve({category:'therapy',icon:'constructor'})[0],'Групповая терапия');
+ assert.match(source,/function eventLabel\(event\)\{\s*return event.title;/);
+ assert.match(source,/icon:chosenIcon/);
+ assert.match(source,/kind.onchange=\(\)=>\{sync\(\);updateIcons\(\)\}/);
+ assert.match(read('tutors/ward-calendar.css'),/input\[type="date"\].*min-width:0/);
 });

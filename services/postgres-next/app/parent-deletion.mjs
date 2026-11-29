@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {parseChatGallery} from './chat-gallery.mjs';
 import {purgeCurrentRegisteredChild} from './current-child-deletion.mjs';
 import {canonicalRegisteredName} from './parent-admission-matching.mjs';
 import {deletedSourceKey} from './deleted-source-guard.mjs';
@@ -10,6 +11,29 @@ const num=n=>BigInt(n);
 const phoneOf=p=>String(p||'').replace(/\D/g,'').slice(-10);
 const MAX_ATTEMPTS=6;
 const LEASE_MS=10*60*1000;
+
+export function deletionMediaIds(rows){
+  const files=new Set();
+  for(const row of rows){
+    const id=String(row.file_id||'');
+    if(!id)continue;
+    if(id.startsWith('gallery:')){
+      const items=parseChatGallery(id);
+      if(!items)throw Error('Unrecognized chat gallery');
+      for(const item of items)files.add(item.fileId);
+    }else files.add(id);
+  }
+  return [...files];
+}
+
+export async function hasOtherMediaReferences(tx,media,phone10){
+  // Include upload ownership as well as standalone and grouped messages.
+  // Preserve even soft-deleted messages until their normal retention ends.
+  const [messages]=await tx`SELECT phone10 FROM chat_messages WHERE file_id=${media}
+    OR (type='gallery' AND POSITION(${JSON.stringify(media)} IN file_id)>0)`;
+  const [uploads]=await tx`SELECT phone10 FROM chat_media WHERE file_id=${media}`;
+  return [...messages,...uploads].some(row=>row.phone10!==phone10);
+}
 
 
 // Raw educator sources are deliberately never edited by deletion.
@@ -157,6 +181,9 @@ export function createParentDeletionService({sql,removeMedia,enabled=false,now=(
     return write(async tx=>{
       const [jobs]=await tx`SELECT operation_id,phone10,status,attempts,updated_at,created_at
         FROM parent_deletion_queue`;
+      // Prevent two simultaneous deletion jobs from each deciding that the
+      // other is keeping a shared object, and then both dropping their rows.
+      if(jobs.some(r=>r.status==='processing'&&Number(r.updated_at||0)>=now()-LEASE_MS))return null;
       const candidate=jobs.filter(r=>['pending','retry'].includes(r.status)||
           (r.status==='processing'&&Number(r.updated_at||0)<now()-LEASE_MS))
         .sort((a,b)=>Number(a.created_at||0)-Number(b.created_at||0))[0];
@@ -179,7 +206,7 @@ export function createParentDeletionService({sql,removeMedia,enabled=false,now=(
         const [uploads]=await tx`SELECT file_id FROM chat_media WHERE phone10=${phone10}`;
         return [...messages,...uploads];
       });
-      const keys=[...new Set(rows.map(r=>String(r.file_id||'')).filter(Boolean))];
+      const keys=deletionMediaIds(rows);
       if(keys.length>20000)throw new Error('Media cleanup batch too large.');
       for(const media of keys) {
         if(media.startsWith('kv:')||media.startsWith('r2:')){
@@ -190,10 +217,7 @@ export function createParentDeletionService({sql,removeMedia,enabled=false,now=(
         if(!/^(?:chat\/[A-Za-z0-9._-]{8,180}|[a-f0-9-]{36}\.[a-z0-9]{2,5})$/.test(key)){
           throw new Error('Unrecognized S3 object identifier.');
         }
-        const shared=await read(async tx=>{
-          const [references]=await tx`SELECT phone10 FROM chat_messages WHERE file_id=${media}`;
-          return references.some(r=>r.phone10!==phone10);
-        });
+        const shared=await read(tx=>hasOtherMediaReferences(tx,media,phone10));
         if(!shared)await removeMedia(key);
       }
       await write(async tx=>{

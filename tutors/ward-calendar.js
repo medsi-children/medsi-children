@@ -120,6 +120,13 @@
       const dots=node('span','ward-shift-dots');dots.setAttribute('aria-hidden','true');
       for(const [role] of roles)dots.append(node('i','ward-shift-dot ward-shift-'+role));
       toggle.append(icon,node('span','',label),dots,node('span','ward-shift-chevron','›'));root.append(toggle,panel);
+      const shiftKinds={
+        morning:['08:00','<path d="M3 17h18M5 21h14M7 14a5 5 0 0 1 10 0M12 3v3M4.5 7.5l2 2m11 0 2-2M2 14h3m14 0h3"/>'],
+        midday:['11:00','<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/>'],
+        evening:['14:00','<path d="M20.5 15.5A9 9 0 0 1 8.5 3.5a9 9 0 1 0 12 12Z"/>'],
+        double:['08:00–22:00','']
+      };
+      const shiftGlyphs=kind=>kind==='double'?svg(shiftKinds.morning[1])+svg(shiftKinds.evening[1]):shiftKinds[kind]?svg(shiftKinds[kind][1]):'';
       const actionIcons={
         add:'<path d="M12 5v14M5 12h14"/>',
         edit:'<path d="m14 5 5 5M4 20l4-1 12-12-4-4L4 16Z"/>',
@@ -141,7 +148,14 @@
           for(const name of current.names[role]||[]){
             const group=node('span','ward-shift-tag-group'),active=chosen?.role===role&&chosen?.name===name;
             const tag=button('ward-shift-tag',name,e=>{e.stopPropagation();editing=true;chosen=active?null:{role,name};render()});
-            tag.setAttribute('aria-pressed',String(active));tag.disabled=busy;group.append(tag);
+            tag.setAttribute('aria-pressed',String(active));tag.disabled=busy;
+            const kind=role==='educator'?(current.educatorShifts||[]).find(e=>e.name===name)?.shift:'';
+            if(kind&&shiftKinds[kind]){
+              const mark=node('span','ward-shift-mark');mark.innerHTML=shiftGlyphs(kind);
+              tag.classList.add('ward-shift-tag-timed');tag.append(mark);
+              tag.title=shiftKinds[kind][0];tag.setAttribute('aria-label',name+', '+shiftKinds[kind][0]);
+            }
+            group.append(tag);
             if(active){
               group.append(action('edit','Редактировать '+name,()=>editName(role,name)),action('remove','Удалить '+name,()=>void mutate(current,role,name,null)));
             }
@@ -169,7 +183,7 @@
         }).catch(()=>{if(target===day&&getDay()===day){data=null;error='Не удалось загрузить смену.'}}).finally(()=>{if(job===task)job=null;if(target===day)render()});
         job=task;render();return task;
       }
-      async function mutate(snapshot,role,oldName,newName){
+      async function mutate(snapshot,role,oldName,newName,newShift){
         if(busy||!snapshot||snapshot.day!==getDay())return false;
         busy=true;error='';render();
         try{
@@ -178,7 +192,9 @@
           const names=Object.fromEntries(roles.map(([key])=>[key,[...(snapshot.names[key]||[])]]));
           if(oldName===null){if(!names[role].includes(newName))names[role].push(newName)}
           else {const index=names[role].indexOf(oldName);if(index<0)throw Error('Сотрудник уже удалён.');if(newName===null)names[role].splice(index,1);else names[role][index]=newName}
-          const saved=await request('/calendar/shift',{body:{day:snapshot.day,revision:snapshot.revision,names}});
+          const prior=new Map((snapshot.educatorShifts||[]).map(e=>[e.name,e.shift]));
+          const educatorShifts=names.educator.map(name=>({name,shift:role==='educator'&&name===newName?(newShift??prior.get(oldName)??''):prior.get(name)||''}));
+          const saved=await request('/calendar/shift',{body:{day:snapshot.day,revision:snapshot.revision,names,educatorShifts}});
           if(saved.day!==snapshot.day||!saved.names)throw Error('Не удалось сохранить.');
           if(getDay()===saved.day){data=saved;chosen=null}
           return true;
@@ -193,13 +209,26 @@
         const cancel=action('cancel','Отмена',()=>dialog.close()),save=action('save','Сохранить',()=>{});
         save.type='submit';save.onclick=null;
         const controls=node('div','ward-shift-name-controls');controls.append(input,cancel,save);
-        editor.append(controls,message);dialog.append(editor);document.body.append(dialog);
+        editor.append(controls);
+        let selectedShift=role==='educator'?(snapshot.educatorShifts||[]).find(e=>e.name===oldName)?.shift||'':'';
+        if(role==='educator'){
+          const picker=node('div','ward-shift-kind-picker');picker.setAttribute('role','group');picker.setAttribute('aria-label','Смена');
+          const choices=[];
+          for(const [kind,[time]] of Object.entries(shiftKinds)){
+            const choice=button('ward-shift-kind','',()=>{selectedShift=kind;syncKinds()});
+            const glyph=node('span','ward-shift-kind-icon');glyph.innerHTML=shiftGlyphs(kind);
+            choice.append(glyph,node('small','',time));choice.setAttribute('aria-label',time);choices.push([kind,choice]);picker.append(choice);
+          }
+          function syncKinds(){for(const [kind,choice] of choices)choice.setAttribute('aria-pressed',String(selectedShift===kind));save.disabled=!selectedShift}
+          syncKinds();editor.append(picker);
+        }
+        editor.append(message);dialog.append(editor);document.body.append(dialog);
         dialog.onclose=()=>{dialog.remove();shiftDialog=null;void refresh()};
         dialog.oncancel=e=>{if(busy)e.preventDefault()};
         editor.onsubmit=async e=>{
-          e.preventDefault();const value=input.value.trim();if(!value||busy)return;
+          e.preventDefault();const value=input.value.trim();if(!value||busy||(role==='educator'&&!selectedShift))return;
           input.disabled=true;cancel.disabled=true;save.disabled=true;
-          if(await mutate(snapshot,role,oldName,value)){dialog.close();return}
+          if(await mutate(snapshot,role,oldName,value,selectedShift)){dialog.close();return}
           input.disabled=false;cancel.disabled=false;save.disabled=false;message.hidden=false;message.textContent=error;
         };
         dialog.showModal();input.focus();

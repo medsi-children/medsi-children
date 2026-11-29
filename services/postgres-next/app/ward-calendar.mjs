@@ -37,6 +37,31 @@ export function wardEventOccurrence(event,month){
 const map=row=>({id:row.event_id,title:row.title,category:row.category,start:row.start_date,end:row.end_date,
   annual:row.annual===true,icon:row.icon||'',revision:String(row.revision)});
 const SHIFT_ROLES=['nurse','psychologist','educator','doctor'];
+const EDUCATOR_SHIFT_TYPES=new Set(['morning','midday','evening','double','']);
+// Recurring weekly educator roster, indexed by UTC weekday of the Moscow calendar date.
+const EDUCATOR_WEEK=[
+  [['Таня','morning'],['Катя','midday'],['Денис','evening']],
+  [['Денис','double'],['Катя','double']],
+  [['Инна','morning'],['Катя','midday'],['Лиза','evening'],['Денис','evening']],
+  [['Инна','morning'],['Лиза','morning'],['Катя','evening'],['Денис','evening']],
+  [['Инна','morning'],['Катя','morning'],['Лиза','evening'],['Денис','evening']],
+  [['Лиза','morning'],['Таня','midday'],['Инна','evening']],
+  [['Инна','morning'],['Лиза','midday'],['Таня','evening']]
+];
+export function defaultEducatorShifts(day){
+  if(!calendarDate(day))throw Error('INVALID_SHIFT');
+  return EDUCATOR_WEEK[new Date(day+'T00:00:00Z').getUTCDay()].map(([name,shift])=>({name,shift}));
+}
+function resolveShiftRow(day,row){
+  const stored=row?JSON.parse(row.names_json):{};
+  const names=Object.fromEntries(SHIFT_ROLES.map(role=>[role,Array.isArray(stored[role])?stored[role]:[]]));
+  // Existing manually populated days retain their names. New untouched days use the weekly template.
+  const override=row?.educator_shifts_json!=null?JSON.parse(row.educator_shifts_json):
+    names.educator.length?names.educator.map(name=>({name,shift:defaultEducatorShifts(day).find(e=>e.name===name)?.shift||''})):null;
+  const educatorShifts=override??defaultEducatorShifts(day);
+  names.educator=educatorShifts.map(e=>e.name);
+  return {names,educatorShifts,override};
+}
 export function validateWardShift(input){
   const day=input?.day,revision=input?.revision??'';
   if(!calendarDate(day)||typeof revision!=='string'||(revision&&!ID.test(revision))||
@@ -48,7 +73,15 @@ export function validateWardShift(input){
     if(!Array.isArray(values)||values.length>20||values.some(v=>typeof v!=='string'||!v.trim()||v.trim().length>100||/[\x00-\x1f\x7f]/.test(v)))throw Error('INVALID_SHIFT');
     names[role]=[...new Set(values.map(v=>v.trim()))];
   }
-  return {day,revision,names};
+  let educatorShifts;
+  if(input.educatorShifts!==undefined){
+    if(!Array.isArray(input.educatorShifts)||input.educatorShifts.length!==names.educator.length)throw Error('INVALID_SHIFT');
+    educatorShifts=input.educatorShifts.map((item,index)=>{
+      if(item?.name!==names.educator[index]||!EDUCATOR_SHIFT_TYPES.has(item?.shift))throw Error('INVALID_SHIFT');
+      return {name:item.name,shift:item.shift};
+    });
+  }
+  return {day,revision,names,educatorShifts};
 }
 export function createWardCalendar(sql){
   let schema;
@@ -101,25 +134,31 @@ export function createWardCalendar(sql){
   }
   let shiftSchema;
   const prepareShift=()=>shiftSchema||=(sql`CREATE TABLE IF NOT EXISTS ward_staff_shifts (
-    shift_date text PRIMARY KEY,names_json text NOT NULL,revision text NOT NULL,updated_by text NOT NULL)`.catch(error=>{shiftSchema=null;throw error}));
+    shift_date text PRIMARY KEY,names_json text NOT NULL,revision text NOT NULL,updated_by text NOT NULL,educator_shifts_json text)`.then(()=>sql`ALTER TABLE ward_staff_shifts ADD COLUMN IF NOT EXISTS educator_shifts_json text`).catch(error=>{shiftSchema=null;throw error}));
   async function getShift(day){
     if(!calendarDate(day))throw Error('INVALID_SHIFT');
     await prepareShift();
-    const [[row]]=await sql`SELECT names_json,revision FROM ward_staff_shifts WHERE shift_date=${day}`;
-    return {ok:true,day,revision:row?.revision||'',names:row?JSON.parse(row.names_json):Object.fromEntries(SHIFT_ROLES.map(role=>[role,[]]))};
+    const [[row]]=await sql`SELECT names_json,revision,educator_shifts_json FROM ward_staff_shifts WHERE shift_date=${day}`;
+    const {names,educatorShifts}=resolveShiftRow(day,row);
+    return {ok:true,day,revision:row?.revision||'',names,educatorShifts};
   }
   async function saveShift(input,actor){
     if(!['educator','doctor','psychologist','administrator'].includes(actor))throw Error('INVALID_SHIFT');
-    const {day,names,revision}=validateWardShift(input);
+    const {day,names,revision,educatorShifts:provided}=validateWardShift(input);
     await prepareShift();
     return sql.begin({isolation:'serializableReadWrite',idempotent:true},async tx=>{
-      const [[old]]=await tx`SELECT revision FROM ward_staff_shifts WHERE shift_date=${day} FOR UPDATE`;
+      const [[old]]=await tx`SELECT names_json,revision,educator_shifts_json FROM ward_staff_shifts WHERE shift_date=${day} FOR UPDATE`;
       if((old?.revision||'')!==revision)throw Error('SHIFT_CONFLICT');
-      const next=randomUUID(),serialized=JSON.stringify(names);
-      await tx`INSERT INTO ward_staff_shifts(shift_date,names_json,revision,updated_by)
-        VALUES(${day},${serialized},${next},${actor}) ON CONFLICT(shift_date) DO UPDATE SET
-        names_json=EXCLUDED.names_json,revision=EXCLUDED.revision,updated_by=EXCLUDED.updated_by`;
-      return {ok:true,day,names,revision:next};
+      const current=resolveShiftRow(day,old);
+      const educatorShifts=provided??names.educator.map(name=>({name,shift:current.educatorShifts.find(e=>e.name===name)?.shift||''}));
+      // Do not freeze the default roster when changing another specialty.
+      // An explicit empty override is distinct from a day with no override.
+      const override=JSON.stringify(educatorShifts)===JSON.stringify(defaultEducatorShifts(day))?null:JSON.stringify(educatorShifts);
+      const next=randomUUID(),serialized=JSON.stringify({...names,educator:override===null?[]:names.educator});
+      await tx`INSERT INTO ward_staff_shifts(shift_date,names_json,revision,updated_by,educator_shifts_json)
+        VALUES(${day},${serialized},${next},${actor},${override}) ON CONFLICT(shift_date) DO UPDATE SET
+        names_json=EXCLUDED.names_json,revision=EXCLUDED.revision,updated_by=EXCLUDED.updated_by,educator_shifts_json=EXCLUDED.educator_shifts_json`;
+      return {ok:true,day,names,educatorShifts,revision:next};
     });
   }
   return {list,save,remove,getShift,saveShift};

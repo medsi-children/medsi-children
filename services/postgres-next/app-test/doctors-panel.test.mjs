@@ -9,7 +9,7 @@ import express from 'express';
 import pg from 'pg';
 import {createPostgresSql} from '../src/connection.mjs';
 import {createDoctorsRouter} from '../app/doctors-router.mjs';
-import {calendarDate,validateWardEvent,wardEventOccurrence,createWardCalendar,validateWardShift} from '../app/ward-calendar.mjs';
+import {calendarDate,validateWardEvent,wardEventOccurrence,createWardCalendar,validateWardShift,defaultEducatorShifts} from '../app/ward-calendar.mjs';
 import {createSessionService,signCompatibleWorkerSession} from '../app/session-auth.mjs';
 import {createDoctorsPlans,selectCurrentPlans} from '../app/doctors-plans.mjs';
 import {createDoctorsLocalDates} from '../app/doctors-local-dates.mjs';
@@ -1177,5 +1177,45 @@ test('daily staff shifts persist across staff roles and reject stale revisions',
     const update=await calendar.saveShift({day,names:{...names,doctor:['Synthetic doctor']},revision:saved.revision},'doctor');
     assert.notEqual(update.revision,saved.revision);
     await assert.rejects(()=>calendar.saveShift({day,names,revision:update.revision},'parent'),/INVALID_SHIFT/);
+  }finally{await sql`DELETE FROM ward_staff_shifts WHERE shift_date=${day}`;}
+});
+
+test('educator weekly template uses exact weekdays and independent returned objects',()=>{
+  const expected=[
+    [['Денис','double'],['Катя','double']],
+    [['Инна','morning'],['Катя','midday'],['Лиза','evening'],['Денис','evening']],
+    [['Инна','morning'],['Лиза','morning'],['Катя','evening'],['Денис','evening']],
+    [['Инна','morning'],['Катя','morning'],['Лиза','evening'],['Денис','evening']],
+    [['Лиза','morning'],['Таня','midday'],['Инна','evening']],
+    [['Инна','morning'],['Лиза','midday'],['Таня','evening']],
+    [['Таня','morning'],['Катя','midday'],['Денис','evening']]
+  ];
+  for(let i=0;i<7;i++){
+    const monday=new Date('2026-11-30T00:00:00Z');monday.setUTCDate(monday.getUTCDate()+i);
+    assert.deepEqual(defaultEducatorShifts(monday.toISOString().slice(0,10)).map(e=>[e.name,e.shift]),expected[i]);
+  }
+  const roster=defaultEducatorShifts('2026-11-30');roster[0].name='Changed';
+  assert.equal(defaultEducatorShifts('2026-12-07')[0].name,'Денис');
+  const input={day:'2026-11-30',names:{nurse:[],psychologist:[],educator:['Денис'],doctor:[]},educatorShifts:[{name:'Денис',shift:'double'}]};
+  assert.deepEqual(validateWardShift(input).educatorShifts,input.educatorShifts);
+  assert.throws(()=>validateWardShift({...input,educatorShifts:[{name:'Денис',shift:'unknown'}]}),/INVALID_SHIFT/);
+});
+test('educator shift template stays live on unrelated saves and supports empty date overrides',{
+  skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT
+},async t=>{
+  const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),database:process.env.PGDATABASE||'postgres',max:2});
+  t.after(()=>pool.end());
+  const sql=createPostgresSql(pool),calendar=createWardCalendar(sql),day='2099-12-14';
+  try{
+    const initial=await calendar.getShift(day);
+    assert.deepEqual(initial.educatorShifts,defaultEducatorShifts(day));
+    const saved=await calendar.saveShift({...initial,names:{...initial.names,nurse:['Synthetic nurse']}},'educator');
+    const [[row]]=await sql`SELECT educator_shifts_json FROM ward_staff_shifts WHERE shift_date=${day}`;
+    assert.equal(row.educator_shifts_json,null);
+    const cleared=await calendar.saveShift({...saved,names:{...saved.names,educator:[]},educatorShifts:[]},'doctor');
+    assert.deepEqual((await calendar.getShift(day)).names.educator,[]);
+    assert.deepEqual((await calendar.getShift('2099-12-21')).educatorShifts,defaultEducatorShifts('2099-12-21'));
+    await calendar.saveShift({...cleared,names:{...cleared.names,educator:['Synthetic']},educatorShifts:[{name:'Synthetic',shift:'midday'}]},'educator');
+    assert.deepEqual((await calendar.getShift(day)).educatorShifts,[{name:'Synthetic',shift:'midday'}]);
   }finally{await sql`DELETE FROM ward_staff_shifts WHERE shift_date=${day}`;}
 });

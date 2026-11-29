@@ -383,7 +383,7 @@ test('photo viewer close crosses stay centered regardless of iOS glyph baseline'
 
 test('educator startup keeps chat and report prerequisites mandatory, passive mascot, and recovers before opening the menu',()=>{
   const html=fs.readFileSync(path.join(root,'tutors.html'),'utf8');
-  const source=html.match(/<script>\s*(\(function\(\)\{[\s\S]*?\}\)\(\);)\s*<\/script>/)?.[1];
+  const source=[...html.matchAll(/<script>\s*(\(function\(\)\{[\s\S]*?\}\)\(\);)\s*<\/script>/g)].map(m=>m[1]).find(s=>s.includes('window.MedsiTutorBoot='));
   assert.ok(source);
   assert.ok(html.indexOf('window.MedsiTutorBoot=')<html.indexOf('<link rel="stylesheet"'), 'Recovery must start before blocking stylesheet downloads');
   const main=fs.readFileSync(path.join(root,'tutors/full-web.js'),'utf8');

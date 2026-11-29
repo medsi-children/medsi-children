@@ -1240,7 +1240,7 @@ test('specialist weekly defaults and continuous night rotation match the roster'
   ['Азнаурьянц Н.Н.','Ахмерова П.С.','Живило Е.В.','Татаринова Е.А.'],
   ['Азнаурьянц Н.Н.','Живило Е.В.','Татаринова Е.А.'],
   ['Азнаурьянц Н.Н.','Татаринова Е.А.'],
-  []
+  ['Ахмерова П.С.']
  ];
  for(let i=0;i<7;i++){
   const date=new Date('2026-11-30T00:00:00Z');date.setUTCDate(date.getUTCDate()+i);

@@ -129,3 +129,9 @@ button.ward-shift-tag[aria-pressed="true"]{box-shadow:0 0 0 2px #fff,0 0 0 3px v
 .ward-shift-mark{background:transparent;color:#fff;padding:1px;margin-top:-2px;margin-right:0}
 .ward-shift-kind{border-color:var(--shift-tag-fill);color:var(--shift-tag-fill);background:color-mix(in srgb,var(--shift-tag-fill) 10%,white)}
 .ward-shift-kind[aria-pressed="true"]{border-color:var(--shift-tag-fill);background:var(--shift-tag-fill);color:#fff}
+
+.ward-calendar-editor [hidden],.ward-vacation-section[hidden]{display:none!important}
+.ward-vacation-fields{display:grid;gap:10px;min-width:0}
+.ward-vacation-section{border:1px solid #e2edf0;border-radius:14px;background:#fff;padding:12px;display:grid;gap:8px}
+.ward-vacation-section h3{margin:0;font-size:14px;color:#63838d}
+.ward-vacation-section .ward-calendar-event{box-shadow:none}

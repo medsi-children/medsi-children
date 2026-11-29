@@ -39,7 +39,7 @@
       if(patientsCard&&chatCard)host.insertBefore(patientsCard,chatCard);
     }
     let selected=today(),month=selected.slice(0,7),patients=[],opened=false,activated=false,manualBusy=false,form=null;
-    const cache=new Map(),pending=new Map(),failed=new Set();
+    const cache=new Map(),vacationCache=new Map(),pending=new Map(),failed=new Set();
     let lastDay=today();
     const card=button('ward-calendar-card','',open);
     card.setAttribute('aria-label','Календарь отделения');
@@ -83,14 +83,18 @@
     const feedback=node('p','medsi-reports-feedback');feedback.setAttribute('role','status');
     const addBottom=button('ward-calendar-add','Добавить событие',()=>edit(null));
     const dayShift=createShiftView('На смене',()=>selected,'wardDayShiftPanel');
-    shell.append(header,calendar,dayHeader,feedback,entries,addBottom,dayShift.root);screen.append(shell);document.body.append(screen);
+    const vacationSection=node('section','ward-vacation-section');
+    const vacationEntries=node('div','ward-calendar-events');
+    vacationSection.append(node('h3','','В отпуске'),vacationEntries);vacationSection.hidden=true;
+    shell.append(header,calendar,dayHeader,feedback,entries,dayShift.root,vacationSection,addBottom);screen.append(shell);document.body.append(screen);
+    function vacationsFor(day){return (vacationCache.get(day.slice(0,7))||[]).filter(e=>e.occurrenceStart<=day&&e.occurrenceEnd>=day)}
     function eventsFor(day){
-      const manual=(cache.get(day.slice(0,7))||[]).filter(event=>event.occurrenceStart<=day&&event.occurrenceEnd>=day);
+      const manual=(cache.get(day.slice(0,7))||[]).filter(event=>event.category!=='vacation'&&event.occurrenceStart<=day&&event.occurrenceEnd>=day);
       const discharges=patients.filter(p=>!p.hidden&&p.discharge===day).map(p=>({id:p.id,category:'discharge',title:'Выписка: '+calendarChildName(p.childName),occurrenceStart:day,occurrenceEnd:day}));
       return [...discharges,...manual].filter(e=>categories[e.category]);
     }
     function eventLabel(event){
-      return event.title;
+      return event.category==='vacation'?(event.staffName||event.title):event.title;
     }
     function eventRow(event,compact=false){
       const [kind,color,paths]=eventIcon(event);
@@ -100,6 +104,7 @@
       if(compact){row.append(icon,node('span','',eventLabel(event)));return row}
       const info=node('div','ward-calendar-event-info');
       info.append(node('strong','',eventLabel(event)));
+      if(event.category==='vacation'&&event.staffRole)info.append(node('small','',roles.find(([role])=>role===event.staffRole)?.[1]||''));
       if(event.category!=='discharge')info.append(node('small','',
         event.annual?'Каждый год':event.occurrenceStart!==event.occurrenceEnd?dateLabel(event.occurrenceStart)+' — '+dateLabel(event.occurrenceEnd):'Весь день'));
       row.append(icon,info);
@@ -191,12 +196,12 @@
         try{
           if(job)await job;
           if(data?.revision!==snapshot.revision||data?.day!==snapshot.day)throw Error('Список изменился. Повторите действие.');
-          const names=Object.fromEntries(roles.map(([key])=>[key,[...(snapshot.names[key]||[])]]));
+          const names=Object.fromEntries(roles.map(([key])=>[key,[...((snapshot.plannedNames||snapshot.names)[key]||[])]]));
           if(oldName===null){if(!names[role].includes(newName))names[role].push(newName)}
           else {const index=names[role].indexOf(oldName);if(index<0)throw Error('Сотрудник уже удалён.');if(newName===null)names[role].splice(index,1);else names[role][index]=newName}
-          const prior=new Map((snapshot.educatorShifts||[]).map(e=>[e.name,e.shift]));
+          const prior=new Map((snapshot.plannedEducatorShifts||snapshot.educatorShifts||[]).map(e=>[e.name,e.shift]));
           const educatorShifts=names.educator.map(name=>({name,shift:role==='educator'&&name===newName?(newShift??prior.get(oldName)??''):prior.get(name)||''}));
-          const saved=await request('/calendar/shift',{body:{day:snapshot.day,revision:snapshot.revision,names,educatorShifts}});
+          const saved=await request('/calendar/shift',{body:{day:snapshot.day,revision:snapshot.revision,names,educatorShifts,planned:true}});
           if(saved.day!==snapshot.day||!saved.names)throw Error('Не удалось сохранить.');
           if(getDay()===saved.day){data=saved;chosen=null}
           return true;
@@ -235,7 +240,10 @@
         };
         dialog.showModal();input.focus();
       }
-      return {root,refresh,reset:()=>{data=null;editing=false;chosen=null;render();if(!panel.hidden)void refresh()},refreshIfOpen:()=>{if(!panel.hidden&&!editing)void refresh()},syncDay:()=>{if(!panel.hidden&&data?.day!==getDay()&&target!==getDay())void refresh()}};
+      return {root,refresh,show:()=>{panel.hidden=false;toggle.setAttribute('aria-expanded','true');void refresh()},
+        reset:()=>{data=null;editing=false;chosen=null;target='';render();if(!panel.hidden)void refresh()},
+        invalidate:async()=>{if(job)await job;data=null;editing=false;chosen=null;target='';render();if(!panel.hidden)await refresh()},
+        refreshIfOpen:()=>{if(!panel.hidden&&!editing)void refresh()},syncDay:()=>{if(!panel.hidden&&data?.day!==getDay()&&target!==getDay())void refresh()}};
     }
     function renderCard(){
       const day=today(),items=eventsFor(day);
@@ -260,7 +268,7 @@
       for(let i=0;i<offset;i++)grid.append(node('span','ward-calendar-blank'));
       for(let i=1;i<=dayCount(month);i++){
         const day=month+'-'+String(i).padStart(2,'0');
-        const cell=button('ward-calendar-cell','',()=>{selected=day;render()});
+        const cell=button('ward-calendar-cell','',()=>{selected=day;dayShift.show();render()});
         cell.setAttribute('aria-label',dateLabel(day));cell.setAttribute('aria-pressed',String(day===selected));
         if(day===today())cell.dataset.today='1';
         cell.append(node('span','ward-calendar-day-number',i));
@@ -275,6 +283,7 @@
       const events=eventsFor(selected);
       entries.replaceChildren(...events.map(e=>eventRow(e)));
       if(!events.length)entries.append(node('p','medsi-reports-empty',cache.has(month)&&patientsReady()?'На этот день событий нет':''));
+      const vacations=vacationsFor(selected);vacationSection.hidden=!vacations.length;vacationEntries.replaceChildren(...vacations.map(e=>eventRow(e)));
       feedback.textContent=failed.has(month)?'Не удалось обновить события. Повторите открытие месяца.':'';
     }
     async function refresh(target){
@@ -283,8 +292,8 @@
         try{
           const data=await request('/calendar?month='+encodeURIComponent(target));
           if(!Array.isArray(data.events))throw Error('Calendar unavailable');
-          cache.set(target,data.events);failed.delete(target);
-          while(cache.size>24)cache.delete(cache.keys().next().value);
+          cache.set(target,data.events);vacationCache.set(target,Array.isArray(data.vacations)?data.vacations:[]);failed.delete(target);
+          while(cache.size>24){const key=cache.keys().next().value;cache.delete(key);vacationCache.delete(key)}
         }catch{failed.add(target)}
         finally{renderCard();render()}
       })().finally(()=>pending.delete(target));
@@ -295,12 +304,12 @@
       if(target<'2000-01'||target>'2100-12')return;
       month=target;
       selected=month===today().slice(0,7)?today():month+'-01';
-      render();void refresh(month);
+      dayShift.show();render();void refresh(month);
     }
     function open(){
       if(opened)return;activated=true;opened=true;selected=today();month=selected.slice(0,7);
       document.getElementById('frame').inert=true;document.body.dataset.screen='screenCalendar';
-      screen.classList.remove('hidden');screen.focus({preventScroll:true});render();
+      screen.classList.remove('hidden');screen.focus({preventScroll:true});dayShift.show();render();
       void refresh(month);void loadPatients();
     }
     function close(){
@@ -308,19 +317,43 @@
       if(manualBusy)return;
       if(form){form.close();return}
       opened=false;screen.classList.add('hidden');document.getElementById('frame').inert=false;
-      document.body.dataset.screen='screenChoose';card.focus({preventScroll:true});renderCard();
+      document.body.dataset.screen='screenChoose';card.focus({preventScroll:true});renderCard();void homeShift.invalidate();
     }
     function edit(event){
       if(form||manualBusy)return;
       const dialog=node('dialog','ward-calendar-editor');form=dialog;
       const editor=node('form');editor.append(node('h3','',event?'Изменить событие':'Новое событие'));
       const field=(name,input)=>{const label=node('label','',name);label.append(input);editor.append(label);return input};
-      const name=field('Название',node('input'));name.required=true;name.maxLength=160;name.value=event?.title||'';
       const kind=field('Тип события',node('select'));
       for(const [key,def] of Object.entries(categories))if(key!=='discharge'){
         const option=node('option','',def[0]);option.value=key;kind.append(option);
       }
       kind.value=event?.category||'therapy';
+      const name=field('Название',node('input'));name.required=true;name.maxLength=160;name.value=event?.title||'';
+      const vacationFields=node('div','ward-vacation-fields');
+      const roleSelect=node('select'),staffSelect=node('select');
+      const roleLabel=node('label','','Специалист'),staffLabel=node('label','','Сотрудник');
+      roleLabel.append(roleSelect);staffLabel.append(staffSelect);vacationFields.append(roleLabel,staffLabel);editor.append(vacationFields);
+      const roleNames={nurse:'Медсестра',psychologist:'Психолог',educator:'Воспитатель',night:'Ночной воспитатель',doctor:'Врач'};
+      const option=(label,value)=>{const el=node('option','',label);el.value=value;return el};
+      roleSelect.append(option('Выбрать специальность',''));
+      for(const [role] of visibleRoles)roleSelect.append(option(roleNames[role],role));
+      if(event?.staffRole&&!visibleRoles.some(([role])=>role===event.staffRole))roleSelect.append(option(roleNames[event.staffRole],event.staffRole));
+      roleSelect.value=event?.staffRole||'';
+      let directory=null,directoryJob=null;
+      function fillStaff(preferred=''){
+        staffSelect.replaceChildren(option(directory?'Выбрать сотрудника':'Загрузка…',''));
+        for(const person of directory?.[roleSelect.value]||[])staffSelect.append(option(person,person));
+        if(preferred&&![...staffSelect.options].some(o=>o.value===preferred)&&roleSelect.value===event?.staffRole&&preferred===event?.staffName)staffSelect.append(option(preferred,preferred));
+        staffSelect.value=preferred;staffSelect.disabled=kind.value!=='vacation'||!directory||!roleSelect.value;
+      }
+      function loadDirectory(){
+        if(directory||directoryJob)return;
+        directoryJob=request('/calendar/staff').then(result=>{if(!result.staff)throw Error('Не удалось загрузить сотрудников.');directory=result.staff;fillStaff(event?.staffName||'')})
+          .catch(()=>{staffSelect.replaceChildren(option('Не удалось загрузить список',''));staffSelect.disabled=false})
+          .finally(()=>{directoryJob=null});
+      }
+      roleSelect.onchange=()=>fillStaff();
       let chosenIcon=Object.hasOwn(icons,event?.icon)?event.icon:'';
       const iconField=node('fieldset','ward-calendar-icon-field');
       iconField.append(node('legend','','Иконка события'));
@@ -356,6 +389,9 @@
         const birthday=kind.value==='birthday',vacation=kind.value==='vacation',other=kind.value==='other';
         const multi=vacation||(other&&range.checked);
         annualLabel.hidden=!birthday;rangeLabel.hidden=!other;
+        name.parentNode.hidden=vacation;name.disabled=vacation;name.required=!vacation;iconField.hidden=vacation;
+        vacationFields.hidden=!vacation;roleSelect.disabled=!vacation;roleSelect.required=vacation;staffSelect.required=vacation;
+        staffSelect.disabled=!vacation||!directory||!roleSelect.value;if(vacation)loadDirectory();
         if(!birthday)annual.checked=false;
         startText.textContent=multi?'С':'Дата';endLabel.hidden=!multi;end.disabled=!multi;end.required=multi;end.min=start.value;
         dateFields.classList.toggle('is-range',multi);
@@ -375,14 +411,15 @@
         error.textContent='';
         try{
           await request(deleting?'/calendar/delete':'/calendar',{body:deleting?{id,revision:event.revision}:
-            {id,revision:event?.revision||'',title:name.value.trim(),category:kind.value,icon:chosenIcon,start:start.value,end:end.value,annual:annual.checked}});
+            {id,revision:event?.revision||'',title:kind.value==='vacation'?staffSelect.value:name.value.trim(),category:kind.value,icon:kind.value==='vacation'?'':chosenIcon,start:start.value,end:end.value,annual:annual.checked,...(kind.value==='vacation'?{staffRole:roleSelect.value,staffName:staffSelect.value}:{})}});
           await Promise.allSettled([...pending.values()]);
-          cache.clear();manualBusy=false;dialog.close();
+          cache.clear();vacationCache.clear();manualBusy=false;dialog.close();
           await Promise.all([...new Set([month,today().slice(0,7)])].map(refresh));
+          await Promise.all([homeShift.invalidate(),dayShift.invalidate()]);
         }catch(e){error.textContent=e.message||'Не удалось сохранить событие.'}
         finally{manualBusy=false;save.disabled=false;cancel.disabled=false;if(remove)remove.disabled=false}
       }
-      editor.onsubmit=e=>{e.preventDefault();if(editor.reportValidity())void send(false)};
+      editor.onsubmit=e=>{e.preventDefault();if(kind.value==='vacation'&&(!roleSelect.value||!staffSelect.value)){error.textContent='Выберите сотрудника.';return}if(editor.reportValidity())void send(false)};
       dialog.oncancel=e=>{if(manualBusy)e.preventDefault()};
       dialog.onclose=()=>{dialog.remove();form=null};
       dialog.showModal();
@@ -395,7 +432,7 @@
         void refresh(opened?month:today().slice(0,7));void loadPatients();if(opened)dayShift.refreshIfOpen();else homeShift.refreshIfOpen();
       }
     },60000);
-    return Object.freeze({warm:()=>{activated=true;return refresh(today().slice(0,7))},setPatients:rows=>{patients=Array.isArray(rows)?rows:[];renderCard();render()}});
+    return Object.freeze({warm:()=>{if(!activated&&window.MedsiStaffRole==='doctor')homeShift.show();activated=true;return refresh(today().slice(0,7))},setPatients:rows=>{patients=Array.isArray(rows)?rows:[];renderCard();render()}});
   }
   window.MedsiWardCalendar=Object.freeze({mount});
 })();

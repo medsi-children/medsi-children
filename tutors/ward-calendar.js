@@ -49,7 +49,7 @@
       if(phoneDescription)phoneDescription.textContent=doctor?'Связаться с родителем.':'Дать ребёнку позвонить родителю.';
       if(specialist)host.insertBefore(patientsCard,chatCard);else host.append(patientsCard);
       if(doctor){
-        extraGrid.append(reportsCard,phonesCard,therapyCard,directoryCard);
+        extraGrid.append(reportsCard,directoryCard,therapyCard,phonesCard);
         secondaryGrid.hidden=true;
       }else{
         secondaryGrid.append(therapyCard,phonesCard);secondaryGrid.hidden=false;
@@ -68,18 +68,44 @@
     },true);
     let selected=today(),month=selected.slice(0,7),patients=[],opened=false,activated=false,manualBusy=false,form=null;
     const cache=new Map(),vacationCache=new Map(),pending=new Map(),failed=new Set();
-    let lastDay=today();
-    const card=button('ward-calendar-card','',open);
-    card.setAttribute('aria-label','Календарь отделения');
+    let lastDay=today(),summaryPreference=null;
+    // Only animate actual visual changes, and never animate an unchanged polling response.
+    const motions=new WeakMap(),renderKeys=new WeakMap();
+    function smoothHeight(element,update){
+      const from=element.getBoundingClientRect().height;
+      motions.get(element)?.cancel();
+      update();
+      const to=element.getBoundingClientRect().height;
+      if(from>0&&to>0&&Math.abs(to-from)>1&&element.animate&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
+        const animation=element.animate([{height:from+'px',overflow:'hidden'},{height:to+'px',overflow:'hidden'}],{duration:230,easing:'cubic-bezier(.2,.75,.25,1)'});
+        motions.set(element,animation);
+        animation.onfinish=()=>{if(motions.get(element)===animation)motions.delete(element)};
+      }
+    }
+    function fadeContent(element){
+      if(element.animate&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+        element.animate([{opacity:.55,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}],{duration:190,easing:'ease-out'});
+    }
+    function changed(element,key){if(renderKeys.get(element)===key)return false;renderKeys.set(element,key);return true}
+    const card=node('div','ward-calendar-card');
     const head=node('div','ward-calendar-card-head');
+    const calendarToggle=button('ward-calendar-disclosure','',()=>{
+      summaryPreference=summary.hidden;renderCard();
+    });
+    calendarToggle.setAttribute('aria-controls','wardCalendarSummary');
+    calendarToggle.setAttribute('aria-expanded','false');
+    const openCalendar=button('ward-calendar-open','',open);
+    openCalendar.setAttribute('aria-label','Открыть календарь');openCalendar.title='Открыть календарь';
+    openCalendar.innerHTML=svg('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/>');
     const emblem=node('span','ward-calendar-emblem');
     const dateNumber=node('strong','ward-calendar-date-number',''),dateMonth=node('small','ward-calendar-date-month','');
     emblem.append(dateNumber,dateMonth);emblem.setAttribute('aria-hidden','true');
     const label=node('div','ward-calendar-card-title');
     const weekday=node('strong','',''),status=node('small','ward-calendar-date','');
     label.append(weekday,status);
-    head.append(emblem,label,node('span','ward-calendar-chevron','›'));
-    const summary=node('div','ward-calendar-summary');
+    calendarToggle.append(emblem,label,node('span','ward-calendar-chevron','›'));
+    head.append(calendarToggle,openCalendar);
+    const summary=node('div','ward-calendar-summary');summary.id='wardCalendarSummary';summary.hidden=true;
     const home=node('div','ward-calendar-home');
     const roles=[['doctor','Врачи'],['educator','Воспитатели'],['psychologist','Психологи'],['night','Ночь'],['nurse','Медсестра']];
     const showNurseShift=false; // Enable once the nursing roster source is configured.
@@ -169,8 +195,9 @@
       panel.id=id;panel.hidden=true;panel.append(rows);
       let data=null,editing=false,chosen=null,job=null,target='',busy=false,error='';
       const toggle=button('ward-shift-toggle','',()=>{
-        panel.hidden=!panel.hidden;toggle.setAttribute('aria-expanded',String(!panel.hidden));
-        editing=false;chosen=null;render();if(!panel.hidden)void refresh();
+        const open=panel.hidden;
+        smoothHeight(root,()=>{panel.hidden=!open;toggle.setAttribute('aria-expanded',String(open));editing=false;chosen=null;render(false)});
+        if(open)void refresh();
       });
       toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-controls',id);
       const icon=node('span','ward-shift-icon');icon.innerHTML=svg(icons.people[2]);
@@ -195,8 +222,11 @@
         const el=button('ward-shift-action ward-shift-action-'+kind,'',e=>{e.stopPropagation();click()});
         el.innerHTML=svg(actionIcons[kind]);el.setAttribute('aria-label',title);el.title=title;el.disabled=busy;return el;
       }
-      function render(){
+      function render(animate=true){
         const current=data?.day===getDay()?data:null;
+        const signature=JSON.stringify([getDay(),current,editing,chosen,busy,error,Boolean(job&&!current)]);
+        if(!changed(rows,signature))return;
+        const paint=()=>{
         rows.replaceChildren();
         if(!current){if(error)rows.append(node('p','ward-shift-empty',error));else if(job)rows.append(node('p','ward-shift-empty','Загрузка…'));return}
         for(const [role,title] of visibleRoles){
@@ -223,6 +253,8 @@
           rows.append(row);
         }
         if(error)rows.append(node('p','ward-shift-empty',error));
+        };
+        if(animate){smoothHeight(root,paint);if(!editing&&!busy&&current&&!panel.hidden)fadeContent(rows)}else paint();
       }
       panel.addEventListener('click',e=>{if(previewing()||e.target.closest('button')||busy||!data||data.day!==getDay())return;editing=true;chosen=null;render()});
       document.addEventListener('click',e=>{if(!root.contains(e.target)&&!shiftDialog&&(editing||chosen)){editing=false;chosen=null;render()}});
@@ -237,7 +269,7 @@
           if(!result.names||result.day!==day)throw Error('Shift unavailable');
           data=result;
           if(chosen&&!(data.names[chosen.role]||[]).includes(chosen.name))chosen=null;
-        }).catch(()=>{if(target===day&&getDay()===day){data=null;error='Не удалось загрузить смену.'}}).finally(()=>{if(job===task)job=null;if(target===day)render()});
+        }).catch(()=>{if(target===day&&getDay()===day){error='Не удалось загрузить смену.'}}).finally(()=>{if(job===task)job=null;if(target===day)render()});
         job=task;render();return task;
       }
       async function mutate(snapshot,role,oldName,newName,newShift){
@@ -292,7 +324,7 @@
       }
       return {root,refresh,setOpen:open=>{panel.hidden=!open;toggle.setAttribute('aria-expanded',String(open));editing=false;chosen=null;render();if(open)void refresh()},show:()=>{panel.hidden=false;toggle.setAttribute('aria-expanded','true');void refresh()},
         reset:()=>{data=null;editing=false;chosen=null;target='';render();if(!panel.hidden)void refresh()},
-        invalidate:async()=>{if(job)await job;data=null;editing=false;chosen=null;target='';render();if(!panel.hidden)await refresh()},
+        invalidate:async()=>{if(job)await job;editing=false;chosen=null;target='';if(!panel.hidden)await refresh();else render()},
         refreshIfOpen:()=>{if(!panel.hidden&&!editing)void refresh()},syncDay:()=>{if(!panel.hidden&&data?.day!==getDay()&&target!==getDay())void refresh()}};
     }
     function renderCard(){
@@ -303,15 +335,24 @@
       weekday.textContent=weekdayLabel(day);
       const error=failed.has(day.slice(0,7)),ready=cache.has(day.slice(0,7))&&patientsReady();
       status.textContent=error?'Не удалось обновить события':items.length?'Сегодня есть события':ready?'Сегодня нет событий':'Загружаем события…';
-      card.setAttribute('aria-label','Календарь отделения, '+dateLabel(day)+', '+status.textContent);
-      summary.replaceChildren(...items.slice(0,3).map(e=>eventRow(e,true)));
-      if(items.length>3)summary.append(node('small','ward-calendar-more','Ещё '+(items.length-3)));
-      summary.hidden=!items.length;
+      calendarToggle.setAttribute('aria-label','События, '+dateLabel(day)+', '+status.textContent);
+      const expand=summaryPreference??items.length>0;
+      const key=JSON.stringify([day,items,expand,ready,error]);
+      if(changed(summary,key)){
+        smoothHeight(card,()=>{
+          summary.replaceChildren(...items.slice(0,3).map(e=>eventRow(e,true)));
+          if(items.length>3)summary.append(node('small','ward-calendar-more','Ещё '+(items.length-3)));
+          if(!items.length)summary.append(node('small','ward-calendar-empty',status.textContent));
+          summary.hidden=!expand;calendarToggle.setAttribute('aria-expanded',String(expand));
+        });
+        if(expand)fadeContent(summary);
+      }
     }
     function render(){
       if(!opened)return;
       dayShift.syncDay();
       caption.textContent=monthLabel(month);
+      if(changed(grid,JSON.stringify([month,selected,today(),cache.get(month),patients]))){
       grid.replaceChildren();
       for(const day of ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'])grid.append(node('span','ward-calendar-weekday',day));
       const offset=(new Date(month+'-01T00:00:00Z').getUTCDay()+6)%7;
@@ -328,12 +369,20 @@
         }
         cell.append(dots);grid.append(cell);
       }
+      }
       dateHeading.textContent=dateLabel(selected);
       daySubtitle.textContent=weekdayLabel(selected);
       const events=eventsFor(selected);
-      entries.replaceChildren(...events.map(e=>eventRow(e)));
-      if(!events.length)entries.append(node('p','medsi-reports-empty',cache.has(month)&&patientsReady()?'На этот день событий нет':''));
-      const vacations=vacationsFor(selected);vacationSection.hidden=!vacations.length;vacationEntries.replaceChildren(...vacations.map(e=>eventRow(e)));
+      if(changed(entries,JSON.stringify([selected,events,cache.has(month),patientsReady(),previewing()]))){
+        smoothHeight(entries,()=>{entries.replaceChildren(...events.map(e=>eventRow(e)));
+          if(!events.length)entries.append(node('p','medsi-reports-empty',cache.has(month)&&patientsReady()?'На этот день событий нет':'Загрузка…'));});
+        fadeContent(entries);
+      }
+      const vacations=vacationsFor(selected);
+      if(changed(vacationEntries,JSON.stringify([selected,vacations,previewing()]))){
+        vacationSection.hidden=!vacations.length;vacationEntries.replaceChildren(...vacations.map(e=>eventRow(e)));
+        if(vacations.length)fadeContent(vacationEntries);
+      }
       feedback.textContent=failed.has(month)?'Не удалось обновить события. Повторите открытие месяца.':'';
     }
     async function refresh(target){
@@ -368,7 +417,7 @@
       if(manualBusy)return;
       if(form){form.close();return}
       opened=false;screen.classList.add('hidden');document.getElementById('frame').inert=false;
-      document.body.dataset.screen='screenChoose';card.focus({preventScroll:true});renderCard();void homeShift.invalidate();
+      document.body.dataset.screen='screenChoose';openCalendar.focus({preventScroll:true});renderCard();void homeShift.invalidate();
     }
     function edit(event){
       if(previewing()||form||manualBusy)return;
@@ -478,7 +527,7 @@
     renderCard();
     setInterval(()=>{
       if(!activated||document.hidden)return;
-      if(today()!==lastDay){lastDay=today();homeShift.reset();renderCard();void refresh(lastDay.slice(0,7))}
+      if(today()!==lastDay){lastDay=today();summaryPreference=null;homeShift.reset();renderCard();void refresh(lastDay.slice(0,7))}
       if(opened||document.body.dataset.screen==='screenChoose'){
         void refresh(opened?month:today().slice(0,7));void loadPatients();if(opened)dayShift.refreshIfOpen();else homeShift.refreshIfOpen();
       }

@@ -531,7 +531,7 @@ test('staff cards use balanced responsive typography with a modest full-width hi
   assert.doesNotMatch(wide,/\.grid2/);
   assert.match(css,/\.grid2 \.menu-card-title\{\s*font-size:clamp\(12px,3\.55vw,17px\)!important/);
   assert.match(css,/\.menu-card-text\{font-size:clamp\(12\.5px,3\.4vw,15\.5px\)!important/);
-  assert.match(read('tutors.html'),/home-card-concept-v4\.css\?v=20261130-staff-theme-1/);
+  assert.match(read('tutors.html'),/home-card-concept-v4\.css\?v=20261130-staff-theme-2/);
   assert.match(read('doctors.html'),/home-card-concept-v4\.css\?v=20261129-shared-palette-4/);
 });
 
@@ -600,7 +600,7 @@ test('staff home uses the approved calendar summary and universal subtitle for e
  }
  for(const file of ['tutors.html','doctors.html'])assert.ok(read(file).includes('Панель воспитателей, психологов и врачей для связи с родителями, отчётов и списка пациентов'));
  assert.doesNotMatch(main,/subtitle\.textContent=/);
- assert.match(calendar,/Сегодня есть события/);assert.match(calendar,/Сегодня нет событий/);assert.match(calendar,/summary\.hidden=!items\.length/);
+ assert.match(calendar,/Сегодня есть события/);assert.match(calendar,/Сегодня нет событий/);assert.match(calendar,/summary\.hidden=!expand/);
  assert.match(css,/\.ward-calendar-summary\[hidden\]\{display:none!important/);
 });
 
@@ -669,7 +669,7 @@ test('specialist dashboards keep patient-first order and a role-scoped turquoise
  assert.ok(css.includes("html:is([data-staff-theme=\"scandi\"],[data-staff-role=\"doctor\"]:not([data-staff-theme]),[data-staff-view=\"doctor\"]:not([data-staff-theme])) body[data-screen=\"screenChoose\"] #screenChoose .educator-actions .menu-card{background-image:linear-gradient(128deg,#83dbd2,#3cb9c5)"));
  const calendar=read('tutors/ward-calendar.js');
  assert.match(calendar,/\['doctor','psychologist'\]\.includes\(role\)/);
- assert.match(calendar,/extraGrid\.append\(reportsCard,phonesCard,therapyCard,directoryCard\)/);
+ assert.match(calendar,/extraGrid\.append\(reportsCard,directoryCard,therapyCard,phonesCard\)/);
  assert.match(calendar,/secondaryGrid\.append\(therapyCard,phonesCard\)/);
  assert.match(calendar,/host\.insertBefore\(patientsCard,chatCard\)/);
  assert.match(calendar,/window\.MedsiStaffRole==='doctor'\)homeShift\.show\(\)/);
@@ -722,7 +722,7 @@ test('lighter solid staff tags exclude doctor and doctor preview',()=>{
  assert.ok(block.startsWith('/* Lighter solid tags inspired'));
  const expected=[["nurse","#efbd4b"],["psychologist","#e88fb7"],["educator","#59c59f"],["doctor","#6a9ed9"],["night","#9b75d4"],["kind-morning","#efb347"],["kind-midday","#59c59f"],["kind-evening","#86bef0"],["kind-double","#bba0ea"]];
  for(const [role,color] of expected)assert.ok(block.includes("html:not(:is([data-staff-role=\"doctor\"],[data-staff-view=\"doctor\"]))"+' .ward-shift-'+role+'{--shift-tag-fill:'+color+'}'));
- assert.match(read('tutors.html'),/ward-calendar\.css\?v=20261129-lighter-tags-1/);
+ assert.match(read('tutors.html'),/ward-calendar\.css\?v=20261130-calendar-disclosure-1/);
 });
 
 test('doctor report library has two equal tabs without hidden grid gaps',()=>{
@@ -791,8 +791,26 @@ test('staff themes persist independently per role and reject unsupported themes'
  assert.equal(p.api.choose('scandi'),true);assert.equal(make('psychologist').html.dataset.staffTheme,'scandi');
  const e=make('educator');assert.equal(e.html.dataset.staffTheme,'color');
  assert.equal(e.api.choose('scandi'),false);assert.equal(e.api.choose('night'),true);assert.equal(make('educator').html.dataset.staffTheme,'night');
- const a=make('administrator');assert.equal(a.html.dataset.staffTheme,undefined);assert.equal(a.api.choose('night'),false);
+ const a=make('administrator');assert.equal(a.html.dataset.staffTheme,'color');assert.equal(a.api.choose('night'),true);
  a.html.dataset.staffView='doctor';a.api.sync();assert.equal(a.html.dataset.staffTheme,'teal');
- delete a.html.dataset.staffView;a.api.sync();assert.equal(a.html.dataset.staffTheme,undefined);
+ assert.equal(a.api.choose('night'),false);assert.equal(a.api.choose('color'),true);assert.equal(make('doctor').html.dataset.staffTheme,'color');
+ a.html.dataset.staffView='psychologist';a.api.sync();assert.equal(a.html.dataset.staffTheme,'scandi');assert.equal(a.api.choose('teal'),true);assert.equal(make('psychologist').html.dataset.staffTheme,'teal');
+ delete a.html.dataset.staffView;a.api.sync();assert.equal(a.html.dataset.staffTheme,'night');assert.equal(make('administrator').html.dataset.staffTheme,'night');
  const css=read('tutors/staff-theme.css');assert.match(css,/html\[data-staff-theme="night"\][^\n]*#chatThreadBox/);
+});
+
+test('calendar disclosure is independent from month entry and unchanged reads avoid repaint',()=>{
+ const js=read('tutors/ward-calendar.js');
+ assert.match(js,/calendarToggle=button\('ward-calendar-disclosure'/);
+ assert.match(js,/openCalendar=button\('ward-calendar-open','',open\)/);
+ assert.match(js,/const expand=summaryPreference\?\?items.length>0/);
+ assert.match(js,/if\(changed\(summary,key\)\)/);
+ assert.match(js,/if\(!changed\(rows,signature\)\)return/);
+ assert.match(js,/prefers-reduced-motion: reduce/);
+});
+test('doctor colored theme uses educator green, gold and blue',()=>{
+ const css=read('tutors/home-card-concept-v4.css');
+ const scope="html[data-staff-theme=\"color\"]:is([data-staff-role=\"doctor\"],[data-staff-view=\"doctor\"]) body[data-screen=\"screenChoose\"] #screenChoose .educator-actions ";
+ for(const [card,colors] of Object.entries({patients:'#55dcb1,#19bfb3',reports:'#ffe071,#ffb82f',directory:'#96ccff,#4097ef'}))
+   assert.ok(css.includes(scope+'.menu-card-'+card+'{background-image:linear-gradient(128deg,'+colors+')!important;'));
 });

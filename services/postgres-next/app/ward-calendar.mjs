@@ -2,7 +2,7 @@
 // the client; this table contains only explicitly entered non-patient events.
 import {randomUUID} from 'node:crypto';
 const TYPES=new Set(['therapy','birthday','vacation','party','other']);
-const ID=/^[a-f0-9-]{36}$/;
+const ID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 export function calendarDate(value){
   if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||value<'2000-01-01'||value>'2100-12-31')return false;
   const date=new Date(value+'T00:00:00Z');

@@ -5,7 +5,7 @@ const PHONE = /^\d{10}$/;
 export const isSpecialist=role=>role==='doctor'||role==='psychologist'||role==='administrator';
 export const canManage=role=>role==='educator'||role==='administrator';
 export const isStaff=role=>role==='educator'||isSpecialist(role);
-// Distinct explicit credential pairs are essential: the URL is not an authorization boundary.
+// Regular staff share the existing tutor credentials; admin remains a separate trust boundary.
 export function configuredStaffRoles(env){
   if(env.DOCTORS_ENABLED!=='1')return {};
   const same=(a,b)=>a.login===b.login&&a.password===b.password;
@@ -16,8 +16,7 @@ export function configuredStaffRoles(env){
   const valid=v=>typeof v.login==='string'&&!!v.login.trim()&&typeof v.password==='string'&&!!v.password;
   const administrator={login:env.ADMINISTRATOR_LOGIN,password:env.ADMINISTRATOR_PASSWORD};
   const result={};
-  if(valid(doctor)&&!same(doctor,educator)&&!same(doctor,legacy)&&!same(doctor,psychologist))result.doctor=doctor;
-  if(valid(psychologist)&&!same(psychologist,educator)&&!same(psychologist,legacy)&&!same(psychologist,doctor))result.psychologist=psychologist;
+  if(valid(educator)){result.doctor=educator;result.psychologist=educator;}
   if(valid(administrator)&&administrator.password.length>=12&&[educator,legacy,doctor,psychologist].every(other=>!same(administrator,other)&&administrator.password!==other.password))result.administrator=administrator;
   return result;
 }
@@ -111,7 +110,7 @@ export function createSessionService({
   const staffVersion=role=>{
     const entry=staffCredentials[role];
     return isSpecialist(role)&&entry?.login&&entry?.password?
-      hmac(secret,JSON.stringify(['medsi-staff-v1',role,entry.login,entry.password])):'';
+      hmac(secret,JSON.stringify(['medsi-staff-v1',role,entry.login,entry.password,...(role==='administrator'?[]:[tutorVersion])])):'';
   };
   const verifyWorker = async token => {
     const current=verifyCompatibleWorkerSession(token,secret,now());
@@ -170,16 +169,22 @@ export function createSessionService({
     if (!verifyTutor(token)) return {ok:false};
     return {ok:true,d1Session:issueEducator()};
   };
+  const sharedRole=role=>role==='doctor'||role==='psychologist';
+  const issueSpecialist=role=>{
+    const expiresAt=now()+(role==='administrator'?ONE_DAY:30*ONE_DAY);
+    const token=signCompatibleWorkerSession({role,phone10:'',exp:expiresAt,staffVersion:staffVersion(role)},secret);
+    return {token,expiresAt,staffRole:role};
+  };
   const loginStaff=(role,enteredLogin,enteredPassword)=>{
     const entry=staffCredentials[role],version=staffVersion(role);
     if(!version)return {ok:false,message:'Доступ для этой роли пока не настроен.'};
     if(!secureEqual(enteredLogin,entry.login)||!secureEqual(enteredPassword,entry.password))
       return {ok:false,message:'Неверный логин или пароль.'};
-    const expiresAt=now()+(role==='administrator'?ONE_DAY:30*ONE_DAY);
-    const token=signCompatibleWorkerSession({role,phone10:'',exp:expiresAt,staffVersion:version},secret);
-    return {ok:true,token,d1Session:{token,expiresAt,staffRole:role}};
+    const d1Session=issueSpecialist(role);
+    return {ok:true,token:sharedRole(role)?signCompatibleTutorSession(login,password,tutorVersion,now()):d1Session.token,d1Session};
   };
   const renewStaff=async(role,token)=>{
+    if(sharedRole(role)&&staffVersion(role)&&verifyTutor(token))return {ok:true,d1Session:issueSpecialist(role)};
     const claims=await verifyWorker(token);
     if(!isSpecialist(role)||claims?.role!==role)return {ok:false};
     return {ok:true,d1Session:{token,expiresAt:Number(claims.exp),staffRole:role}};

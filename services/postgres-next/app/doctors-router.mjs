@@ -14,8 +14,8 @@ function equal(a,b) {
 
 export function createDoctorsRouter(services, env) {
   const router=express.Router();
-  const login=env.DOCTORS_LOGIN || env.NEXT_TUTOR_LOGIN;
-  const password=env.DOCTORS_PASSWORD || env.NEXT_TUTOR_PASSWORD;
+  const login=env.NEXT_TUTOR_LOGIN || env.DOCTORS_LOGIN;
+  const password=env.NEXT_TUTOR_PASSWORD || env.DOCTORS_PASSWORD;
   const sign=expiry=>createHmac('sha256',env.NEXT_SESSION_SECRET)
     .update(JSON.stringify(['doctor',login,password,expiry])).digest('base64url');
   const roster=services.doctorsRoster || createDoctorsRoster(services.sql,env);

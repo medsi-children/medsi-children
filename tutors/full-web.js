@@ -2,7 +2,7 @@
   const APP_BASE_URL='/__session/api';
   const staffRole=window.MedsiStaffRole||'educator',educator=staffRole==='educator',administrator=staffRole==='administrator',manage=educator||administrator;
   const roleSuffix=educator?'':'_'+staffRole;
-  const TUTOR_KEY='medsi_tutor_session_v1'+roleSuffix;
+  const TUTOR_KEY='medsi_tutor_session_v1'+(administrator?'_administrator':'');
   const D1_KEY='medsi_d1_educator_session_v1'+roleSuffix;
   const DELETION_KEY='medsi_parent_deletions_v1'+roleSuffix;
   const $=id=>document.getElementById(id);
@@ -15,7 +15,7 @@
   let parentsCache=[];
   let parentsSignature='';
   let parentsRequest=null;
-  let authBusy=false;
+  let authBusy=false,authReady=false;
   let authVerifyInFlight=false;
   let authRetryTimer=null;
   let reportAttempt=null;
@@ -29,7 +29,7 @@
   function loadD1(){try{const s=JSON.parse(safeGet(D1_KEY)||'null');return s&&s.token&&Number(s.expiresAt||0)>Date.now()+30000?s:null}catch(_){return null}}
   function extractD1(res){if(!res)return null;if(res.d1Session&&res.d1Session.token)return res.d1Session;if(res.session&&res.session.token)return res.session;if(res.token)return res;return null}
   function saveAuth(token,session){tutorToken=String(token||'');if(tutorToken)safeSet(TUTOR_KEY,tutorToken);if(session&&session.token){if(d1Session)Object.assign(d1Session,session);else d1Session={...session};safeSet(D1_KEY,JSON.stringify(d1Session))}}
-  function clearAuth(){tutorToken='';d1Session=null;d1RefreshPromise=null;if(d1WarmTimer){clearTimeout(d1WarmTimer);d1WarmTimer=null}if(authRetryTimer){clearTimeout(authRetryTimer);authRetryTimer=null}safeRemove(TUTOR_KEY);safeRemove(D1_KEY)}
+  function clearAuth(){authReady=false;tutorToken='';d1Session=null;d1RefreshPromise=null;if(d1WarmTimer){clearTimeout(d1WarmTimer);d1WarmTimer=null}if(authRetryTimer){clearTimeout(authRetryTimer);authRetryTimer=null}safeRemove(TUTOR_KEY);safeRemove(D1_KEY)}
   function phone10(v){return String(v||'').replace(/\D+/g,'').slice(-10)}
   function displayPhone(v){const p=phone10(v);return p?'8'+p:''}
   function parentSig(rows){return (rows||[]).map(r=>[phone10(r.phone),r.parentName||'',r.childName||'',r.relationship||''].join('|')).sort().join('~')}
@@ -84,9 +84,12 @@
   }
 
   function requestFreshD1(){
+    if(!authReady||!tutorToken)return Promise.reject(new Error('AUTH_REQUIRED'));
     if(d1RefreshPromise)return d1RefreshPromise;
+    const requestedToken=tutorToken;
     d1RefreshPromise=(async()=>{
-      const result=await callApi('verifyTutorSession',[tutorToken],17000);
+      const result=await callApi('verifyTutorSession',[requestedToken],17000);
+      if(!authReady||tutorToken!==requestedToken)throw new Error('AUTH_CHANGED');
       if(result&&result.ok===false){clearAuth();showGate(false);throw new Error('Сохранённый вход завершился. Введите логин и пароль.');}
       const session=extractD1(result);
       if(!session||!session.token)throw new Error('Не удалось обновить сессию чата.');
@@ -114,11 +117,12 @@
     }
   }
   async function verifySaved(){
-    if(authVerifyInFlight)return;
+    if(authVerifyInFlight||authBusy||authReady)return;
     if(authRetryTimer){clearTimeout(authRetryTimer);authRetryTimer=null}
     tutorToken=String(safeGet(TUTOR_KEY)||'');d1Session=loadD1();
     if(!tutorToken){showGate(false);return}
-    if(!administrator&&d1Session&&d1Session.token){
+    if(educator&&d1Session&&d1Session.token){
+      authReady=true;
       if(enterApp()&&Number(d1Session.expiresAt||0)<=Date.now()+10*60*1000){
         refreshSavedSessionInBackground();
       }
@@ -127,9 +131,10 @@
     // A saved tutor token is enough to restore the lightweight menu shell.
     // Do not keep the whole panel behind a blank checking screen while the
     // D1 session is refreshed through a slower mobile connection.
-    if(!administrator&&enterApp()){
-      refreshSavedSessionInBackground();
-      return;
+    if(educator){
+      authReady=true;
+      if(enterApp()){refreshSavedSessionInBackground();return;}
+      authReady=false;
     }
     $('authRetry').classList.add('hidden');
     showGate(true);setCheckingText('Проверяем сохранённый вход…');authVerifyInFlight=true;
@@ -138,8 +143,9 @@
       if(res&&res.ok===false){clearAuth();showGate(false);setAuthError('Сохранённый вход завершился. Введите логин и пароль.');return}
       if(!res||res.ok!==true)throw new Error('Не удалось проверить сохранённый вход.');
       const session=extractD1(res);
-      if(session)saveAuth(tutorToken,session);
-      if(enterApp()&&!session)scheduleD1Warm();
+      if(!session||!session.token)throw new Error('Не удалось восстановить сессию.');
+      saveAuth(tutorToken,session);authReady=true;
+      if(enterApp())scheduleD1Warm();
     }catch(_){
       setCheckingText('Связь временно прервалась. Повторяем проверку автоматически — сохранённый вход не потерян.');
       authRetryTimer=setTimeout(verifySaved,5000);
@@ -147,13 +153,14 @@
   }
 
   async function submitLogin(){
-    if(authBusy)return;const login=$('tutorLogin').value.trim(),password=$('tutorPassword').value;
+    if(authBusy||authVerifyInFlight||authReady)return;const login=$('tutorLogin').value.trim(),password=$('tutorPassword').value;
     if(!login||!password){setAuthError('Введите логин и пароль.');return}
     authBusy=true;$('tutorLoginBtn').disabled=true;$('tutorLoginBtn').textContent='Проверяем…';setAuthError('');
     try{
       const res=await callApi('verifyTutorAccess',[login,password],30000);
       if(!res||!res.ok||!res.token)throw new Error((res&&res.message)||'Не удалось войти.');
-      saveAuth(String(res.token),extractD1(res));$('tutorPassword').value='';
+      const session=extractD1(res);if(!session||!session.token)throw new Error('Не удалось создать сессию.');
+      saveAuth(String(res.token),session);authReady=true;$('tutorPassword').value='';
       if(enterApp())scheduleD1Warm();
     }catch(e){setAuthError(String(e&&e.message||e)==='TIMEOUT'?'Сервер долго не отвечает. Попробуйте ещё раз.':String(e&&e.message||e))}
     finally{authBusy=false;$('tutorLoginBtn').disabled=false;$('tutorLoginBtn').textContent='Войти в систему'}
@@ -343,7 +350,7 @@
     try{const rows=await refreshPhones();if(document.body.dataset.screen==='screenPhones')renderPhones(rows)}catch(e){if(document.body.dataset.screen==='screenPhones'){box.replaceChildren();err.textContent=String(e&&e.message||e);err.classList.remove('hidden')}}
   }
 
-  async function ensureD1Fresh(){if(d1Session&&Number(d1Session.expiresAt||0)>Date.now()+60000)return d1Session;return requestFreshD1()}
+  async function ensureD1Fresh(){if(!authReady||!tutorToken)throw new Error('AUTH_REQUIRED');if(d1Session&&Number(d1Session.expiresAt||0)>Date.now()+60000)return d1Session;return requestFreshD1()}
   window.MedsiEducatorSession=Object.freeze({
     get:ensureD1Fresh,
     renew(rejectedToken){

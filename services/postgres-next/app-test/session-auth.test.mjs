@@ -102,26 +102,30 @@ test('existing tutor1 sessions are recognized under old credentials without chan
   assert.equal(noLegacy.verifyTutor(oldToken),false);
 });
 
-test('staff credentials grant only the explicitly configured distinct role',async()=>{
- const env={DOCTORS_ENABLED:'1',NEXT_TUTOR_LOGIN:'tutor',NEXT_TUTOR_PASSWORD:'pw',DOCTORS_LOGIN:'doctor',DOCTORS_PASSWORD:'doctor-test',PSYCHOLOGY_LOGIN:'psych',PSYCHOLOGY_PASSWORD:'psych-test'};
+test('regular staff share tutor credentials and a login token but receive role-specific worker sessions',async()=>{
+ const env={DOCTORS_ENABLED:'1',NEXT_TUTOR_LOGIN:'tutor',NEXT_TUTOR_PASSWORD:'pw',DOCTORS_LOGIN:'old-doctor',DOCTORS_PASSWORD:'old-doctor-test',PSYCHOLOGY_LOGIN:'old-psych',PSYCHOLOGY_PASSWORD:'old-psych-test'};
  const creds=configuredStaffRoles(env);
- assert.deepEqual(Object.keys(creds),['doctor','psychologist']);
- assert.equal(configuredStaffRoles({...env,DOCTORS_LOGIN:'tutor',DOCTORS_PASSWORD:'pw'}).doctor,undefined);
- assert.deepEqual(configuredStaffRoles({...env,PSYCHOLOGY_LOGIN:'doctor',PSYCHOLOGY_PASSWORD:'doctor-test'}),{});
- const make=(staffCredentials=creds)=>createSessionService({sql:fakeDb(),secret,login:'tutor',password:'pw',tutorVersion:'v1',staffCredentials,now:()=>now});
- const service=make();
- for(const [role,cred] of Object.entries(creds)){
-  const result=service.loginStaff(role,cred.login,cred.password);
+ assert.deepEqual(creds,{doctor:{login:'tutor',password:'pw'},psychologist:{login:'tutor',password:'pw'}});
+ const make=(staffCredentials=creds,tutorVersion='v1')=>createSessionService({sql:fakeDb(),secret,login:'tutor',password:'pw',tutorVersion,staffCredentials,now:()=>now});
+ const service=make(),tutor=service.loginTutor('tutor','pw');
+ for(const role of ['doctor','psychologist']){
+  const result=service.loginStaff(role,'tutor','pw');
   assert.equal(result.ok,true);
-  assert.equal((await service.verifyWorker(result.token)).role,role);
-  assert.equal(service.verifyTutor(result.token),false);
-  assert.equal(service.loginTutor(cred.login,cred.password).ok,false);
-  assert.equal(service.loginStaff(role,'tutor','pw').ok,false);
-  assert.equal((await service.renewStaff(role,result.token)).ok,true);
-  assert.equal((await service.renewStaff(role==='doctor'?'psychologist':'doctor',result.token)).ok,false);
-  assert.equal(await make({}).verifyWorker(result.token),null);
-  assert.equal(await make({...creds,[role]:{...cred,password:'rotated'}}).verifyWorker(result.token),null);
+  assert.equal(result.token,tutor.token);
+  assert.equal(service.verifyTutor(result.token),true);
+  assert.equal((await service.verifyWorker(result.d1Session.token)).role,role);
+  const renewed=await service.renewStaff(role,tutor.token);
+  assert.equal(renewed.ok,true);
+  assert.equal((await service.verifyWorker(renewed.d1Session.token)).role,role);
+  assert.equal((await service.renewStaff('administrator',tutor.token)).ok,false);
+  assert.equal((await service.renewStaff(role==='doctor'?'psychologist':'doctor',result.d1Session.token)).ok,false);
+  assert.equal(await make({}).verifyWorker(result.d1Session.token),null);
+  assert.equal(await make(creds,'v2').verifyWorker(result.d1Session.token),null);
  }
+ assert.equal(service.loginStaff('doctor','old-doctor','old-doctor-test').ok,false);
+ assert.equal(service.loginStaff('psychologist','old-psych','old-psych-test').ok,false);
+ assert.equal((await service.renewStaff('doctor',(await service.issueParent('9000000001')).token)).ok,false);
+ assert.deepEqual(configuredStaffRoles({...env,DOCTORS_ENABLED:'0'}),{});
 });
 
 test('administrator requires unique strong credentials and expires after one day',async()=>{

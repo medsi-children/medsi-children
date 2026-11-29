@@ -96,3 +96,14 @@ button.ward-shift-tag[aria-pressed="true"]{box-shadow:0 0 0 1px var(--shift-bord
 .ward-shift-name-controls .ward-shift-action{width:36px;height:36px}
 .ward-shift-name-controls .ward-shift-action svg{width:19px;height:19px}
 .ward-shift-name-form .ward-shift-empty[hidden]{display:none!important}
+
+/* White shift glyphs on a compact green accent in the top-right of educator tags. */
+.ward-shift-tag-timed{position:relative;display:inline-flex;align-items:center;gap:4px;padding-right:5px}
+.ward-shift-mark{display:inline-flex;align-self:flex-start;align-items:center;justify-content:center;gap:1px;background:#55b995;border-radius:999px;color:#fff;padding:2px;margin-top:-2px;margin-right:-2px;flex:none}
+.ward-shift-mark svg{width:11px;height:11px;stroke-width:2}
+.ward-shift-kind-picker{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.ward-shift-kind{appearance:none;display:grid;justify-items:center;align-content:center;gap:4px;min-height:48px;min-width:0;border:1px solid #8ad7b5;border-radius:11px;background:#e6f8ef;color:#299b73;padding:5px 2px;cursor:pointer;font:inherit}
+.ward-shift-kind[aria-pressed="true"]{background:#55b995;color:#fff;border-color:#299b73}
+.ward-shift-kind-icon{display:flex;gap:2px}.ward-shift-kind-icon svg{width:17px;height:17px}
+.ward-shift-kind small{font-size:10px;white-space:nowrap}
+.ward-shift-kind:focus-visible{outline:2px solid #46b2bd;outline-offset:2px}

@@ -9,7 +9,7 @@ const payload = (more={}) => ({
   ...more
 });
 
-function fakeSql(activePhones = ['9000000001']) {
+function fakeSql(activePhones = ['9000000001'],uploadedAt=1) {
   const state = { messages: new Map(), dedup: new Map(), push: new Map(), threads: new Map() };
   const sql = { async begin(options, callback) {
     assert.equal(options.isolation, 'serializableReadWrite');
@@ -33,7 +33,7 @@ function fakeSql(activePhones = ['9000000001']) {
         const row=draft.threads.get(params[0]);
         return row ? [[row]] : [[]];
       }
-      if (q.includes('FROM chat_media'))return [[{phone10:'9000000001'}]];
+      if (q.includes('FROM chat_media'))return [[{phone10:'9000000001',uploaded_at:uploadedAt}]];
       if (q.includes('FROM chat_messages')) {
         const row = draft.messages.get(params[0]+'/'+params[1]);
         return row && row.status === params[2] ? [[{ message_key: row.message_key }]] : [[]];
@@ -173,4 +173,11 @@ test('consecutive messages keep distinct exact previews but one stable conversat
   assert.equal(p1.threadTag,p2.threadTag);
   assert.equal(p1._chatMessageKey,first.messageKey);
   assert.equal(p2._chatMessageKey,second.messageKey);
+});
+
+test('an unfinished media reservation cannot create a message or notification',async()=>{
+  const {state,sql}=fakeSql(['9000000001'],-1);
+  const store=createChatStore(sql);
+  await assert.rejects(()=>store.send(payload({type:'video',text:'',fileId:'s3:chat/synthetic-video.mp4'})),/Media upload/);
+  assert.equal(state.messages.size,0);assert.equal(state.push.size,0);
 });

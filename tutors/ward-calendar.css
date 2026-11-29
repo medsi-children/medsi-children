@@ -155,3 +155,14 @@ html:is([data-staff-role="doctor"],[data-staff-view="doctor"]) .ward-shift-tag[a
 .ward-shift-kind-morning{--shift-tag-pastel:#fff0d9;--shift-tag-ink:#a36b15;--shift-tag-edge:#f2d5a2}
 .ward-shift-kind-evening{--shift-tag-pastel:#e7f3ff;--shift-tag-ink:#407cae;--shift-tag-edge:#beddf5}
 .ward-shift-kind-double{--shift-tag-pastel:#f0eafa;--shift-tag-ink:#7959ae;--shift-tag-edge:#dfd0f4}
+
+/* Lighter solid tags inspired by the educator home cards; doctor pastels are unchanged. */
+html:not(:is([data-staff-role="doctor"],[data-staff-view="doctor"])) .ward-shift-nurse{--shift-tag-fill:#efbd4b}
+html:not(:is([data-staff-role="doctor"],[data-staff-view="doctor"])) .ward-shift-psychologist{--shift-tag-fill:#e88fb7}
+html:not(:is([data-staff-role="doctor"],[data-staff-view="doctor"])) .ward-shift-educator{--shift-tag-fill:#59c59f}
+html:not(:is([data-staff-role="doctor"],[data-staff-view="doctor"])) .ward-shift-doctor{--shift-tag-fill:#6a9ed9}
+html:not(:is([data-staff-role="doctor"],[data-staff-view="doctor"])) .ward-shift-night{--shift-tag-fill:#9b75d4}
+html:not(:is([data-staff-role="doctor"],[data-staff-view="doctor"])) .ward-shift-kind-morning{--shift-tag-fill:#efb347}
+html:not(:is([data-staff-role="doctor"],[data-staff-view="doctor"])) .ward-shift-kind-midday{--shift-tag-fill:#59c59f}
+html:not(:is([data-staff-role="doctor"],[data-staff-view="doctor"])) .ward-shift-kind-evening{--shift-tag-fill:#86bef0}
+html:not(:is([data-staff-role="doctor"],[data-staff-view="doctor"])) .ward-shift-kind-double{--shift-tag-fill:#bba0ea}

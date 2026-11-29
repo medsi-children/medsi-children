@@ -2,6 +2,7 @@ import express from 'express';
 import {createHmac, timingSafeEqual} from 'node:crypto';
 import {createDoctorsRoster} from './doctors-roster.mjs';
 import {createWardCalendar} from './ward-calendar.mjs';
+import {isSpecialist,configuredStaffRoles} from './session-auth.mjs';
 
 const COOKIE = 'medsi_doctor';
 const SESSION_SECONDS = 30*86400;
@@ -98,18 +99,26 @@ export function createDoctorsRouter(services, env) {
   router.post('/educator-calendar',educatorCalendar('save'));
   router.post('/educator-calendar/delete',educatorCalendar('remove'));
 
-  router.use((req,res,next)=>{
+  router.use(async(req,res,next)=>{
+    const staffToken=String(req.get('X-Medsi-Chat-Session')||'');
+    if(staffToken){
+      try{
+        const auth=await services.sessions?.verifyWorker?.(staffToken);
+        if(!isSpecialist(auth?.role)||auth.preview)return fail(res,401,'Войдите в панель сотрудника.');
+        req.staffRole=auth.role;return next();
+      }catch{return fail(res,503,'Сервис временно недоступен.');}
+    }
     const token=req.get('cookie')?.split(/;\s*/u).find(v=>v.startsWith(COOKIE+'='))?.slice(COOKIE.length+1);
     const [expiry,signature,extra]=String(token || '').split('.');
     if (extra!==undefined || !/^\d{13}$/.test(expiry) || Number(expiry)<=Date.now() || !equal(signature,sign(expiry)))
       return fail(res,401,'Войдите в панель врачей.');
-    next();
+    req.staffRole='doctor';next();
   });
 
   router.get('/session',run(()=>({ok:true})));
-  router.get('/calendar',calendarRun('doctor','list'));
-  router.post('/calendar',calendarRun('doctor','save'));
-  router.post('/calendar/delete',calendarRun('doctor','remove'));
+  router.get('/calendar',(req,res)=>calendarRun(req.staffRole,'list')(req,res));
+  router.post('/calendar',(req,res)=>calendarRun(req.staffRole,'save')(req,res));
+  router.post('/calendar/delete',(req,res)=>calendarRun(req.staffRole,'remove')(req,res));
   router.get('/diagnostics',run(()=>({ok:true,sync:services.doctorsPlans?.diagnostics()||null})));
   router.get('/patients',run(async(req)=>({ok:true,
     patients:await roster.list({refresh:req.query.refresh==='1',includeHidden:req.query.includeHidden==='1'})
@@ -132,9 +141,10 @@ export function createDoctorsRouter(services, env) {
       return res.json(result);
     }catch{return fail(res,503,'Не удалось подтвердить сохранение даты.');}
   });
-  router.post('/psychology',run(async req=>{
+  router.post('/psychology',run(async (req,res)=>{
+    if(req.staffRole!=='psychologist'&&configuredStaffRoles(env).doctor)return fail(res,403,'Недостаточно прав.');
     const {text,submissionId}=req.body || {};
-    await services.reports.submit({kind:'psychology',rawText:text,submissionId,authorId:'doctor'});
+    await services.reports.submit({kind:'psychology',rawText:text,submissionId,authorId:req.staffRole});
     return {ok:true,accepted:true,submissionId};
   }));
   return router;

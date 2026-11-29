@@ -86,23 +86,6 @@
     const editor=document.createElement('div');editor.id='chatReplyInput';editor.contentEditable='true';editor.setAttribute('role','textbox');editor.setAttribute('aria-multiline','true');editor.dataset.placeholder='Введите сообщение…';editorWrap.appendChild(editor);
     const send=document.createElement('button');send.id='chatReplySendBtn';send.type='button';send.className='btn btn-mint chat-send-btn';send.textContent='Отправить';
     chatCompose.append(fileInput,attach,editorWrap,send);
-    let sendAs='educator';
-    const senderSwitch=document.createElement('div');senderSwitch.className='medsi-admin-sender-switch';senderSwitch.setAttribute('role','group');senderSwitch.setAttribute('aria-label','От имени кого отправить сообщение');
-    const senderButtons=[];
-    if(staffRole==='administrator'){
-      const choices=[
-        ['psychologist','Психолог','<path d="M12 5a3 3 0 0 0-5.5-1.5A4 4 0 0 0 4 10a4 4 0 0 0 2 7 3.5 3.5 0 0 0 6 2.5m0-14.5a3 3 0 0 1 5.5-1.5A4 4 0 0 1 20 10a4 4 0 0 1-2 7 3.5 3.5 0 0 1-6 2.5M12 5v14.5M7 8c2 0 3 1 3 3m7-3c-2 0-3 1-3 3"/>'],
-        ['educator','Воспитатель','<path d="M20 3C9 3 3 8 5 16c3 6 14 4 15-13ZM3 21 15 9"/>'],
-        ['doctor','Врач','<path d="M6 3v6a5 5 0 0 0 10 0V3M4 3h4m6 0h4M11 14v2a4 4 0 0 0 8 0v-2"/><circle cx="19" cy="12" r="2"/>']
-      ];
-      for(const [role,label,paths] of choices){
-        const b=document.createElement('button');b.type='button';b.className='medsi-admin-sender-button';b.dataset.senderRole=role;b.title=label;b.setAttribute('aria-label',label);
-        b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths+'</svg>';
-        b.onclick=()=>{if(sending||editing)return;sendAs=role;senderSwitch.dataset.selectedRole=role;for(const item of senderButtons)item.setAttribute('aria-pressed',String(item.dataset.senderRole===role))};
-        b.setAttribute('aria-pressed',String(role===sendAs));senderButtons.push(b);senderSwitch.append(b);
-      }
-      senderSwitch.dataset.selectedRole=sendAs;
-    }
     const imagePreview=document.createElement('div');imagePreview.id='chatImagePreview';imagePreview.className='chat-image-preview hidden';imagePreview.innerHTML='<div class="preview-item"><img id="chatImagePreviewImg" src="" alt="Превью фото"><button id="chatImageRemoveBtn" class="preview-remove-btn" type="button" title="Удалить фото">✕</button></div>';
     const threadRow=document.createElement('div');threadRow.className='row';threadRow.style.marginTop='14px';
     const btnThreadBack=document.createElement('button');btnThreadBack.id='btnThreadBack';btnThreadBack.className='btn chat-nav-btn';btnThreadBack.textContent='Назад';
@@ -114,9 +97,7 @@
     const quickDefs=[['meetings','Встречи с детьми','quick-red'],['meetTime','Время встреч','quick-orange'],['calls','Звонки детям','quick-yellow'],['therapy','Терапия и препараты','quick-green'],['delivery','Доставка еды и вещей','quick-cyan'],['reportDelay','Задержка отчёта','quick-indigo'],['groupTherapyParticipants','Участники групповой терапии','quick-indigo'],['routine','Режим дня','quick-blue'],['writeTopic','Пишите по делу','quick-purple'],['doctors','Контакты врачей','quick-doctors']];
     quickDefs.forEach(([key,label,cls])=>{const b=document.createElement('button');b.type='button';b.className='quick-btn '+cls;b.textContent=label;b.onclick=()=>{editor.textContent=QUICK_REPLIES[key];quickPanel.classList.add('hidden');focusEditor()};quickGrid.appendChild(b)});
     quickPanel.appendChild(quickGrid);
-    screenChatThread.append(chatThreadHeader,chatThreadBox,chatThreadError,chatReplyPreview);
-    if(staffRole==='administrator')screenChatThread.append(senderSwitch);
-    screenChatThread.append(chatCompose,imagePreview,threadRow,quickPanel);
+    screenChatThread.append(chatThreadHeader,chatThreadBox,chatThreadError,chatReplyPreview,chatCompose,imagePreview,threadRow,quickPanel);
 
     scene.append(title,meta,screenChats,screenChatThread);frame.append(rim,scene);wrap.appendChild(frame);overlay.body.appendChild(wrap);
     if(window.MedsiChatListUI)window.MedsiChatListUI.install();
@@ -410,7 +391,7 @@
       });
       imagePreview.classList.toggle('hidden',!pendingFiles.length);
     }
-    function setSending(v){sending=!!v;send.disabled=sending;attach.disabled=sending;editor.contentEditable=sending?'false':'true';for(const b of senderButtons)b.disabled=sending}
+    function setSending(v){sending=!!v;send.disabled=sending;attach.disabled=sending;editor.contentEditable=sending?'false':'true'}
     async function submit(){
       if(!activeChat||sending)return;const value=transport.normalizeEducatorText(editorText());if(!value&&!pendingFiles.length)return;setSending(true);
       const targetChat=activeChat;
@@ -418,8 +399,6 @@
       const targetFiles=pendingFiles.slice();
       const targetReply=replyTo;
       const targetEditing=editing;
-      const targetSender=staffRole==='administrator'?sendAs:staffRole;
-      const senderPayload=staffRole==='administrator'?{sendAs:targetSender}:{};
       try{
         if(targetEditing){
           await transport.edit(session,'educator',targetEditing.messageKey,value);
@@ -436,15 +415,15 @@
             ?{type:'gallery',fileId:window.MedsiChatGallery.pack(uploaded)}
             :uploaded[0];
           await transport.sendMessage(session,'educator',targetPhone,{
-            ...media,...senderPayload,text:value,clientMessageId:pendingMessageId||undefined,
+            ...media,text:value,clientMessageId:pendingMessageId||undefined,
             replyToKey:targetReply&&targetReply.messageKey||''
           });
           if(activeChat===targetChat){editor.textContent='';setReply(null);clearFile();await refreshThread(false)}
         }
         else{
-          const optimistic={side:'educator',senderRole:targetSender,type:'text',text:value,timestamp:Date.now(),messageKey:'pending-'+Date.now().toString(36)};
+          const optimistic={side:'educator',senderRole:staffRole,type:'text',text:value,timestamp:Date.now(),messageKey:'pending-'+Date.now().toString(36)};
           renderRows(activeRows.concat(optimistic));editor.textContent='';
-          await transport.sendMessage(session,'educator',targetPhone,{...senderPayload,type:'text',text:value,replyToKey:targetReply&&targetReply.messageKey||''});
+          await transport.sendMessage(session,'educator',targetPhone,{type:'text',text:value,replyToKey:targetReply&&targetReply.messageKey||''});
           if(activeChat===targetChat){setReply(null);setSending(false);refreshThread(false)}
           return
         }

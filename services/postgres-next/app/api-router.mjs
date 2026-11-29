@@ -280,10 +280,9 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     if(rejectPreview(authorized.auth,res))return;
     const role=authorized.auth.role,side=isStaff(role)?'educator':role;
     if(req.body?.side && req.body.side!==side)return res.status(403).json({ok:false,message:'Недостаточно прав.'});
-    const requested=req.body?.sendAs;
-    if(requested!==undefined&&(role!=='administrator'||!['educator','doctor','psychologist'].includes(requested)))
-      return res.status(403).json({ok:false,message:'Недостаточно прав.'});
-    const senderRole=requested??role;
+    // The admin sender switch is disabled. Always use the authenticated role.
+    if(req.body?.sendAs!==undefined)return res.status(403).json({ok:false,message:'Недостаточно прав.'});
+    const senderRole=role;
     const message={...req.body,phone10:authorized.phone,side,senderRole,actorRole:role};
     const result=await chatStore.send(message);
     return {ok:true,duplicate:result.status==='duplicate',

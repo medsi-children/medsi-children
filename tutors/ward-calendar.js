@@ -53,7 +53,9 @@
     head.append(emblem,label,node('span','ward-calendar-chevron','›'));
     const summary=node('div','ward-calendar-summary');
     const home=node('div','ward-calendar-home');
-    const roles=[['nurse','Медсестра'],['psychologist','Психологи'],['educator','Воспитатели'],['doctor','Врачи']];
+    const roles=[['nurse','Медсестра'],['psychologist','Психологи'],['educator','Воспитатели'],['night','Ночь'],['doctor','Врачи']];
+    const showNurseShift=false; // Enable once the nursing roster source is configured.
+    const visibleRoles=roles.filter(([role])=>role!=='nurse'||showNurseShift);
     let shiftDialog=null;
     const homeShift=createShiftView('Сегодня на смене',today,'wardShiftPanel');
     card.append(head,summary);home.append(card,homeShift.root);host.prepend(home);
@@ -118,7 +120,7 @@
       toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-controls',id);
       const icon=node('span','ward-shift-icon');icon.innerHTML=svg(icons.people[2]);
       const dots=node('span','ward-shift-dots');dots.setAttribute('aria-hidden','true');
-      for(const [role] of roles)dots.append(node('i','ward-shift-dot ward-shift-'+role));
+      for(const [role] of visibleRoles)dots.append(node('i','ward-shift-dot ward-shift-'+role));
       toggle.append(icon,node('span','',label),dots,node('span','ward-shift-chevron','›'));root.append(toggle,panel);
       const shiftKinds={
         morning:['08:00','<path d="M3 17h18M5 21h14M7 14a5 5 0 0 1 10 0M12 3v3M4.5 7.5l2 2m11 0 2-2M2 14h3m14 0h3"/>'],
@@ -142,7 +144,7 @@
         const current=data?.day===getDay()?data:null;
         rows.replaceChildren();
         if(!current){if(error)rows.append(node('p','ward-shift-empty',error));else if(job)rows.append(node('p','ward-shift-empty','Загрузка…'));return}
-        for(const [role,title] of roles){
+        for(const [role,title] of visibleRoles){
           const row=node('div','ward-shift-row ward-shift-'+role),tags=node('div','ward-shift-tags');
           row.append(node('span','ward-shift-role',title+':'),tags);
           for(const name of current.names[role]||[]){
@@ -152,7 +154,7 @@
             const kind=role==='educator'?(current.educatorShifts||[]).find(e=>e.name===name)?.shift:'';
             if(kind&&shiftKinds[kind]){
               const mark=node('span','ward-shift-mark');mark.innerHTML=shiftGlyphs(kind);
-              tag.classList.add('ward-shift-tag-timed');tag.append(mark);
+              tag.classList.add('ward-shift-tag-timed','ward-shift-kind-'+kind);tag.append(mark);
               tag.title=shiftKinds[kind][0];tag.setAttribute('aria-label',name+', '+shiftKinds[kind][0]);
             }
             group.append(tag);
@@ -215,7 +217,7 @@
           const picker=node('div','ward-shift-kind-picker');picker.setAttribute('role','group');picker.setAttribute('aria-label','Смена');
           const choices=[];
           for(const [kind,[time]] of Object.entries(shiftKinds)){
-            const choice=button('ward-shift-kind','',()=>{selectedShift=kind;syncKinds()});
+            const choice=button('ward-shift-kind ward-shift-kind-'+kind,'',()=>{selectedShift=kind;syncKinds()});
             const glyph=node('span','ward-shift-kind-icon');glyph.innerHTML=shiftGlyphs(kind);
             choice.append(glyph,node('small','',time));choice.setAttribute('aria-label',time);choices.push([kind,choice]);picker.append(choice);
           }

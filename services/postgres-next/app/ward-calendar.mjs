@@ -37,7 +37,29 @@ export function wardEventOccurrence(event,month){
 }
 const map=row=>({id:row.event_id,title:row.title,category:row.category,start:row.start_date,end:row.end_date,
   annual:row.annual===true,icon:row.icon||'',revision:String(row.revision)});
-const SHIFT_ROLES=['nurse','psychologist','educator','doctor'];
+const SHIFT_ROLES=['nurse','psychologist','educator','night','doctor'];
+const RECURRING_STAFF_ROLES=['psychologist','night','doctor'];
+// Off-days use JS weekday numbers (Sun=0). Keep each specialty independently replaceable by a future table source.
+const DOCTOR_OFF=[
+  ['Сушкевич А.Г.',[0,1]],
+  ['Рещикова А.М.',[5,6]],
+  ['Шкуратова К.Ф.',[1,2,3,4,5]],
+  ['Антропова Е.А.',[0,6]]
+];
+const PSYCHOLOGIST_OFF=[
+  ['Азнаурьянц Н.Н.',[0,1]],
+  ['Ахмерова П.С.',[2,5,6]],
+  ['Живило Е.В.',[0,6]],
+  ['Татаринова Е.А.',[0,1]]
+];
+const NIGHT_ANCHOR=Date.parse('2026-12-01T00:00:00Z');
+export function defaultStaffShifts(day){
+  if(!calendarDate(day))throw Error('INVALID_SHIFT');
+  const date=new Date(day+'T00:00:00Z'),weekday=date.getUTCDay();
+  const cycle=((Math.round((+date-NIGHT_ANCHOR)/86400000)%4)+4)%4;
+  const working=list=>list.filter(([,off])=>!off.includes(weekday)).map(([name])=>name);
+  return {doctor:working(DOCTOR_OFF),psychologist:working(PSYCHOLOGIST_OFF),night:[cycle===1||cycle===2?'Аня':'Настя']};
+}
 const EDUCATOR_SHIFT_TYPES=new Set(['morning','midday','evening','double','']);
 // Recurring weekly educator roster, indexed by UTC weekday of the Moscow calendar date.
 const EDUCATOR_WEEK=[
@@ -61,7 +83,13 @@ function resolveShiftRow(day,row){
     names.educator.length?names.educator.map(name=>({name,shift:defaultEducatorShifts(day).find(e=>e.name===name)?.shift||''})):null;
   const educatorShifts=override??defaultEducatorShifts(day);
   names.educator=educatorShifts.map(e=>e.name);
-  return {names,educatorShifts,override};
+  const defaults=defaultStaffShifts(day);
+  // Old rows contained empty placeholders for these roles. Preserve nonempty manual entries;
+  // new rows use explicit per-role overrides, including an intentionally empty day.
+  const staffOverrides=row?.staff_overrides_json!=null?JSON.parse(row.staff_overrides_json):
+    Object.fromEntries(RECURRING_STAFF_ROLES.filter(role=>names[role].length).map(role=>[role,names[role]]));
+  for(const role of RECURRING_STAFF_ROLES)names[role]=Object.hasOwn(staffOverrides,role)?staffOverrides[role]:defaults[role];
+  return {names,educatorShifts,override,staffOverrides};
 }
 export function validateWardShift(input){
   const day=input?.day,revision=input?.revision??'';
@@ -71,6 +99,8 @@ export function validateWardShift(input){
   const names={};
   for(const role of SHIFT_ROLES){
     const values=input.names[role];
+    // Older cached clients do not send the new night role. Preserve it on save.
+    if(role==='night'&&values===undefined)continue;
     if(!Array.isArray(values)||values.length>20||values.some(v=>typeof v!=='string'||!v.trim()||v.trim().length>100||/[\x00-\x1f\x7f]/.test(v)))throw Error('INVALID_SHIFT');
     names[role]=[...new Set(values.map(v=>v.trim()))];
   }
@@ -135,11 +165,11 @@ export function createWardCalendar(sql){
   }
   let shiftSchema;
   const prepareShift=()=>shiftSchema||=(sql`CREATE TABLE IF NOT EXISTS ward_staff_shifts (
-    shift_date text PRIMARY KEY,names_json text NOT NULL,revision text NOT NULL,updated_by text NOT NULL,educator_shifts_json text)`.then(()=>sql`ALTER TABLE ward_staff_shifts ADD COLUMN IF NOT EXISTS educator_shifts_json text`).catch(error=>{shiftSchema=null;throw error}));
+    shift_date text PRIMARY KEY,names_json text NOT NULL,revision text NOT NULL,updated_by text NOT NULL,educator_shifts_json text,staff_overrides_json text)`.then(()=>sql`ALTER TABLE ward_staff_shifts ADD COLUMN IF NOT EXISTS educator_shifts_json text`).then(()=>sql`ALTER TABLE ward_staff_shifts ADD COLUMN IF NOT EXISTS staff_overrides_json text`).catch(error=>{shiftSchema=null;throw error}));
   async function getShift(day){
     if(!calendarDate(day))throw Error('INVALID_SHIFT');
     await prepareShift();
-    const [[row]]=await sql`SELECT names_json,revision,educator_shifts_json FROM ward_staff_shifts WHERE shift_date=${day}`;
+    const [[row]]=await sql`SELECT names_json,revision,educator_shifts_json,staff_overrides_json FROM ward_staff_shifts WHERE shift_date=${day}`;
     const {names,educatorShifts}=resolveShiftRow(day,row);
     return {ok:true,day,revision:row?.revision||'',names,educatorShifts};
   }
@@ -148,17 +178,23 @@ export function createWardCalendar(sql){
     const {day,names,revision,educatorShifts:provided}=validateWardShift(input);
     await prepareShift();
     return sql.begin({isolation:'serializableReadWrite',idempotent:true},async tx=>{
-      const [[old]]=await tx`SELECT names_json,revision,educator_shifts_json FROM ward_staff_shifts WHERE shift_date=${day} FOR UPDATE`;
+      const [[old]]=await tx`SELECT names_json,revision,educator_shifts_json,staff_overrides_json FROM ward_staff_shifts WHERE shift_date=${day} FOR UPDATE`;
       if((old?.revision||'')!==revision)throw Error('SHIFT_CONFLICT');
       const current=resolveShiftRow(day,old);
       const educatorShifts=provided??names.educator.map(name=>({name,shift:current.educatorShifts.find(e=>e.name===name)?.shift||''}));
       // Do not freeze the default roster when changing another specialty.
       // An explicit empty override is distinct from a day with no override.
       const override=JSON.stringify(educatorShifts)===JSON.stringify(defaultEducatorShifts(day))?null:JSON.stringify(educatorShifts);
+      if(!Object.hasOwn(names,'night'))names.night=current.names.night;
+      const defaults=defaultStaffShifts(day),staffOverrides={};
+      for(const role of RECURRING_STAFF_ROLES){
+        if(JSON.stringify(names[role])!==JSON.stringify(defaults[role]))staffOverrides[role]=names[role];
+      }
       const next=randomUUID(),serialized=JSON.stringify({...names,educator:override===null?[]:names.educator});
-      await tx`INSERT INTO ward_staff_shifts(shift_date,names_json,revision,updated_by,educator_shifts_json)
-        VALUES(${day},${serialized},${next},${actor},${override}) ON CONFLICT(shift_date) DO UPDATE SET
-        names_json=EXCLUDED.names_json,revision=EXCLUDED.revision,updated_by=EXCLUDED.updated_by,educator_shifts_json=EXCLUDED.educator_shifts_json`;
+      const storedStaffOverrides=JSON.stringify(staffOverrides);
+      await tx`INSERT INTO ward_staff_shifts(shift_date,names_json,revision,updated_by,educator_shifts_json,staff_overrides_json)
+        VALUES(${day},${serialized},${next},${actor},${override},${storedStaffOverrides}) ON CONFLICT(shift_date) DO UPDATE SET
+        names_json=EXCLUDED.names_json,revision=EXCLUDED.revision,updated_by=EXCLUDED.updated_by,educator_shifts_json=EXCLUDED.educator_shifts_json,staff_overrides_json=EXCLUDED.staff_overrides_json`;
       return {ok:true,day,names,educatorShifts,revision:next};
     });
   }

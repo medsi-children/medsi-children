@@ -59,3 +59,24 @@ body[data-screen="screenCalendar"]{overflow:hidden}.ward-calendar-screen:focus{o
 .ward-calendar-events .medsi-reports-empty{padding:18px 10px;line-height:1.35}
 .ward-calendar-add{min-height:44px;padding:10px}
 @media(max-width:360px){.ward-calendar-month{padding:9px 8px 10px}.ward-calendar-grid{gap:2px}.ward-calendar-cell{height:34px;max-width:34px}.ward-calendar-nav strong{font-size:15px}}
+
+/* Shared home card: calendar and shift disclosure are independent buttons. */
+.ward-calendar-home{width:100%;min-width:0;overflow:hidden;border:1px solid #dce9ed;border-radius:16px;background:#fff;box-shadow:0 4px 14px #234a5810}
+.ward-calendar-home .ward-calendar-card{border:0;border-radius:0;box-shadow:none}
+.ward-shift-toggle{appearance:none;width:100%;min-height:44px;display:flex;align-items:center;gap:8px;padding:9px 12px;border:0;border-top:1px solid #e0ebef;background:#fff;text-align:left;color:#406c78;font:inherit;font-size:13px;font-weight:750;cursor:pointer}
+.ward-shift-icon{display:grid;place-items:center;color:#30a7ae;flex:none}.ward-shift-icon svg{width:19px;height:19px}
+.ward-shift-dots{display:flex;gap:4px;align-items:center;margin-left:auto}.ward-shift-dot{width:8px;height:8px;border-radius:50%;background:var(--shift-border)}
+.ward-shift-chevron{font-size:23px;line-height:1;color:#91b0b8;font-weight:400;transition:transform .18s}.ward-shift-toggle[aria-expanded="true"] .ward-shift-chevron{transform:rotate(90deg)}
+.ward-shift-nurse{--shift-color:#ad8223;--shift-bg:#fff6dc;--shift-border:#e9c65d}
+.ward-shift-psychologist{--shift-color:#c45f8a;--shift-bg:#fce9f1;--shift-border:#eea9c7}
+.ward-shift-educator{--shift-color:#299b73;--shift-bg:#e6f8ef;--shift-border:#8ad7b5}
+.ward-shift-doctor{--shift-color:#478aca;--shift-bg:#e9f3ff;--shift-border:#a2c8ef}
+.ward-shift-panel{display:grid;gap:10px;padding:3px 12px 12px}.ward-shift-panel[hidden]{display:none!important}
+.ward-shift-rows{display:grid;gap:7px}.ward-shift-row{display:grid;grid-template-columns:82px minmax(0,1fr);align-items:start;gap:6px}
+.ward-shift-role{color:var(--shift-color);font-size:11px;font-weight:750;padding-top:5px}
+.ward-shift-tags{display:flex;flex-wrap:wrap;gap:4px;min-width:0}.ward-shift-tag{max-width:100%;overflow-wrap:anywhere;border:1px solid var(--shift-border);border-radius:999px;background:var(--shift-bg);color:var(--shift-color);padding:4px 8px;font-size:11px;font-weight:650;line-height:1.25}
+.ward-shift-empty{margin:0;color:#839da6;font-size:12px;padding:4px 0;line-height:1.35}
+.ward-shift-edit{appearance:none;border:1px solid #cce6e9;background:#f4fbfc;border-radius:10px;color:#319da7;font:inherit;font-size:12px;font-weight:700;padding:8px;min-height:36px;cursor:pointer}.ward-shift-edit:disabled{opacity:.5;cursor:default}
+.ward-shift-fields{display:grid;gap:10px}.ward-shift-fields label{color:var(--shift-color);font-weight:700}.ward-shift-fields textarea{box-sizing:border-box;display:block;width:100%;min-width:0;resize:vertical;border:1px solid var(--shift-border);border-radius:10px;background:var(--shift-bg);color:#416c79;padding:9px;font:inherit;font-size:16px}
+.ward-shift-toggle:focus-visible,.ward-shift-edit:focus-visible{outline:2px solid #46b2bd;outline-offset:-2px}
+.ward-shift-day-edit{background:#fff}

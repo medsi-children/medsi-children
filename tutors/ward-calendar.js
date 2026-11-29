@@ -48,7 +48,20 @@
     label.append(weekday,status);
     head.append(emblem,label,node('span','ward-calendar-chevron','›'));
     const summary=node('div','ward-calendar-summary');
-    card.append(head,summary);host.prepend(card);
+    const home=node('div','ward-calendar-home');
+    const roles=[['nurse','Медсестра'],['psychologist','Психологи'],['educator','Воспитатели'],['doctor','Врачи']];
+    const shiftToggle=button('ward-shift-toggle','',()=>{shiftPanel.hidden=!shiftPanel.hidden;shiftToggle.setAttribute('aria-expanded',String(!shiftPanel.hidden));if(!shiftPanel.hidden)void refreshShift()});
+    shiftToggle.setAttribute('aria-expanded','false');shiftToggle.setAttribute('aria-controls','wardShiftPanel');
+    const shiftIcon=node('span','ward-shift-icon');shiftIcon.innerHTML=svg(icons.people[2]);
+    const shiftDots=node('span','ward-shift-dots');shiftDots.setAttribute('aria-hidden','true');
+    for(const [role] of roles)shiftDots.append(node('i','ward-shift-dot ward-shift-'+role));
+    shiftToggle.append(shiftIcon,node('span','','Сегодня на смене'),shiftDots,node('span','ward-shift-chevron','›'));
+    const shiftPanel=node('div','ward-shift-panel');shiftPanel.id='wardShiftPanel';shiftPanel.hidden=true;
+    const shiftRows=node('div','ward-shift-rows');
+    const shiftEdit=button('ward-shift-edit','Заполнить список',()=>void editShift(today()));
+    shiftPanel.append(shiftRows,shiftEdit);
+    let shiftData=null,shiftFailed=false,shiftJob=null,shiftTarget='',shiftDialog=null;
+    card.append(head,summary);home.append(card,shiftToggle,shiftPanel);host.prepend(home);
     const screen=node('section','medsi-tutor-reports ward-calendar-screen hidden');screen.id='screenCalendar';screen.tabIndex=-1;
     screen.setAttribute('aria-labelledby','wardCalendarTitle');
     const shell=node('div','medsi-reports-shell ward-calendar-shell');
@@ -72,7 +85,8 @@
     const entries=node('div','ward-calendar-events');
     const feedback=node('p','medsi-reports-feedback');feedback.setAttribute('role','status');
     const addBottom=button('ward-calendar-add','Добавить событие',()=>edit(null));
-    shell.append(header,calendar,dayHeader,feedback,entries,addBottom);screen.append(shell);document.body.append(screen);
+    const dayShiftEdit=button('ward-calendar-add ward-shift-day-edit','Состав смены на эту дату',()=>void editShift(selected));
+    shell.append(header,calendar,dayHeader,feedback,entries,addBottom,dayShiftEdit);screen.append(shell);document.body.append(screen);
     function eventsFor(day){
       const manual=(cache.get(day.slice(0,7))||[]).filter(event=>event.occurrenceStart<=day&&event.occurrenceEnd>=day);
       const discharges=patients.filter(p=>!p.hidden&&p.discharge===day).map(p=>({id:p.id,category:'discharge',title:'Выписка: '+calendarChildName(p.childName),occurrenceStart:day,occurrenceEnd:day}));
@@ -97,6 +111,73 @@
         row.append(editButton);
       }
       return row;
+    }
+    function renderShift(){
+      const data=shiftData?.day===today()?shiftData:null;
+      shiftRows.replaceChildren();
+      shiftEdit.disabled=!data;
+      shiftEdit.textContent=data?.revision?'Изменить список':'Заполнить список';
+      if(!data){shiftRows.append(node('p','ward-shift-empty',shiftFailed?'Не удалось загрузить смену. Сверните и откройте снова.':'Загружаем список смены…'));return}
+      if(!data.revision)shiftRows.append(node('p','ward-shift-empty','Список на сегодня ещё не заполнен.'));
+      for(const [role,label] of roles){
+        const row=node('div','ward-shift-row ward-shift-'+role),tags=node('div','ward-shift-tags');
+        row.append(node('span','ward-shift-role',label+':'),tags);
+        const names=data.names[role]||[];
+        for(const name of names)tags.append(node('span','ward-shift-tag',name));
+        if(!names.length)tags.append(node('span','ward-shift-empty','Не указано'));
+        shiftRows.append(row);
+      }
+    }
+    async function refreshShift(){
+      const day=today();
+      if(shiftJob&&shiftTarget===day)return shiftJob;
+      shiftTarget=day;shiftFailed=false;renderShift();
+      const job=(async()=>{
+        try{
+          const data=await request('/calendar/shift?day='+encodeURIComponent(day));
+          if(!data.names||data.day!==day)throw Error('Shift unavailable');
+          if(today()===day){shiftData=data;shiftFailed=false}
+        }catch{if(today()===day){shiftFailed=true;shiftData=null}}
+        finally{if(shiftJob===job)shiftJob=null;renderShift()}
+      })();
+      shiftJob=job;return job;
+    }
+    async function editShift(day){
+      if(shiftDialog||form||manualBusy)return;
+      const dialog=node('dialog','ward-calendar-editor ward-shift-editor');shiftDialog=dialog;
+      const editor=node('form'),heading=node('h3','','Смена • '+dateLabel(day));
+      const error=node('p','medsi-reports-feedback','Загружаем список…');error.setAttribute('role','status');
+      const cancel=button('btn soft-back-btn','Отмена',()=>dialog.close());
+      const save=node('button','btn btn-teal','Сохранить');save.type='submit';save.disabled=true;
+      const fields=node('div','ward-shift-fields'),inputs={};
+      for(const [role,label] of roles){
+        const field=node('label','ward-shift-'+role,label),input=node('textarea');input.rows=2;input.maxLength=2100;input.placeholder='Имена через запятую или с новой строки';input.disabled=true;
+        field.append(input);fields.append(field);inputs[role]=input;
+      }
+      const actions=node('div','ward-calendar-editor-actions');actions.append(cancel,save);
+      editor.append(heading,fields,error,actions);dialog.append(editor);document.body.append(dialog);
+      let data=null,busy=false;
+      dialog.onclose=()=>{dialog.remove();shiftDialog=null};
+      dialog.oncancel=e=>{if(busy)e.preventDefault()};
+      dialog.showModal();
+      try{
+        data=await request('/calendar/shift?day='+encodeURIComponent(day));
+        if(!data.names||data.day!==day)throw Error('Не удалось загрузить смену.');
+        for(const [role] of roles){inputs[role].value=(data.names[role]||[]).join(', ');inputs[role].disabled=false}
+        error.textContent='';save.disabled=false;
+      }catch(e){error.textContent=e.message||'Не удалось загрузить смену.'}
+      editor.onsubmit=async e=>{
+        e.preventDefault();if(busy||!data)return;
+        busy=true;save.disabled=true;cancel.disabled=true;error.textContent='';
+        const names=Object.fromEntries(roles.map(([role])=>[role,inputs[role].value.split(/[,;\n]+/u).map(v=>v.trim()).filter(Boolean)]));
+        try{
+          if(shiftJob)await shiftJob;
+          const saved=await request('/calendar/shift',{body:{day,revision:data.revision,names}});
+          if(saved.day===today()){shiftData=saved;shiftFailed=false;renderShift()}
+          busy=false;dialog.close();
+        }catch(e){error.textContent=e.message||'Не удалось сохранить смену.'}
+        finally{busy=false;save.disabled=false;cancel.disabled=false}
+      };
     }
     function renderCard(){
       const day=today(),items=eventsFor(day);
@@ -238,12 +319,12 @@
       dialog.onclose=()=>{dialog.remove();form=null};
       dialog.showModal();
     }
-    renderCard();
+    renderCard();renderShift();
     setInterval(()=>{
       if(!activated||document.hidden)return;
-      if(today()!==lastDay){lastDay=today();renderCard();void refresh(lastDay.slice(0,7))}
+      if(today()!==lastDay){lastDay=today();shiftData=null;renderShift();renderCard();void refresh(lastDay.slice(0,7))}
       if(opened||document.body.dataset.screen==='screenChoose'){
-        void refresh(opened?month:today().slice(0,7));void loadPatients();
+        void refresh(opened?month:today().slice(0,7));void loadPatients();if(!shiftPanel.hidden&&!shiftDialog)void refreshShift();
       }
     },60000);
     return Object.freeze({warm:()=>{activated=true;return refresh(today().slice(0,7))},setPatients:rows=>{patients=Array.isArray(rows)?rows:[];renderCard();render()}});

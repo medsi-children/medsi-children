@@ -608,12 +608,24 @@ test('all staff settings preserve the push tile and do not add a logout tile',as
  assert.doesNotMatch(panel,/MedsiStaffRole.*return/);
  for(const role of ['educator','doctor','psychologist','administrator']){
   const requests=[],window={MedsiStaffRole:role,location:{origin:'https://example.test'},fetch:async(input,init)=>{requests.push({input,body:JSON.parse(init.body)});return {ok:true}}};
-  const key='medsi_tutor_session_v1'+(role==='educator'?'':'_'+role);
+  const key='medsi_tutor_session_v1'+(role==='administrator'?'_administrator':'');
   new Function('window','localStorage','URL',auth)(window,{getItem:k=>k===key?'synthetic-role-token':null},URL);
   await window.fetch('/push/subscribe',{body:JSON.stringify({role:'educator'})});
   await window.fetch('/push/unsubscribe',{body:JSON.stringify({role:'educator'})});
   await window.fetch('https://other.test/push/subscribe',{body:JSON.stringify({role:'educator'})});
-  assert.equal(requests[0].body[role==='educator'?'tutorToken':'staffSession'],'synthetic-role-token');
+  assert.equal(requests[0].body[role==='administrator'?'staffSession':'tutorToken'],'synthetic-role-token');
   assert.deepEqual(requests[0].body,requests[1].body);assert.deepEqual(requests[2].body,{role:'educator'});
  }
+});
+
+test('shared staff login storage is separate from admin and background calls cannot clear a fresh login',async()=>{
+ const source=read('tutors/full-web.js');
+ assert.match(source,/const TUTOR_KEY='medsi_tutor_session_v1'\+\(administrator\?'_administrator':''\)/);
+ assert.match(source,/const D1_KEY='medsi_d1_educator_session_v1'\+roleSuffix/);
+ const fragment=source.slice(source.indexOf('  function requestFreshD1(){'),source.indexOf('  function scheduleD1Warm(){'));
+ let calls=0,cleared=0,saved=0,resolve;
+ const harness=new Function('callApi','clearAuth','showGate','extractD1','saveAuth',`let authReady=false,tutorToken='',d1RefreshPromise=null; ${fragment};return {requestFreshD1,login(t){authReady=true;tutorToken=t},logout(){authReady=false;tutorToken=''}}`)(()=>{calls++;return new Promise(r=>resolve=r)},()=>cleared++,()=>{},r=>r.d1Session,()=>saved++);
+ await assert.rejects(harness.requestFreshD1(),/AUTH_REQUIRED/);assert.equal(calls,0);
+ harness.login('old');const pending=harness.requestFreshD1();harness.login('new');resolve({ok:false});await assert.rejects(pending,/AUTH_CHANGED/);assert.equal(cleared,0);assert.equal(saved,0);
+ const good=harness.requestFreshD1();resolve({ok:true,d1Session:{token:'role-token'}});assert.equal((await good).token,'role-token');assert.equal(saved,1);
 });

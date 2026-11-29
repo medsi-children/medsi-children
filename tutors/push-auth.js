@@ -1,8 +1,8 @@
 (function(){
   'use strict';
   const staffRole=window.MedsiStaffRole||'educator';
-  const specialist=['doctor','psychologist','administrator'].includes(staffRole);
-  const TUTOR_KEY='medsi_tutor_session_v1'+(specialist?'_'+staffRole:'');
+  const specialist=staffRole==='administrator';
+  const TUTOR_KEY='medsi_tutor_session_v1'+(specialist?'_administrator':'');
   const nativeFetch=window.fetch.bind(window);
   function tutorToken(){
     try{return String(localStorage.getItem(TUTOR_KEY)||'').trim()}catch(_){return''}

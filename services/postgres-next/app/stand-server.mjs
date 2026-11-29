@@ -329,28 +329,51 @@ export function createNextStandApp(services,{env=process.env,root=ROOT}={}) {
       'const VAPID_PUBLIC_KEY = '+JSON.stringify(pub)+';');
     res.type('application/javascript').send(updated);
   }));
-  app.get('/staff-manifest.json',handler(async(req,res)=>{
-    const role=String(req.query.role||'');
-    if(!['doctor','psychologist','administrator'].includes(role)||!configuredStaffRoles(env)[role])return res.status(404).end();
+  // Initial HTML must declare the correct PWA before the browser parses it.
+  // Manifests contain public app metadata only; role credentials are checked by
+  // session-auth, not by the ability to install a shortcut.
+  const staffApps=Object.freeze({
+    educator:{url:'/tutors',id:'/tutors',manifest:'/tutors-manifest.json',name:'Воспитатели'},
+    doctor:{url:'/doctors',id:'/doctors',manifest:'/doctors-manifest.json',name:'Врачи'},
+    psychologist:{url:'/psychology',id:'/psychology',manifest:'/psychology-manifest.json',name:'Психологи'},
+    administrator:{url:'/admin',id:'/administrator',manifest:'/admin-manifest.json',name:'Администратор'}
+  });
+  const staffManifest=role=>handler(async(_req,res)=>{
+    const entry=staffApps[role];
     const base=JSON.parse(await readFile(path.join(root,'tutors-manifest.json'),'utf8'));
-    const url=role==='doctor'?'/doctors':role==='administrator'?'/administrator':'/psychology';
-    const name=role==='doctor'?'Врачи':role==='administrator'?'Администратор':'Психологи';
-    return res.type('application/manifest+json').send({...base,id:url,start_url:role==='administrator'?'/admin':url,name:'Медси Бот · '+name,short_name:'Медси · '+name});
-  }));
+    return res.type('application/manifest+json').send({...base,
+      id:entry.id,start_url:entry.url,scope:entry.url,
+      name:'Медси Бот · '+entry.name,short_name:'Медси · '+entry.name,
+      description:'Защищённая панель Медси: '+entry.name});
+  });
+  for(const role of Object.keys(staffApps))app.get(staffApps[role].manifest,staffManifest(role));
+  app.get('/staff-manifest.json',(req,res)=>{
+    const role=String(req.query.role||'');
+    if(!Object.hasOwn(staffApps,role))return res.status(404).end();
+    return staffManifest(role)(req,res);
+  });
   const send=(file)=> (_req,res)=>res.sendFile(path.join(root,file));
+  const sendStaff=role=>handler(async(_req,res)=>{
+    const entry=staffApps[role];
+    const html=await readFile(path.join(root,'tutors.html'),'utf8');
+    const page=html.replace('href="/tutors-manifest.json"','href="'+entry.manifest+'"')
+      .replace('<title>Медси Бот · Воспитатели</title>','<title>Медси Бот · '+entry.name+'</title>')
+      .replace('content="Медси · Воспитатели"','content="Медси · '+entry.name+'"');
+    return res.type('html').send(page);
+  });
   app.get(['/','/index.html'],send('index.html'));
-  app.get(['/tutors','/tutors/','/tutors.html'],send('tutors.html'));
-  app.get(['/admin','/admin/','/admin.html','/administrator','/administrator/','/administrator.html'],send('tutors.html'));
+  app.get(['/tutors','/tutors/','/tutors.html'],sendStaff('educator'));
+  app.get(['/admin','/admin/','/admin.html','/administrator','/administrator/','/administrator.html'],sendStaff('administrator'));
   if(env.DOCTORS_ENABLED==='1'){
     app.use('/doctors/api',createDoctorsRouter(services,env));
     app.get(['/doctors','/doctors/','/doctors.html'],(req,res)=>{
       if(!(req.query.view==='patients'&&req.query.from==='tutors'))
-        return res.sendFile('tutors.html',{root});
+        return sendStaff('doctor')(req,res);
       return res.sendFile('doctors.html',{root});
     });
     app.use('/doctors',express.static(path.join(root,'doctors'),{index:false}));
   }
-  app.get(['/psychology','/psychology/','/psychology.html'],send('tutors.html'));
+  app.get(['/psychology','/psychology/','/psychology.html'],sendStaff('psychologist'));
   const opt={dotfiles:'ignore',index:false,etag:true,maxAge:0};
   for(const dir of ['parents','chat-overlay','tutors','psychology']){
     app.use('/'+dir,express.static(path.join(root,dir),opt));

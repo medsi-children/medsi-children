@@ -440,9 +440,14 @@
       if(!files.length)return;
       if(files.length>10){overlay.showError('Можно прикрепить не более 10 файлов.');return}
       const maxBytes=Number(transport.maxUploadBytes||100*1024*1024);
-      if(files.some(f=>(!f.type.startsWith('image/')&&!f.type.startsWith('video/'))||f.size>maxBytes)||
-         files.reduce((sum,f)=>sum+f.size,0)>150*1024*1024){
-        overlay.showError('Допускаются только фото и видео: до 100 МБ каждый и 150 МБ вместе.');return
+      const maxVideo=Number(transport.maxVideoUploadBytes||maxBytes);
+      const hasVideo=files.some(f=>f.type.startsWith('video/'));
+      const totalLimit=hasVideo?Math.max(150*1024*1024,maxVideo):150*1024*1024;
+      if(files.some(f=>(!f.type.startsWith('image/')&&!f.type.startsWith('video/'))||
+          f.size>(f.type.startsWith('video/')?maxVideo:maxBytes))||
+         files.filter(f=>f.type.startsWith('image/')).reduce((sum,f)=>sum+f.size,0)>150*1024*1024||
+         files.reduce((sum,f)=>sum+f.size,0)>totalLimit){
+        overlay.showError('Фото до 100 МБ каждое и 150 МБ вместе. Видео до '+(maxVideo/1024/1024)+' МБ; вся отправка до '+(totalLimit/1024/1024)+' МБ.');return
       }
       clearFile();pendingFiles=files;pendingUrls=files.map(file=>URL.createObjectURL(file));
       pendingMessageId=(crypto.randomUUID?crypto.randomUUID():'gallery_'+Date.now().toString(36));

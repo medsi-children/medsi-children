@@ -159,7 +159,7 @@ export function createNextServices({sql,env=process.env}) {
     enabled:env.MEDSI_NEXT_DELETION_ENABLED==='1',
     removeMedia:async key=>{
       if(!storage.configured)throw new Error('Private S3 storage is not configured.');
-      await storage.removeObject(key);
+      if(!await storage.removeChatObject(key))throw Error('S3_MEDIA_CLEANUP_FAILED');
     }
   });
   const passkeys=env.PARENT_PASSKEY_RP_ID&&env.PARENT_PASSKEY_ORIGIN
@@ -476,6 +476,7 @@ export async function startIsolatedStand(env=process.env,{
       }
       const processDeletion=env.MEDSI_NEXT_DELETION_ENABLED==='1';
       if(dispatchPush||processDeletion){
+        let lastMediaSweep=0,sweepingMedia=false;
         const runBackgroundJobs=async()=>{
           if(working||stopped)return;
           working=true;
@@ -495,6 +496,13 @@ export async function startIsolatedStand(env=process.env,{
             if(processDeletion){
               const cleanup=await services.parentDeletion.processNext();
               if(cleanup.ok===false)console.warn('NEXT_PARENT_DELETION_RETRY_REQUIRED');
+              // The bounded sweep is independent of push/deletion processing.
+              // Only one sweep per instance; row locks protect across replicas.
+              if(!sweepingMedia&&Date.now()-lastMediaSweep>=60*60*1000&&typeof services.media.sweepAbandoned==='function'){
+                sweepingMedia=true;lastMediaSweep=Date.now();
+                void services.media.sweepAbandoned().catch(()=>console.warn('NEXT_MEDIA_SWEEP_RETRY_REQUIRED'))
+                  .finally(()=>{sweepingMedia=false});
+              }
             }
           }catch(_){
             console.warn('MEDSI_BACKGROUND_QUEUE_UNAVAILABLE');

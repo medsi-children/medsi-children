@@ -55,13 +55,15 @@ export function createChatStore(sql,{queuePush=true}={}) {
           if (seen.payload_hash !== payloadHash) throw new Error('Message identifier reused for different content.');
           return { status: 'duplicate', messageKey: seen.message_key, phone10 };
         }
-        const [[profile]] = await tx`SELECT phone10,child_name,child_id FROM parent_profiles WHERE phone10 = ${phone10}`;
+        const [[profile]] = await tx`SELECT phone10,child_name,child_id FROM parent_profiles WHERE phone10 = ${phone10} FOR SHARE`;
         if (!profile) throw new Error('Chat is closed: parent profile is inactive.');
         if (type !== 'text') {
           const files=type==='gallery'?parseChatGallery(fileId).map(item=>item.fileId):[fileId];
-          for(const mediaId of files){
-            const [[registered]]=await tx`SELECT phone10 FROM chat_media WHERE file_id=${mediaId}`;
-            if(!registered||registered.phone10!==phone10)
+          for(const mediaId of [...files].sort()){
+            // Serialize with the abandoned-upload sweep. Pending multipart
+            // reservations must never become visible chat messages.
+            const [[registered]]=await tx`SELECT phone10,uploaded_at FROM chat_media WHERE file_id=${mediaId} FOR UPDATE`;
+            if(!registered||registered.phone10!==phone10||Number(registered.uploaded_at)<0)
               throw new Error('Media upload does not belong to this chat.');
           }
         }

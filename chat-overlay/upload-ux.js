@@ -24,7 +24,7 @@
 
   function statusEl(){
     let el=document.querySelector('.medsi-upload-status[data-active="1"]');
-    if(el)return el;
+    if(el){clearTimeout(el.medsiHideTimer);clearTimeout(el.medsiRemoveTimer);el.classList.add('is-visible');return el;}
     const anchor=findAnchor();if(!anchor)return null;
     el=document.createElement('div');el.className='medsi-upload-status';el.dataset.active='1';
     el.innerHTML='<span class="medsi-upload-spinner" aria-hidden="true"></span><span class="medsi-upload-label">Загрузка…</span>';
@@ -43,14 +43,19 @@
 
   function hideStatus(el,delay){
     if(!el)return;
-    setTimeout(()=>{el.classList.remove('is-visible');setTimeout(()=>el.remove(),190)},delay||0);
+    clearTimeout(el.medsiHideTimer);clearTimeout(el.medsiRemoveTimer);
+    el.medsiHideTimer=setTimeout(()=>{el.classList.remove('is-visible');el.medsiRemoveTimer=setTimeout(()=>el.remove(),190)},delay||0);
   }
 
   const originalUpload=t.upload.bind(t);
-  t.upload=async function(session,phone,file){
+  t.upload=async function(session,phone,file,onProgress){
     const el=showStatus(file);
     try{
-      const result=await originalUpload(session,phone,file);
+      const result=await originalUpload(session,phone,file,(bytes,total)=>{
+        const label=el&&el.querySelector('.medsi-upload-label');
+        if(label&&total>0)label.textContent='Загрузка видео… '+Math.floor(100*bytes/total)+'%';
+        if(typeof onProgress==='function')onProgress(bytes,total);
+      });
       const label=el&&el.querySelector('.medsi-upload-label');if(label)label.textContent='Отправляем…';
       hideStatus(el,700);
       return result;

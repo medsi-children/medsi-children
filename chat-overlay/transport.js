@@ -3,6 +3,9 @@
   const BASE_URL = window.location.origin;
   const UPLOAD_URL = window.location.origin + '/chat-upload';
   const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+  const MAX_VIDEO_UPLOAD_BYTES = 500 * 1024 * 1024;
+  const VIDEO_PART_THRESHOLD = 20 * 1024 * 1024;
+  const uploadIds = new WeakMap();
   const UPLOAD_TIMEOUT_MS = 90000;
   const READ_TIMEOUT_MS = 15000;
   const WRITE_TIMEOUT_MS = 35000;
@@ -214,7 +217,7 @@
   async function uploadAttempt(auth, phone, file, uploadId) {
     let response;
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS) : null;
+    const timer = controller ? setTimeout(() => controller.abort(), /^video\//i.test(file.type||'')?180000:UPLOAD_TIMEOUT_MS) : null;
     try {
       response = await fetch(UPLOAD_URL, {
         method: 'POST',
@@ -258,14 +261,90 @@
     return { ...payload, url: BASE_URL + String(payload.url || '') };
   }
 
-  async function upload(session, phone, file) {
+  function stableUploadId(phone,file){
+    if(!file||typeof file!=='object')return makeUploadId();
+    let ids=uploadIds.get(file);
+    if(!ids){ids=new Map();uploadIds.set(file,ids);}
+    const key=String(phone||'');
+    if(!ids.has(key))ids.set(key,makeUploadId());
+    return ids.get(key);
+  }
+  // A confirmed block survives a temporary connection failure. The same
+  // File object + recipient retains its upload ID for a manual retry as well.
+  async function videoRequest(session,phone,action,headers,body){
+    const provider=window.MedsiEducatorSession;
+    let auth=requireSession(provider?await provider.get():session),renewed=false;
+    let lastError;
+    for(let attempt=0;attempt<4;attempt++){
+      const controller=typeof AbortController==='function'?new AbortController():null;
+      const timer=controller?setTimeout(()=>controller.abort(),action==='complete'?180000:120000):null;
+      try{
+        const response=await fetch(UPLOAD_URL,{
+          method:'POST',body,signal:controller?.signal,cache:'no-store',
+          headers:{...headers,'X-Medsi-Upload-Action':action,
+            'X-Medsi-Chat-Session':auth.token,'X-Medsi-Phone':String(phone||'')}
+        });
+        let payload;
+        try{payload=await response.json()}catch(_){throw Object.assign(new Error('Не удалось подтвердить загрузку.'),{code:'BAD_RESPONSE',status:response.status})}
+        if(!response.ok||!payload?.ok)throw Object.assign(new Error(payload?.message||'Не удалось загрузить видео.'),{code:payload?.code||'HTTP-'+response.status,status:response.status});
+        return payload;
+      }catch(error){
+        lastError=controller?.signal.aborted?Object.assign(new Error('Загрузка видео заняла слишком много времени.'),{code:'TIMEOUT'}):
+          error?.code?error:Object.assign(new Error('Соединение прервалось.'),{code:'NETWORK'});
+      }finally{if(timer)clearTimeout(timer)}
+      if(lastError.status===401&&provider&&!renewed){
+        auth=requireSession(await provider.renew(auth.token));renewed=true;continue;
+      }
+      if(!isTransientUploadError(lastError)&&lastError.code!=='BAD_RESPONSE')throw lastError;
+      if(attempt<3)await new Promise(resolve=>setTimeout(resolve,700*2**attempt));
+    }
+    throw lastError;
+  }
+  async function uploadLargeVideo(session,phone,file,uploadId,onProgress){
+    const metadata={'X-Medsi-Upload-Id':uploadId,'X-Medsi-Upload-Size':String(file.size),
+      'X-File-Name':encodeURIComponent(file.name||'video'),'content-type':file.type};
+    // Re-initializing is safe: the server returns the same private upload
+    // and the list of already confirmed parts (or the completed object).
+    let started;
+    try{started=await videoRequest(session,phone,'init',metadata)}
+    catch(error){
+      // A deployment with an older API or without multipart permission must
+      // not take away uploads that were previously supported.
+      if(file.size<=MAX_UPLOAD_BYTES&&([400,404,411,503].includes(error.status)||isTransientUploadError(error)||error.code==='BAD_RESPONSE'))return null;
+      throw error;
+    }
+    const progress=bytes=>{try{onProgress?.(bytes,file.size)}catch(_){}};
+    if(started.fileId){progress(file.size);return {...started,url:BASE_URL+String(started.url||'')}}
+    const partBytes=Number(started.partBytes),count=Math.ceil(file.size/partBytes);
+    if(!started.ticket||partBytes!==8*1024*1024||count<1||count>63)throw Error('Некорректный ответ загрузки видео.');
+    const done=new Set(Array.isArray(started.parts)?started.parts.filter(n=>Number.isInteger(n)&&n>=1&&n<=count):[]);
+    const length=n=>Math.min(partBytes,file.size-(n-1)*partBytes);
+    let bytes=[...done].reduce((sum,n)=>sum+length(n),0);progress(bytes);
+    for(let number=1;number<=count;number++){
+      if(done.has(number))continue;
+      const offset=(number-1)*partBytes;
+      await videoRequest(session,phone,'part',{'X-Medsi-Upload-Ticket':started.ticket,'X-Medsi-Part-Number':String(number),
+        'content-type':'application/octet-stream'},file.slice(offset,offset+length(number)));
+      bytes+=length(number);progress(bytes);
+    }
+    const result=await videoRequest(session,phone,'complete',{'X-Medsi-Upload-Ticket':started.ticket});
+    if(!result.fileId)throw Error('Видео не подтверждено хранилищем.');
+    return {...result,url:BASE_URL+String(result.url||'')};
+  }
+  async function upload(session, phone, file, onProgress) {
     let auth = requireSession(window.MedsiEducatorSession ? await window.MedsiEducatorSession.get() : session);
-    if (file && Number(file.size || 0) > MAX_UPLOAD_BYTES) {
-      const error = new Error('Размер файла не должен превышать 100 МБ.');
+    const largeVideo=!!window.MedsiEducatorSession&&/^video\//i.test(file?.type||'');
+    const limit=largeVideo?MAX_VIDEO_UPLOAD_BYTES:MAX_UPLOAD_BYTES;
+    if (file && Number(file.size || 0) > limit) {
+      const error = new Error('Размер файла не должен превышать '+(limit/1024/1024)+' МБ.');
       error.code = 'FILE_TOO_LARGE';
       throw error;
     }
-    const uploadId = makeUploadId();
+    const uploadId = stableUploadId(phone,file);
+    if(largeVideo&&file.size>VIDEO_PART_THRESHOLD){
+      const result=await uploadLargeVideo(auth,phone,file,uploadId,onProgress);
+      if(result)return result;
+    }
 
     try {
       return await uploadAttempt(auth, phone, file, uploadId);
@@ -430,6 +509,7 @@
   window.MedsiOverlayTransport = {
     baseUrl: BASE_URL,
     maxUploadBytes: MAX_UPLOAD_BYTES,
+    maxVideoUploadBytes: MAX_VIDEO_UPLOAD_BYTES,
     mediaUrl,
     mediaPreviewUrl,
     request,

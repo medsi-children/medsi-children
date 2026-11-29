@@ -7,11 +7,11 @@ import {createChatGallery} from '../app/chat-gallery.mjs';
 
 const key='chat/'+'b'.repeat(64)+'.jpg', phone='9991112233', other='9994445566';
 function harness({unlinked=false,closed=false}={}) {
-  const state={media:new Map(),messages:new Map(),reads:0};
+  const state={media:new Map(),messages:new Map(),reads:0,generation:'gen1',active:true,parts:new Map(),head:null};
   const sql={begin:async(_opts,fn)=>{
    const tx=async(strings,...values)=>{
     const query=strings.join('?').replace(/\s+/g,' ');
-    if(query.includes('FROM parent_profiles'))return [[{phone10:values[0],child_id:unlinked?'':'child',admission_id:unlinked?'':'adm'}]];
+    if(query.includes('FROM parent_profiles'))return [state.active?[{phone10:values[0],child_id:unlinked?'':'child',admission_id:unlinked?'':'adm',profile_generation:state.generation}]:[]];
     if(query.includes('FROM admissions'))return [[{status:closed?'closed':'active'}]];
     if(query.includes('FROM chat_media')){
       const row=state.media.get(values[0]);
@@ -21,15 +21,16 @@ function harness({unlinked=false,closed=false}={}) {
       return [state.messages.get(values[0])||[]];
     }
     if(query.includes('INSERT INTO chat_media')){
-      state.media.set(values[0],{file_id:values[0],phone10:values[1]});
+      state.media.set(values[0],{file_id:values[0],phone10:values[1],uploaded_at:values[2]});
       return [];
     }
+    if(query.includes('UPDATE chat_media SET uploaded_at')){state.media.get(values[1]).uploaded_at=values[0];return [];}
     throw Error('Unexpected test query');
    };
    tx.upsert=tx;
    return fn(tx);
   }};
-  const storage={configured:true,uploadStream:async()=>({key,mediaType:'image'}),
+  const storage={configured:true,uploadStream:async({reserve})=>{await reserve?.(key);return {key,mediaType:'image'}},
     getObject:async()=>{state.reads++;return {ContentType:'image/jpeg',
       ContentLength:3,Body:{transformToByteArray:async()=>new Uint8Array([1,2,3])}}}};
   const sessions={verifyWorker:async token=>{
@@ -144,4 +145,53 @@ test('cached gallery previews still require current message ownership',async()=>
   state.messages.set('s3:'+key,[{phone10:other,status:'active'}]);
   assert.equal((await read()).statusCode,404);
   assert.equal(state.reads,1);
+});
+
+test('large educator video uploads use authenticated resumable parts and confirm the final object before publication',async()=>{
+  const {service,state,response,storage}=harness();
+  const MiB=1024*1024,length=25*MiB;
+  let starts=0,completes=0,objectKey='';
+  Object.assign(storage,{
+    mediaDefinition:type=>type==='video/mp4'?{mediaType:'video',extension:'.mp4'}:null,
+    videoHead:async()=>state.head,
+    beginVideoUpload:async({key})=>{starts++;objectKey=key;return 'multipart-fixture'},
+    videoParts:async()=>[...state.parts.values()],
+    putVideoPart:async({number,body})=>state.parts.set(number,{number,size:body.length,etag:'etag-'+number}),
+    completeVideoUpload:async({parts})=>{
+      completes++;state.head={length:parts.reduce((n,p)=>n+p.size,0),contentType:'video/mp4'};
+    }
+  });
+  async function request(action,extras={},size=0,token='educator'){
+    const headers={'x-medsi-phone':phone,'x-medsi-chat-session':token,
+      'x-medsi-upload-action':action,'content-type':'video/mp4',
+      'x-medsi-upload-id':'video-fixture-001','x-medsi-upload-size':String(length),...extras};
+    const req=Readable.from(size?[Buffer.alloc(size)]:[]);
+    req.headers={'content-length':String(size)};
+    req.get=k=>headers[k.toLowerCase()];
+    const res=response();await service.upload(req,res);return res;
+  }
+  assert.equal((await request('init',{},0,'parent')).statusCode,403);
+  assert.equal((await request('init',{'x-medsi-upload-size':String(501*MiB)})).statusCode,413);
+  assert.equal((await request('init',{'content-type':'image/jpeg'})).statusCode,415);
+  const init=await request('init');assert.equal(init.statusCode,200);assert.equal(init.body.partBytes,8*MiB);
+  assert.equal(init.body.fileId,undefined);
+  const fileId='s3:'+objectKey;
+  assert.ok(Number(state.media.get(fileId).uploaded_at)<0);
+  const ticket={'x-medsi-upload-ticket':init.body.ticket};
+  assert.equal((await request('part',{...ticket,'x-medsi-part-number':'1'},MiB)).statusCode,400);
+  assert.equal((await request('part',{...ticket,'x-medsi-part-number':'1'},8*MiB)).statusCode,200);
+  assert.equal((await request('complete',ticket)).statusCode,409);assert.equal(completes,0);
+  const resumed=await request('init');
+  assert.deepEqual(resumed.body.parts,[1]);assert.equal(starts,2);
+  assert.equal((await request('part',{'x-medsi-upload-ticket':resumed.body.ticket+'x','x-medsi-part-number':'2'},8*MiB)).statusCode,400);
+  for(const [number,size] of [[2,8*MiB],[3,8*MiB],[4,MiB]]){
+    assert.equal((await request('part',{...ticket,'x-medsi-part-number':String(number)},size)).statusCode,200);
+  }
+  const completed=await request('complete',ticket);
+  assert.equal(completed.body.fileId,fileId);
+  assert.equal(completes,1);assert.ok(Number(state.media.get(fileId).uploaded_at)>0);
+  assert.equal((await request('complete',ticket)).body.fileId,fileId);
+  assert.equal((await request('init')).body.fileId,fileId);
+  assert.equal(completes,1);
+  state.generation='gen2';assert.equal((await request('complete',ticket)).statusCode,401);
 });

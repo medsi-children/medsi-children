@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createParentDeletionService} from '../app/parent-deletion.mjs';
+import {createParentDeletionService,deletionMediaIds,hasOtherMediaReferences} from '../app/parent-deletion.mjs';
+import {createChatGallery} from '../app/chat-gallery.mjs';
 
 const phone='9991112233',operationId='del_12345678901234567890123';
 function database({secondParent=false}={}) {
@@ -74,4 +75,28 @@ test('last parent deletion purges clinical roster but never touches shared raw s
 test('another guardian preserves the child and active admission',async()=>{
  const db=database({secondParent:true});await createParentDeletionService({sql:db.sql,enabled:true}).enqueue({phone,operationId});
  assert.ok(!db.writes.some(q=>q.startsWith('DELETE FROM admissions')||q.startsWith('DELETE FROM children')));
+});
+
+test('media cleanup expands galleries, deduplicates objects, and preserves shared uploads or messages',async()=>{
+  const a='s3:chat/'+'a'.repeat(64)+'.jpg',b='s3:chat/large-'+'b'.repeat(64)+'.mp4';
+  const gallery=createChatGallery([{fileId:a,type:'image'},{fileId:b,type:'video'}]);
+  assert.deepEqual(deletionMediaIds([{file_id:gallery},{file_id:a},{file_id:''}]),[a,b]);
+  assert.throws(()=>deletionMediaIds([{file_id:'gallery:invalid'}]),/Unrecognized/);
+  const other='9990000099';
+  for(const [messageRows,uploadRows,expected] of [
+    [[{phone10:phone}],[{phone10:phone}],false],
+    [[{phone10:other}],[],true],
+    [[],[{phone10:other}],true],
+    [[],[],false]
+  ]){
+    const tx=async(strings,...values)=>{
+      const query=strings.join('?');
+      if(query.includes('FROM chat_messages')){
+        assert.match(query,/type='gallery' AND POSITION/);
+        assert.deepEqual(values,[a,JSON.stringify(a)]);return [messageRows];
+      }
+      assert.match(query,/FROM chat_media/);assert.deepEqual(values,[a]);return [uploadRows];
+    };
+    assert.equal(await hasOtherMediaReferences(tx,a,phone),expected);
+  }
 });

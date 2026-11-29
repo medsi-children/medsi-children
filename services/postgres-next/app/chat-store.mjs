@@ -1,9 +1,17 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {parseChatGallery} from './chat-gallery.mjs';
+import {isSpecialist} from './session-auth.mjs';
 
 const PHONE_RE = /^\d{10}$/;
 const TYPES = new Set(['text', 'image', 'video', 'gallery']);
 const SIDES = new Set(['parent', 'educator']);
+// Preserve the existing message side and dedup contract. The author role of a
+// specialist message is encoded only by the server in its immutable key.
+export function chatSenderRole(side,key){
+  if(side!=='educator')return side;
+  return /^\d+-educator-(doctor|psychologist)-[a-f0-9-]{36}$/.exec(String(key||''))?.[1]||'educator';
+}
+export const senderLabel=role=>role==='doctor'?'Ваш лечащий врач':role==='psychologist'?'Ваш психолог':'Детское Отделение Медси';
 
 const digest = str => createHash('sha256').update(str, 'utf8').digest('hex');
 
@@ -12,13 +20,14 @@ const digest = str => createHash('sha256').update(str, 'utf8').digest('hex');
 export function prepareChatMessage(input, timestamp = Date.now()) {
   const phone10 = String(input?.phone10 || '');
   const side = String(input?.side || '');
+  const senderRole=String(input?.senderRole||side);
   const type = String(input?.type || 'text');
   const text = String(input?.text || '').trim();
   const fileId = String(input?.fileId || '').trim();
   const clientMessageId = String(input?.clientMessageId || '');
   const replyToKey = String(input?.replyToKey || '');
   if (!PHONE_RE.test(phone10)) throw new Error('Invalid chat recipient.');
-  if (!SIDES.has(side) || !TYPES.has(type)) throw new Error('Invalid sender or message type.');
+  if ((senderRole!==side&&!(side==='educator'&&isSpecialist(senderRole)))||!SIDES.has(side) || !TYPES.has(type)) throw new Error('Invalid sender or message type.');
   if (clientMessageId.length < 8 || clientMessageId.length > 200 ||
       !/^[A-Za-z0-9_-]+$/.test(clientMessageId)) throw new Error('Invalid client message identifier.');
   if (!text && !fileId) throw new Error('Empty chat message.');
@@ -34,8 +43,8 @@ export function prepareChatMessage(input, timestamp = Date.now()) {
   }
   if (!Number.isSafeInteger(timestamp) || timestamp < 1) throw new Error('Invalid timestamp.');
   return {
-    phone10, side, type, text, fileId, clientMessageId, replyToKey, timestamp,
-    payloadHash: digest([phone10, side, type, text, fileId, replyToKey].join('\u0000'))
+    phone10, side, senderRole, type, text, fileId, clientMessageId, replyToKey, timestamp,
+    payloadHash: digest([phone10, side, type, text, fileId, replyToKey,...(isSpecialist(senderRole)?[senderRole]:[])].join('\u0000'))
   };
 }
 
@@ -44,7 +53,7 @@ export function createChatStore(sql,{queuePush=true}={}) {
   return {
     async send(input) {
       const msg = prepareChatMessage(input);
-      const { phone10, side, type, text, fileId, clientMessageId, replyToKey, payloadHash, timestamp } = msg;
+      const { phone10, side, senderRole, type, text, fileId, clientMessageId, replyToKey, payloadHash, timestamp } = msg;
       const now = BigInt(timestamp);
       const zero = 0n;
       const isParent = side === 'parent';
@@ -76,7 +85,7 @@ export function createChatStore(sql,{queuePush=true}={}) {
           FROM chat_thread_state WHERE phone10 = ${phone10}`;
         const lastAt = Number(thread?.last_at || 0);
         if (timestamp < lastAt) throw new Error('Chat clock moved backwards; retry with current time.');
-        const messageKey = `${timestamp}-${side}-${randomUUID()}`;
+        const messageKey = `${timestamp}-${side}-${isSpecialist(senderRole)?senderRole+'-':''}${randomUUID()}`;
         const readParent = isParent;
         const readEducator = !isParent;
         await tx.upsert`INSERT INTO chat_messages
@@ -121,8 +130,8 @@ export function createChatStore(sql,{queuePush=true}={}) {
         const eventId = 'chat_' + digest(phone10 + '\u0000' + clientMessageId);
         const role = isParent ? 'educator' : 'parent';
         const notification = JSON.stringify({
-          title: isParent?(childName||'Сообщение от родителя'):'Детское Отделение Медси',
-          body, type: 'chat', url: isParent ? '/tutors' : '/',
+          title: isParent?(childName||'Сообщение от родителя'):senderLabel(senderRole),
+          body:isSpecialist(senderRole)?'Новое сообщение':body, type: 'chat', url: isParent ? '/tutors' : '/',
           // Public push metadata contains no phone, identity or message key.
           // A stable opaque thread tag allows the device to keep the newest
           // preview when Web Push providers deliver events out of order.

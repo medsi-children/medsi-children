@@ -22,6 +22,7 @@ export function validateWardEvent(input){
   if(!title||title.length>160||/[\x00-\x1f\x7f]/.test(title)||!TYPES.has(category)||
     !calendarDate(start)||!calendarDate(end)||end<start||
     (Date.parse(end)-Date.parse(start))/86400000>366||
+    (['birthday','party','therapy'].includes(category)&&start!==end)||
     (annual&&(category!=='birthday'||start!==end)))throw Error('INVALID_CALENDAR_EVENT');
   return {title,category,start,end,annual,icon};
 }

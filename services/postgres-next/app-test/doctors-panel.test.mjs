@@ -1103,6 +1103,9 @@ test('calendar validates dates, annual birthdays and multi-day events',()=>{
   assert.throws(()=>validateWardEvent({...vacation,annual:true}),/INVALID_CALENDAR_EVENT/);
   assert.throws(()=>validateWardEvent({...vacation,category:'discharge'}),/INVALID_CALENDAR_EVENT/);
   assert.throws(()=>validateWardEvent({...vacation,end:'2026-11-27'}),/INVALID_CALENDAR_EVENT/);
+  for(const category of ['birthday','party','therapy'])assert.throws(()=>validateWardEvent({...vacation,category}),/INVALID_CALENDAR_EVENT/);
+  assert.equal(validateWardEvent({title:'Тест',category:'party',start:'2026-11-29'}).end,'2026-11-29');
+  assert.equal(validateWardEvent({...vacation,category:'other'}).end,vacation.end);
 });
 test('calendar persists shared events and rejects stale revisions',{
   skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT

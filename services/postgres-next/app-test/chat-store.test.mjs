@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareChatMessage, createChatStore, chatSenderRole } from '../app/chat-store.mjs';
+import { prepareChatMessage, createChatStore, chatSenderRole, chatActorRole } from '../app/chat-store.mjs';
 import {createChatGallery} from '../app/chat-gallery.mjs';
 
 const payload = (more={}) => ({
@@ -196,4 +196,18 @@ test('specialist roles persist in keys and notification titles without clinical 
  }
  assert.equal(chatSenderRole('educator','old-message'),'educator');
  assert.throws(()=>prepareChatMessage(payload({senderRole:'doctor'})),/sender/);
+});
+
+test('administrator delegated sender preserves authenticated actor and private preview',async()=>{
+ const {state,sql}=fakeSql(),store=createChatStore(sql);
+ for(const role of ['educator','doctor','psychologist']){
+  const msg=payload({side:'educator',senderRole:role,actorRole:'administrator',clientMessageId:'delegated_'+role});
+  const sent=await store.send(msg);
+  assert.equal(chatSenderRole('educator',sent.messageKey),role);
+  assert.equal(chatActorRole('educator',sent.messageKey),'administrator');
+  assert.equal((await store.send(msg)).messageKey,sent.messageKey);
+  await assert.rejects(()=>store.send({...msg,actorRole:role}),/reused/);
+  assert.equal([...state.push.values()].at(-1).body,'Новое сообщение');
+ }
+ assert.throws(()=>prepareChatMessage(payload({side:'educator',senderRole:'doctor',actorRole:'educator'})),/delegation/);
 });

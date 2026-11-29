@@ -345,11 +345,12 @@
     }
   });
   // One in-page patient view, using the existing educator session.
-  let patientPanel=null,patientWarmTimer=null;
+  let patientPanel=null,patientWarmTimer=null,wardCalendar=null;
   function getPatientPanel(){
     if(!patientPanel&&window.MedsiPatients){
       patientPanel=window.MedsiPatients.mount({
         canEdit:false,
+        onSnapshot:rows=>wardCalendar?.setPatients(rows),
         request:async(path,{body}={})=>{
           if(body||!path.startsWith('/patients?'))throw Error('Действие недоступно.');
           return MedsiOverlayTransport.request(await ensureD1Fresh(),'/doctors/api/educator-patients'+path.slice('/patients'.length));
@@ -363,11 +364,25 @@
     }
     return patientPanel;
   }
+  function getWardCalendar(){
+    if(!wardCalendar&&window.MedsiWardCalendar){
+      wardCalendar=window.MedsiWardCalendar.mount({
+        request:async(path,{body}={})=>MedsiOverlayTransport.request(await ensureD1Fresh(),'/doctors/api/educator'+path.replace('/calendar','-calendar'),body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:undefined,true),
+        loadPatients:()=>getPatientPanel()?.loadPatients(true),
+        patientsReady:()=>Boolean(getPatientPanel()?.hasData())
+      });
+      if(patientPanel?.hasData())wardCalendar?.setPatients(patientPanel.snapshot());
+    }
+    return wardCalendar;
+  }
   function warmPatientPanel(){
     if(patientWarmTimer||!tutorToken)return;
     patientWarmTimer=setTimeout(()=>{
       patientWarmTimer=null;
-      if(document.body.dataset.screen==='screenChoose')getPatientPanel()?.loadPatients(true);
+      if(document.body.dataset.screen==='screenChoose'){
+        getPatientPanel()?.loadPatients(true);
+        getWardCalendar()?.warm();
+      }
     },500);
   }
   let patientPoll=null;

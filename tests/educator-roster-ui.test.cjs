@@ -531,7 +531,8 @@ test('staff cards use balanced responsive typography with a modest full-width hi
   assert.doesNotMatch(wide,/\.grid2/);
   assert.match(css,/\.grid2 \.menu-card-title\{\s*font-size:clamp\(12px,3\.55vw,17px\)!important/);
   assert.match(css,/\.menu-card-text\{font-size:clamp\(12\.5px,3\.4vw,15\.5px\)!important/);
-  for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/home-card-concept-v4\.css\?v=20261129-shared-palette-4/);
+  assert.match(read('tutors.html'),/home-card-concept-v4\.css\?v=20261129-specialist-turquoise-1/);
+  assert.match(read('doctors.html'),/home-card-concept-v4\.css\?v=20261129-shared-palette-4/);
 });
 
 test('classic card waves have distinct tints and near discharge uses coral',()=>{
@@ -583,8 +584,10 @@ test('calendar manual event titles and custom icon precedence',()=>{
  assert.equal(resolve({category:'vacation',icon:''})[0],'Отпуск');
  assert.equal(resolve({category:'discharge',icon:'gift'})[0],'Выписка');
  assert.equal(resolve({category:'therapy',icon:'constructor'})[0],'Групповая терапия');
- assert.match(source,/function eventLabel\(event\)\{\s*return event.title;/);
- assert.match(source,/icon:chosenIcon/);
+ const label=new Function(source.slice(source.indexOf('    function eventLabel('),source.indexOf('    function eventRow('))+';return eventLabel')();
+ assert.equal(label({category:'therapy',title:'Тест'}),'Тест');
+ assert.equal(label({category:'vacation',title:'Отпуск',staffName:'Сотрудник'}),'Сотрудник');
+ assert.match(source,/icon:kind.value==='vacation'\?'':chosenIcon/);
  assert.match(source,/kind.onchange=\(\)=>\{sync\(\);updateIcons\(\)\}/);
  assert.match(read('tutors/ward-calendar.css'),/input\[type="date"\].*min-width:0/);
 });
@@ -658,12 +661,25 @@ test('all staff home report cards open the existing submission form for each rep
 });
 
 
-test('all staff dashboards share the original chat-first order and palette',()=>{
+test('specialist dashboards keep patient-first order and a role-scoped turquoise palette',()=>{
  const css=read('tutors/home-card-concept-v4.css'),html=read('tutors.html'),main=read('tutors/full-web.js');
  assert.ok(html.indexOf('id="btnParentChats"')<html.indexOf('id="btnMorning"'));
  assert.ok(html.indexOf('id="btnParentPhones"')<html.indexOf('id="tutorPatientsOpen"'));
  assert.doesNotMatch(main,/configureStaffHome|host\.insertBefore\(patients,chat\)/);
- assert.doesNotMatch(css,/data-staff-role="doctor"/);
+ assert.match(css,/html:is\(\[data-staff-role="doctor"\],\[data-staff-role="psychologist"\]\)[^\n]*\.menu-card-patients\{background-image:linear-gradient\(128deg,#83dbd2,#3cb9c5\)/);
+ const calendar=read('tutors/ward-calendar.js');
+ assert.match(calendar,/\['doctor','psychologist'\]\.includes\(window\.MedsiStaffRole\)/);
+ assert.match(calendar,/host\.insertBefore\(patientsCard,chatCard\)/);
+ assert.match(calendar,/window\.MedsiStaffRole==='doctor'\)homeShift\.show\(\)/);
  assert.match(css,/\.menu-card-chat\{background-image:linear-gradient\(128deg,#55dcb1,#19bfb3\)/);
  assert.match(css,/\.menu-card-patients\{background-image:linear-gradient\(128deg,#ffb99d,#ef8b78\)/);
+});
+
+test('calendar shift editing and vacations are available on selected dates',()=>{
+ const source=read('tutors/ward-calendar.js');
+ assert.match(source,/selected=day;dayShift\.show\(\);render\(\)/);
+ assert.match(source,/request\('\/calendar\/staff'\)/);
+ assert.match(source,/snapshot\.plannedNames\|\|snapshot\.names/);
+ assert.match(source,/event\.category!=='vacation'/);
+ assert.match(source,/vacationSection\.hidden=!vacations\.length/);
 });

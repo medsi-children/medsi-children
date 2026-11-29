@@ -305,7 +305,14 @@
       'X-File-Name':encodeURIComponent(file.name||'video'),'content-type':file.type};
     // Re-initializing is safe: the server returns the same private upload
     // and the list of already confirmed parts (or the completed object).
-    const started=await videoRequest(session,phone,'init',metadata);
+    let started;
+    try{started=await videoRequest(session,phone,'init',metadata)}
+    catch(error){
+      // A deployment with an older API or without multipart permission must
+      // not take away uploads that were previously supported.
+      if(file.size<=MAX_UPLOAD_BYTES&&([400,404,411,503].includes(error.status)||isTransientUploadError(error)||error.code==='BAD_RESPONSE'))return null;
+      throw error;
+    }
     const progress=bytes=>{try{onProgress?.(bytes,file.size)}catch(_){}};
     if(started.fileId){progress(file.size);return {...started,url:BASE_URL+String(started.url||'')}}
     const partBytes=Number(started.partBytes),count=Math.ceil(file.size/partBytes);
@@ -334,8 +341,10 @@
       throw error;
     }
     const uploadId = stableUploadId(phone,file);
-    if(largeVideo&&file.size>VIDEO_PART_THRESHOLD)
-      return uploadLargeVideo(auth,phone,file,uploadId,onProgress);
+    if(largeVideo&&file.size>VIDEO_PART_THRESHOLD){
+      const result=await uploadLargeVideo(auth,phone,file,uploadId,onProgress);
+      if(result)return result;
+    }
 
     try {
       return await uploadAttempt(auth, phone, file, uploadId);

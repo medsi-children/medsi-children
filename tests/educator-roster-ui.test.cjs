@@ -480,3 +480,44 @@ test('report template copies all visible child names in display order, with init
   assert.match(messages.at(-1),/Не удалось скопировать/);
   assert.match(read('tutors/next-settings.css'),/\.medsi-roster-copy\{/);
 });
+
+
+test('staff home uses one wave geometry and equal-height cards with single-line labels',()=>{
+  const css=read('tutors/home-card-concept-v4.css'),html=read('tutors.html'),scroll=read('tutors/page-scroll.js'),main=read('tutors/full-web.js');
+  const polish=css.slice(css.indexOf('/* Final shared staff dashboard geometry'));
+  assert.match(polish,/height:108px!important/);
+  assert.match(polish,/\.menu-card::after\{[\s\S]*?background:var\(--medsi-home-wave\)/);
+  assert.match(polish,/white-space:nowrap!important/);
+  assert.match(polish,/\.frame\.choose-mode \.scene\{[^}]*overflow:visible!important/);
+  assert.match(html,/Регистрации и поиск\./);
+  assert.doesNotMatch(scroll,/setTimeout\(|addEventListener\('load'|addEventListener\('pageshow'/);
+  const warm=main.slice(main.indexOf('  function warmPatientPanel(){'),main.indexOf('  let patientPoll'));
+  assert.match(warm,/const calendar=getWardCalendar\(\);[\s\S]*calendar\?\.warm\(\);[\s\S]*getPatientPanel\(\)\?\.loadPatients\(true\)/);
+  assert.doesNotMatch(warm,/setTimeout/);
+});
+test('calendar labels omit patronymics and redundant discharge metadata without changing patient identity',()=>{
+  const source=read('tutors/ward-calendar.js');
+  const helper=source.slice(source.indexOf('  function calendarChildName('),source.indexOf('  const button='));
+  const label=new Function(helper+';return calendarChildName')();
+  assert.equal(label('Тестов Иван Иванович 15 лет'),'Тестов Иван');
+  assert.equal(label('Тестова Анна Сергеевна'),'Тестова Анна');
+  assert.equal(label('Анна Тестова'),'Анна Тестова');
+  assert.equal(label('Анна'),'Анна');
+  assert.doesNotMatch(source,/Из списка пациентов/);
+});
+test('mascot follows page-wide mouse and touch without consuming scroll gestures',()=>{
+  const events={},windowEvents={},styles={},timers=[];
+  let time=1000,raf=null;
+  const character={style:{setProperty:(key,value)=>styles[key]=Number.parseFloat(value)}};
+  const launcher={querySelector:()=>character,getBoundingClientRect:()=>({left:100,top:100,width:100,height:100})};
+  const doc={hidden:false,body:{dataset:{screen:'screenChoose'}},querySelector:()=>launcher,addEventListener:(k,fn,opts)=>{assert.equal(opts.passive,true);events[k]=fn}};
+  const win={addEventListener:(k,fn)=>windowEvents[k]=fn};
+  new Function('document','window','Date','matchMedia','requestAnimationFrame','setInterval',read('parents/mascot.js'))(
+    doc,win,{now:()=>time},()=>({matches:false}),fn=>{raf=fn;return 1},fn=>timers.push(fn));
+  events.pointerdown({pointerType:'touch',clientX:0,clientY:0});
+  const gaze=[styles['--gaze-x'],styles['--gaze-y']];
+  assert.ok(gaze.every(v=>v<0));
+  time+=3999;timers[0]();assert.deepEqual([styles['--gaze-x'],styles['--gaze-y']],gaze);
+  time+=1;events.pointermove({pointerType:'mouse',clientX:500,clientY:500});raf();
+  assert.ok(styles['--gaze-x']>0&&styles['--gaze-y']>0);
+});

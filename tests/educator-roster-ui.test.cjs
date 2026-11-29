@@ -531,7 +531,7 @@ test('staff cards use balanced responsive typography with a modest full-width hi
   assert.doesNotMatch(wide,/\.grid2/);
   assert.match(css,/\.grid2 \.menu-card-title\{\s*font-size:clamp\(12px,3\.55vw,17px\)!important/);
   assert.match(css,/\.menu-card-text\{font-size:clamp\(12\.5px,3\.4vw,15\.5px\)!important/);
-  assert.match(read('tutors.html'),/home-card-concept-v4\.css\?v=20261129-role-home-1/);
+  assert.match(read('tutors.html'),/home-card-concept-v4\.css\?v=20261129-soft-doctor-2/);
   assert.match(read('doctors.html'),/home-card-concept-v4\.css\?v=20261129-shared-palette-4/);
 });
 
@@ -669,7 +669,7 @@ test('specialist dashboards keep patient-first order and a role-scoped turquoise
  assert.match(css,/html:is\(\[data-staff-role="doctor"\],\[data-staff-view="doctor"\]\)[^\n]*\.menu-card\{background-image:linear-gradient\(128deg,#83dbd2,#3cb9c5\)/);
  const calendar=read('tutors/ward-calendar.js');
  assert.match(calendar,/\['doctor','psychologist'\]\.includes\(role\)/);
- assert.match(calendar,/extraGrid\.append\(phonesCard,directoryCard,reportsCard,therapyCard\)/);
+ assert.match(calendar,/extraGrid\.append\(reportsCard,phonesCard,therapyCard,directoryCard\)/);
  assert.match(calendar,/secondaryGrid\.append\(therapyCard,phonesCard\)/);
  assert.match(calendar,/host\.insertBefore\(patientsCard,chatCard\)/);
  assert.match(calendar,/window\.MedsiStaffRole==='doctor'\)homeShift\.show\(\)/);
@@ -693,4 +693,24 @@ test('calendar scroll and admin visual preview remain role scoped',()=>{
  assert.match(calendar,/if\(actualRole!=='administrator'\)return/);
  assert.match(calendar,/if\(previewing\(\)&&event\.target\.closest\('\.menu-card'\)\)/);
  assert.match(calendar,/if\(previewing\(\)\|\|busy\|\|!snapshot/);
+});
+
+test('doctor cards recolor original waves without overriding their geometry',()=>{
+ const css=read('tutors/home-card-concept-v4.css');
+ const marker='/* Doctor-only monochrome palette';
+ const split=css.indexOf(marker),original=css.slice(0,split),doctor=css.slice(split);
+ assert.ok(split>0);
+ assert.doesNotMatch(doctor,/\.menu-card::after\s*\{/);
+ for(const name of ['patients','reports','directory','therapy','phones']){
+   const re=new RegExp('\\.menu-card-'+name+'\\{[^}]*?--medsi-home-wave:(url\\("[^"]+"\\))','g');
+   const source=[...original.matchAll(re)].at(-1)[1];
+   const scoped=[...doctor.matchAll(re)].at(-1)[1];
+   assert.equal(scoped,source.replace(/%23[0-9a-f]{6}/i,'%23d6f6f1'));
+ }
+});
+test('shift role order and doctor pastel tags are scoped to the requested panels',()=>{
+ const js=read('tutors/ward-calendar.js'),css=read('tutors/ward-calendar.css');
+ assert.match(js,/const roles=\[\['doctor','Врачи'\],\['educator','Воспитатели'\],\['psychologist','Психологи'\],\['night','Ночь'\],\['nurse','Медсестра'\]\]/);
+ assert.match(css,/html:is\(\[data-staff-role="doctor"\],\[data-staff-view="doctor"\]\)[^\n]*\.ward-shift-tag[^\n]*background:var\(--shift-tag-pastel\);color:var\(--shift-tag-ink\)/);
+ assert.match(read('tutors.html'),/Справочник контактов<\/span>/);
 });

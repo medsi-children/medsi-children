@@ -381,7 +381,7 @@ test('photo viewer close crosses stay centered regardless of iOS glyph baseline'
   assert.match(educatorHtml,/chat-overlay\/gallery-ui\.css\?v=20261125-spinner-1/);
 });
 
-test('educator startup keeps chat and report prerequisites mandatory, assistant optional, and recovers before opening the menu',()=>{
+test('educator startup keeps chat and report prerequisites mandatory, passive mascot, and recovers before opening the menu',()=>{
   const html=fs.readFileSync(path.join(root,'tutors.html'),'utf8');
   const source=html.match(/<script>\s*(\(function\(\)\{[\s\S]*?\}\)\(\);)\s*<\/script>/)?.[1];
   assert.ok(source);
@@ -389,10 +389,13 @@ test('educator startup keeps chat and report prerequisites mandatory, assistant 
   const main=fs.readFileSync(path.join(root,'tutors/full-web.js'),'utf8');
   assert.match(main,/MedsiTutorBoot\.start\(launch\)/);
   assert.doesNotMatch(html,/<script defer src="\/(?:tutors\/assistant|parents\/smart-bot-widget)\.js/);
-  for(const asset of ['/tutors/assistant.js?v=20261105-interface-2','/parents/smart-bot-widget.js?v=20261128-therapy-report-kind-1']){
-    assert.ok(html.includes('<link rel="preload" as="script" href="'+asset+'">'));
-  }
-  assert.ok(html.indexOf('<script>window.MedsiTutorBoot.startAssistant();</script>')<html.indexOf('<script defer src="/tutors/full-web.js?'));
+  assert.doesNotMatch(html,/\/(?:tutors\/assistant|parents\/smart-bot-widget)\.js/);
+  assert.match(html,/\/parents\/mascot\.js/);
+  const parent=fs.readFileSync(path.join(root,'index.html'),'utf8');
+  assert.doesNotMatch(parent,/\/parents\/smart-bot-widget\.js/);
+  assert.match(parent,/\/parents\/mascot\.js/);
+  const mascot=fs.readFileSync(path.join(root,'parents/mascot.js'),'utf8');
+  assert.doesNotMatch(mascot,/fetch\(|addEventListener\('click'|hint/);
   function harness(storage=new Map()){
     const timers=new Map(),events={},docEvents={},scripts=[],classes=new Set(['hidden']);
     let n=0,reloads=0,launches=0;
@@ -417,24 +420,11 @@ test('educator startup keeps chat and report prerequisites mandatory, assistant 
     return {window,document,navigator,events,run,open,scripts,classes,text,timers,storage,get launches(){return launches},get reloads(){return reloads}};
   }
   const healthy=harness();
-  healthy.window.MedsiTutorBoot.startAssistant();
-  healthy.window.MedsiTutorBoot.startAssistant();
-  assert.equal(healthy.launches,0);assert.equal(healthy.scripts.length,1);
-  assert.match(healthy.scripts[0].src,/tutors\/assistant\.js/);
-  healthy.window.MedsiTutorAssistant={};healthy.scripts[0].onload();
-  assert.match(healthy.scripts[1].src,/smart-bot-widget\.js/);
   healthy.open();
-  assert.equal(healthy.launches,1);assert.equal(healthy.scripts.length,2);
+  assert.equal(healthy.launches,1);assert.equal(healthy.scripts.length,0);
   assert.equal(healthy.classes.has('hidden'),true);
   assert.ok(![...healthy.timers.values()].some(t=>t.ms===500));
   healthy.events.online();assert.equal(healthy.reloads,0);assert.equal(healthy.launches,1);
-  const optionalFailure=harness();optionalFailure.window.MedsiTutorBoot.startAssistant();
-  optionalFailure.scripts[0].onerror();optionalFailure.open();
-  assert.equal(optionalFailure.launches,1);
-  optionalFailure.run(2000);assert.equal(optionalFailure.scripts.length,2);
-  optionalFailure.window.MedsiTutorAssistant={};optionalFailure.scripts[1].onload();
-  assert.match(optionalFailure.scripts[2].src,/smart-bot-widget\.js/);
-  assert.equal(optionalFailure.reloads,0);
   for(const missing of ['MedsiOverlayTransport','MedsiReportValidation','MedsiReportClarifier','MedsiEducatorOverlayChat']){
     const broken=harness();delete broken.window[missing];broken.open();
     assert.equal(broken.launches,0);assert.equal(broken.classes.has('hidden'),true);

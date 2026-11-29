@@ -522,14 +522,16 @@ test('mascot follows page-wide mouse and touch without consuming scroll gestures
   assert.ok(styles['--gaze-x']>0&&styles['--gaze-y']>0);
 });
 
-test('full-width staff cards use larger classic typography without changing the two-column grid',()=>{
+test('staff cards use balanced responsive typography with a modest full-width hierarchy',()=>{
   const css=read('tutors/home-card-concept-v4.css');
   const wide=css.slice(css.indexOf('/* Full-width cards keep'));
-  assert.match(wide,/\.educator-actions > :is\(\.menu-card-chat,\.menu-card-patients\) \.menu-card-title\{\s*font-size:clamp\(18px,5\.2vw,22px\)!important/);
-  assert.match(wide,/\.menu-card-text\{\s*font-size:clamp\(14px,4vw,17px\)!important/);
+  assert.match(wide,/\.educator-actions > :is\(\.menu-card-chat,\.menu-card-patients\) \.menu-card-title\{\s*font-size:clamp\(16px,4\.5vw,19px\)!important/);
+  assert.match(wide,/\.menu-card-text\{\s*font-size:clamp\(13px,3\.5vw,16px\)!important/);
   assert.match(wide,/height:auto!important/);
   assert.doesNotMatch(wide,/\.grid2/);
-  for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/home-card-concept-v4\.css\?v=20261129-admin-layout-1/);
+  assert.match(css,/\.grid2 \.menu-card-title\{\s*font-size:clamp\(12px,3\.55vw,17px\)!important/);
+  assert.match(css,/\.menu-card-text\{font-size:clamp\(12\.5px,3\.4vw,15\.5px\)!important/);
+  for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/home-card-concept-v4\.css\?v=20261129-balanced-type-1/);
 });
 
 test('classic card waves have distinct tints and near discharge uses coral',()=>{

@@ -329,6 +329,14 @@ export function createNextStandApp(services,{env=process.env,root=ROOT}={}) {
       'const VAPID_PUBLIC_KEY = '+JSON.stringify(pub)+';');
     res.type('application/javascript').send(updated);
   }));
+  app.get('/staff-manifest.json',handler(async(req,res)=>{
+    const role=String(req.query.role||'');
+    if(!configuredStaffRoles(env)[role])return res.status(404).end();
+    const base=JSON.parse(await readFile(path.join(root,'tutors-manifest.json'),'utf8'));
+    const url=role==='doctor'?'/doctors':'/psychology';
+    const name=role==='doctor'?'Врачи':'Психологи';
+    return res.type('application/manifest+json').send({...base,id:url,start_url:url,name:'Медси Бот · '+name,short_name:'Медси · '+name});
+  }));
   const send=(file)=> (_req,res)=>res.sendFile(path.join(root,file));
   app.get(['/','/index.html'],send('index.html'));
   app.get(['/tutors','/tutors/','/tutors.html'],send('tutors.html'));

@@ -595,7 +595,7 @@ test('staff home uses the approved calendar summary and universal subtitle for e
  for(const [pathname,role] of [['/tutors','educator'],['/doctors','doctor'],['/psychology','psychologist'],['/admin','administrator'],['/administrator','administrator'],['/admin/','administrator']]){
    const window={},document={documentElement:{dataset:{}}};new Function('window','document','location',script)(window,document,{pathname});assert.equal(window.MedsiStaffRole,role);
  }
- for(const file of ['tutors.html','doctors.html'])assert.ok(read(file).includes('Панель воспитателей, психологов и врачей'));
+ for(const file of ['tutors.html','doctors.html'])assert.ok(read(file).includes('Панель воспитателей, психологов и врачей для связи с родителями, отчётов и списка пациентов'));
  assert.doesNotMatch(main,/subtitle\.textContent=/);
  assert.match(calendar,/Сегодня есть события/);assert.match(calendar,/Сегодня нет событий/);assert.match(calendar,/summary\.hidden=!items\.length/);
  assert.match(css,/\.ward-calendar-summary\[hidden\]\{display:none!important/);
@@ -640,5 +640,5 @@ test('calendar month layout is compact with centered SVG navigation and date cel
  assert.match(css,/\.ward-calendar-screen \.ward-calendar-shell\{[^}]*width:min\(100%,420px\);min-height:0/);
  assert.match(css,/\.ward-calendar-month\{[^}]*width:min\(100%,372px\)/);
  assert.match(css,/\.ward-calendar-cell \.ward-calendar-dots\{position:absolute;left:50%;bottom:4px;transform:translateX\(-50%\)/);
- for(const file of ['tutors.html','doctors.html'])assert.match(read(file),/<p class="educator-start-subtitle">Панель воспитателей, психологов и врачей<\/p>/);
+ for(const file of ['tutors.html','doctors.html'])assert.match(read(file),/<p class="educator-start-subtitle">Панель воспитателей, психологов и врачей для связи с родителями, отчётов и списка пациентов<\/p>/);
 });

@@ -541,7 +541,8 @@ test('installable staff pages declare their own manifest in initial HTML even be
   const oldAdmin=await fetch(base+'/administrator');assert.ok((await oldAdmin.text()).includes('href="/admin-manifest.json"'));
   const legacy=await fetch(base+'/staff-manifest.json?role=administrator');assert.equal((await legacy.json()).start_url,'/admin');
   assert.equal((await fetch(base+'/staff-manifest.json?role=constructor')).status,404);
-  const parent=await fetch(base+'/manifest.json');const parentManifest=await parent.json();assert.ok(!ids.has(parentManifest.id));assert.equal(parentManifest.start_url,'/index.html?app=v2');
+  const parent=await fetch(base+'/manifest.json');const parentManifest=await parent.json();assert.ok(!ids.has(parentManifest.id));assert.equal(parentManifest.id,'/parent-app-v2');assert.equal(parentManifest.start_url,'/');assert.equal(parentManifest.scope,'/');
   const parentPage=await fetch(base+parentManifest.start_url);assert.ok((await parentPage.text()).includes('rel="manifest" href="/manifest.json"'));
+   const oldParentPage=await fetch(base+'/index.html?app=v2');assert.equal(oldParentPage.status,200);assert.ok((await oldParentPage.text()).includes('rel="manifest" href="/manifest.json"'));
  }finally{await new Promise(resolve=>server.close(resolve));}
 });

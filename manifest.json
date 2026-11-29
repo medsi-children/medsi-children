@@ -3,7 +3,7 @@
   "short_name": "Медси",
   "description": "Панель управления Медси",
   "id": "/parent-app-v2",
-  "start_url": "/index.html?app=v2",
+  "start_url": "/",
   "scope": "/",
   "display": "fullscreen",
   "background_color": "#f7fbfc",

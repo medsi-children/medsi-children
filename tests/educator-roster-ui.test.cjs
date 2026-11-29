@@ -529,5 +529,16 @@ test('full-width staff cards use larger classic typography without changing the 
   assert.match(wide,/\.menu-card-text\{\s*font-size:clamp\(14px,4vw,17px\)!important/);
   assert.match(wide,/height:auto!important/);
   assert.doesNotMatch(wide,/\.grid2/);
-  for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/home-card-concept-v4\.css\?v=20261129-wide-type-1/);
+  for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/home-card-concept-v4\.css\?v=20261129-classic-wave-1/);
+});
+
+test('classic card waves have distinct tints and near discharge uses coral',()=>{
+ const css=read('tutors/home-card-concept-v4.css');
+ const polish=css.slice(css.indexOf('/* Final shared staff dashboard geometry'),css.indexOf('/* Full-width cards keep'));
+ assert.doesNotMatch(polish,/--medsi-home-wave:url/);
+ for(const [name,color] of [['morning','ffef9e'],['evening','c7e5ff'],['therapy','ffe0ee'],['phones','f3c8fc'],['reports','ffe0d3'],['directory','d8f3ff'],['patients','dcf6ca'],['chat','ccfff0']]){
+   assert.match(css,new RegExp('\\.menu-card-'+name+'\\{[^}]*--medsi-home-wave:url\\("[^"]*%23'+color));
+ }
+ assert.match(css,/\.menu-card-chat::after\{height:61%;opacity:\.9\}/);
+ assert.match(read('tutors/shared-patients.css'),/data-tone="soon"\]\s*\{[^}]*#f8b0a5[^}]*#e58178/);
 });

@@ -521,3 +521,13 @@ test('mascot follows page-wide mouse and touch without consuming scroll gestures
   time+=1;events.pointermove({pointerType:'mouse',clientX:500,clientY:500});raf();
   assert.ok(styles['--gaze-x']>0&&styles['--gaze-y']>0);
 });
+
+test('full-width staff cards use larger classic typography without changing the two-column grid',()=>{
+  const css=read('tutors/home-card-concept-v4.css');
+  const wide=css.slice(css.indexOf('/* Full-width cards keep'));
+  assert.match(wide,/\.educator-actions > :is\(\.menu-card-chat,\.menu-card-patients\) \.menu-card-title\{\s*font-size:clamp\(18px,5\.2vw,22px\)!important/);
+  assert.match(wide,/\.menu-card-text\{\s*font-size:clamp\(14px,4vw,17px\)!important/);
+  assert.match(wide,/height:auto!important/);
+  assert.doesNotMatch(wide,/\.grid2/);
+  for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/home-card-concept-v4\.css\?v=20261129-wide-type-1/);
+});

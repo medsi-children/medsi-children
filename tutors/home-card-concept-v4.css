@@ -92,3 +92,21 @@ body[data-screen="screenChoose"] #screenChoose .educator-actions .grid2{min-widt
  body[data-screen="screenChoose"] #screenChoose .educator-actions .grid2 .menu-card{padding:9px!important}
  body[data-screen="screenChoose"] #screenChoose .educator-actions .grid2 .staff-card-icon{width:15px;height:15px}
 }
+
+/* Full-width cards keep the classic larger hierarchy; two-column cards are unchanged. */
+body[data-screen="screenChoose"] #screenChoose .educator-actions > :is(.menu-card-chat,.menu-card-patients){
+  padding:15px!important;
+  height:auto!important;
+}
+body[data-screen="screenChoose"] #screenChoose .educator-actions > :is(.menu-card-chat,.menu-card-patients) .menu-card-title{
+  font-size:clamp(18px,5.2vw,22px)!important;
+  gap:8px!important;
+  letter-spacing:normal;
+}
+body[data-screen="screenChoose"] #screenChoose .educator-actions > :is(.menu-card-chat,.menu-card-patients) .menu-card-text{
+  font-size:clamp(14px,4vw,17px)!important;
+  line-height:1.34!important;
+}
+body[data-screen="screenChoose"] #screenChoose .educator-actions > :is(.menu-card-chat,.menu-card-patients) .staff-card-icon{
+  width:24px;height:24px;
+}

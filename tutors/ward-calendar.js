@@ -47,7 +47,7 @@
       chatCard.hidden=specialist;reportsGrid.hidden=specialist;extraGrid.hidden=!doctor;
       if(specialist)host.insertBefore(patientsCard,chatCard);else host.append(patientsCard);
       if(doctor){
-        extraGrid.append(phonesCard,directoryCard,reportsCard,therapyCard);
+        extraGrid.append(reportsCard,phonesCard,therapyCard,directoryCard);
         secondaryGrid.hidden=true;
       }else{
         secondaryGrid.append(therapyCard,phonesCard);secondaryGrid.hidden=false;
@@ -79,7 +79,7 @@
     head.append(emblem,label,node('span','ward-calendar-chevron','›'));
     const summary=node('div','ward-calendar-summary');
     const home=node('div','ward-calendar-home');
-    const roles=[['nurse','Медсестра'],['psychologist','Психологи'],['educator','Воспитатели'],['night','Ночь'],['doctor','Врачи']];
+    const roles=[['doctor','Врачи'],['educator','Воспитатели'],['psychologist','Психологи'],['night','Ночь'],['nurse','Медсестра']];
     const showNurseShift=false; // Enable once the nursing roster source is configured.
     const visibleRoles=roles.filter(([role])=>role!=='nurse'||showNurseShift);
     let shiftDialog=null;

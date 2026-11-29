@@ -115,15 +115,15 @@ button.ward-shift-tag[aria-pressed="true"]{box-shadow:0 0 0 1px var(--shift-bord
 @media(max-width:350px){.ward-calendar-date-fields.is-range{grid-template-columns:minmax(0,1fr)}}
 
 /* Solid staff tags; educator start times remain readable by both color and glyph. */
-.ward-shift-nurse{--shift-tag-fill:#dba42a}
-.ward-shift-psychologist{--shift-tag-fill:#d975a2}
-.ward-shift-educator{--shift-tag-fill:#42ad83}
-.ward-shift-doctor{--shift-tag-fill:#5083c3}
-.ward-shift-night{--shift-color:#7c54ba;--shift-bg:#f0e9fb;--shift-border:#9d7bd1;--shift-tag-fill:#7c54ba}
-.ward-shift-kind-morning{--shift-tag-fill:#db9b31}
-.ward-shift-kind-midday{--shift-tag-fill:#42ad83}
-.ward-shift-kind-evening{--shift-tag-fill:#73ade5}
-.ward-shift-kind-double{--shift-tag-fill:#a68bdd}
+.ward-shift-nurse{--shift-tag-fill:#dfa62a}
+.ward-shift-psychologist{--shift-tag-fill:#df73a5}
+.ward-shift-educator{--shift-tag-fill:#3db286}
+.ward-shift-doctor{--shift-tag-fill:#4d87c9}
+.ward-shift-night{--shift-color:#8053c2;--shift-bg:#f0e9fb;--shift-border:#9d7bd1;--shift-tag-fill:#8053c2}
+.ward-shift-kind-morning{--shift-tag-fill:#e19d2e}
+.ward-shift-kind-midday{--shift-tag-fill:#3db286}
+.ward-shift-kind-evening{--shift-tag-fill:#70afea}
+.ward-shift-kind-double{--shift-tag-fill:#aa8de4}
 .ward-shift-tag{background:var(--shift-tag-fill);border-color:var(--shift-tag-fill);color:#fff;font-weight:700}
 button.ward-shift-tag[aria-pressed="true"]{box-shadow:0 0 0 2px #fff,0 0 0 3px var(--shift-tag-fill)}
 .ward-shift-mark{background:transparent;color:#fff;padding:1px;margin-top:-2px;margin-right:0}
@@ -142,3 +142,16 @@ body[data-screen="screenCalendar"]{overflow:hidden!important;touch-action:pan-y}
 #screenCalendar .ward-calendar-shell{height:auto!important;max-height:none!important;min-height:0!important;flex:0 0 auto!important;overflow:visible!important;touch-action:pan-y}
 #screenCalendar .ward-calendar-shell>*{flex-shrink:0}
 #screenCalendar [hidden]{display:none!important}
+
+/* Doctor dashboard and its admin preview use the calendar's pastel event-chip style. */
+html:is([data-staff-role="doctor"],[data-staff-view="doctor"]) :is(.ward-shift-tag,.ward-shift-kind[aria-pressed="true"]){background:var(--shift-tag-pastel);color:var(--shift-tag-ink);border-color:var(--shift-tag-edge);font-weight:700}
+html:is([data-staff-role="doctor"],[data-staff-view="doctor"]) .ward-shift-mark{color:inherit}
+html:is([data-staff-role="doctor"],[data-staff-view="doctor"]) .ward-shift-tag[aria-pressed="true"]{box-shadow:0 0 0 2px #fff,0 0 0 3px var(--shift-tag-edge)}
+.ward-shift-nurse{--shift-tag-pastel:#fff3d7;--shift-tag-ink:#956a12;--shift-tag-edge:#f0d89b}
+.ward-shift-doctor{--shift-tag-pastel:#e6effb;--shift-tag-ink:#3f6da9;--shift-tag-edge:#c2d8f0}
+.ward-shift-educator,.ward-shift-kind-midday{--shift-tag-pastel:#e0f5eb;--shift-tag-ink:#247c58;--shift-tag-edge:#b8e6d2}
+.ward-shift-psychologist{--shift-tag-pastel:#fce7f0;--shift-tag-ink:#a84c78;--shift-tag-edge:#f2c4d9}
+.ward-shift-night{--shift-tag-pastel:#eee5fa;--shift-tag-ink:#6843a2;--shift-tag-edge:#d9c6ef}
+.ward-shift-kind-morning{--shift-tag-pastel:#fff0d9;--shift-tag-ink:#a36b15;--shift-tag-edge:#f2d5a2}
+.ward-shift-kind-evening{--shift-tag-pastel:#e7f3ff;--shift-tag-ink:#407cae;--shift-tag-edge:#beddf5}
+.ward-shift-kind-double{--shift-tag-pastel:#f0eafa;--shift-tag-ink:#7959ae;--shift-tag-edge:#dfd0f4}

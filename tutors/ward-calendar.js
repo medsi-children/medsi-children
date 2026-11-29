@@ -34,10 +34,36 @@
   function mount({request,loadPatients,patientsReady}){
     const host=document.querySelector('#screenChoose .educator-actions');
     if(!host)return null;
-    if(['doctor','psychologist'].includes(window.MedsiStaffRole)){
-      const patientsCard=host.querySelector('#tutorPatientsOpen'),chatCard=host.querySelector('#btnParentChats');
-      if(patientsCard&&chatCard)host.insertBefore(patientsCard,chatCard);
+    const actualRole=window.MedsiStaffRole||'educator';
+    const viewRole=()=>actualRole==='administrator'?(document.documentElement.dataset.staffView||actualRole):actualRole;
+    const previewing=()=>actualRole==='administrator'&&viewRole()!==actualRole;
+    const chatCard=host.querySelector('#btnParentChats'),patientsCard=host.querySelector('#tutorPatientsOpen');
+    const reportsGrid=host.querySelector('.educator-report-grid'),secondaryGrid=host.querySelector('.educator-secondary-grid'),extraGrid=host.querySelector('.specialist-extra-grid');
+    const therapyCard=host.querySelector('#btnPsychology'),phonesCard=host.querySelector('#btnParentPhones');
+    const reportsCard=host.querySelector('#doctorReportsOpen'),directoryCard=host.querySelector('#doctorDirectoryOpen');
+    function applyStaffLayout(role){
+      const specialist=['doctor','psychologist'].includes(role),doctor=role==='doctor';
+      if(!chatCard||!patientsCard||!reportsGrid||!secondaryGrid||!extraGrid)return;
+      chatCard.hidden=specialist;reportsGrid.hidden=specialist;extraGrid.hidden=!doctor;
+      if(specialist)host.insertBefore(patientsCard,chatCard);else host.append(patientsCard);
+      if(doctor){
+        extraGrid.append(phonesCard,directoryCard,reportsCard,therapyCard);
+        secondaryGrid.hidden=true;
+      }else{
+        secondaryGrid.append(therapyCard,phonesCard);secondaryGrid.hidden=false;
+        extraGrid.append(reportsCard,directoryCard);
+      }
     }
+    applyStaffLayout(viewRole());
+    reportsCard?.addEventListener('click',()=>window.MedsiReportLibrary?.open());
+    directoryCard?.addEventListener('click',()=>window.MedsiParentDirectory?.open());
+    // Preview is visual only: keep the authenticated admin session unchanged and never
+    // dispatch a clinical, chat or report action as the viewed role.
+    host.addEventListener('click',event=>{
+      if(previewing()&&event.target.closest('.menu-card')){
+        event.preventDefault();event.stopImmediatePropagation();
+      }
+    },true);
     let selected=today(),month=selected.slice(0,7),patients=[],opened=false,activated=false,manualBusy=false,form=null;
     const cache=new Map(),vacationCache=new Map(),pending=new Map(),failed=new Set();
     let lastDay=today();
@@ -58,6 +84,7 @@
     const visibleRoles=roles.filter(([role])=>role!=='nurse'||showNurseShift);
     let shiftDialog=null;
     const homeShift=createShiftView('Сегодня на смене',today,'wardShiftPanel');
+    installStaffPreview();
     card.append(head,summary);home.append(card,homeShift.root);host.prepend(home);
     const screen=node('section','medsi-tutor-reports ward-calendar-screen hidden');screen.id='screenCalendar';screen.tabIndex=-1;
     screen.setAttribute('aria-labelledby','wardCalendarTitle');
@@ -87,6 +114,27 @@
     const vacationEntries=node('div','ward-calendar-events');
     vacationSection.append(node('h3','','В отпуске'),vacationEntries);vacationSection.hidden=true;
     shell.append(header,calendar,dayHeader,feedback,entries,dayShift.root,vacationSection,addBottom);screen.append(shell);document.body.append(screen);
+    function installStaffPreview(){
+      if(actualRole!=='administrator')return;
+      const eye=document.getElementById('staffViewOpen'),settings=document.getElementById('tutorSettingsOpen');
+      if(!eye||!settings)return;
+      eye.hidden=false;
+      const dialog=node('dialog','ward-calendar-editor staff-view-picker');
+      const choices=node('div','staff-view-choices');
+      const defs=[['psychologist','Психолог','#E47BA8',categories.therapy[2]],['educator','Воспитатель','#E5B34B','<path d="M7 22V12l4-7 4 1 3 3v3l-5 1-1 9M10 5 9 2m6 4 2-4M6 13l-3 2 1 3 3-1"/><circle cx="15" cy="9" r=".5"/><path d="m9 14 2 1m-2 4 2 1"/>'],['doctor','Врач','#69A9DF','<path d="M6 3v6a5 5 0 0 0 10 0V3M4 3h4m6 0h4M11 14v2a4 4 0 0 0 8 0v-2"/><circle cx="19" cy="12" r="2"/>']];
+      for(const [role,label,color,paths] of defs){
+        const choice=button('staff-view-choice','',()=>{dialog.close();document.documentElement.dataset.staffView=role;applyStaffLayout(role);settings.hidden=true;eye.classList.add('is-preview');eye.setAttribute('aria-label','Вернуться в панель администратора');eye.title='Вернуться в панель администратора';eye.innerHTML=svg('<path d="m15 6-6 6 6 6"/>');homeShift.setOpen(role==='doctor');window.scrollTo(0,0)});
+        choice.style.setProperty('--staff-view-color',color);choice.innerHTML=svg(paths);choice.setAttribute('aria-label',label);choice.title=label;choices.append(choice);
+      }
+      dialog.append(choices);dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close()});document.body.append(dialog);
+      const originalEye=eye.innerHTML;
+      eye.onclick=()=>{
+        if(previewing()){
+          delete document.documentElement.dataset.staffView;applyStaffLayout(actualRole);settings.hidden=false;eye.classList.remove('is-preview');eye.innerHTML=originalEye;eye.setAttribute('aria-label','Просмотреть панель сотрудника');eye.title='Просмотреть панель сотрудника';homeShift.setOpen(false);return;
+        }
+        dialog.showModal();
+      };
+    }
     function vacationsFor(day){return (vacationCache.get(day.slice(0,7))||[]).filter(e=>e.occurrenceStart<=day&&e.occurrenceEnd>=day)}
     function eventsFor(day){
       const manual=(cache.get(day.slice(0,7))||[]).filter(event=>event.category!=='vacation'&&event.occurrenceStart<=day&&event.occurrenceEnd>=day);
@@ -108,7 +156,7 @@
       if(event.category!=='discharge')info.append(node('small','',
         event.annual?'Каждый год':event.occurrenceStart!==event.occurrenceEnd?dateLabel(event.occurrenceStart)+' — '+dateLabel(event.occurrenceEnd):'Весь день'));
       row.append(icon,info);
-      if(event.category!=='discharge'){
+      if(event.category!=='discharge'&&!previewing()){
         const editButton=button('ward-calendar-edit','',()=>edit(event));editButton.innerHTML=svg('<path d="m14 5 5 5M4 20l4-1 12-12-4-4L4 16Z"/>');editButton.setAttribute('aria-label','Изменить событие');
         row.append(editButton);
       }
@@ -154,7 +202,7 @@
           row.append(node('span','ward-shift-role',title+':'),tags);
           for(const name of current.names[role]||[]){
             const group=node('span','ward-shift-tag-group'),active=chosen?.role===role&&chosen?.name===name;
-            const tag=button('ward-shift-tag',name,e=>{e.stopPropagation();editing=true;chosen=active?null:{role,name};render()});
+            const tag=button('ward-shift-tag',name,e=>{e.stopPropagation();if(previewing())return;editing=true;chosen=active?null:{role,name};render()});
             tag.setAttribute('aria-pressed',String(active));tag.disabled=busy;
             const kind=role==='educator'?(current.educatorShifts||[]).find(e=>e.name===name)?.shift:'';
             if(kind&&shiftKinds[kind]){
@@ -174,7 +222,7 @@
         }
         if(error)rows.append(node('p','ward-shift-empty',error));
       }
-      panel.addEventListener('click',e=>{if(e.target.closest('button')||busy||!data||data.day!==getDay())return;editing=true;chosen=null;render()});
+      panel.addEventListener('click',e=>{if(previewing()||e.target.closest('button')||busy||!data||data.day!==getDay())return;editing=true;chosen=null;render()});
       document.addEventListener('click',e=>{if(!root.contains(e.target)&&!shiftDialog&&(editing||chosen)){editing=false;chosen=null;render()}});
       async function refresh(){
         const day=getDay();
@@ -191,7 +239,7 @@
         job=task;render();return task;
       }
       async function mutate(snapshot,role,oldName,newName,newShift){
-        if(busy||!snapshot||snapshot.day!==getDay())return false;
+        if(previewing()||busy||!snapshot||snapshot.day!==getDay())return false;
         busy=true;error='';render();
         try{
           if(job)await job;
@@ -209,7 +257,7 @@
         finally{busy=false;render()}
       }
       function editName(role,oldName){
-        if(shiftDialog||form||manualBusy||busy||!data)return;
+        if(previewing()||shiftDialog||form||manualBusy||busy||!data)return;
         const snapshot=data,dialog=node('dialog','ward-calendar-editor ward-shift-name-editor ward-shift-'+role);shiftDialog=dialog;
         const editor=node('form','ward-shift-name-form'),input=node('input');input.type='text';input.required=true;input.maxLength=100;input.value=oldName||'';input.placeholder='Имя сотрудника';input.setAttribute('aria-label','Имя сотрудника');input.autocomplete='off';
         const message=node('p','ward-shift-empty');message.hidden=true;message.setAttribute('role','alert');
@@ -240,7 +288,7 @@
         };
         dialog.showModal();input.focus();
       }
-      return {root,refresh,show:()=>{panel.hidden=false;toggle.setAttribute('aria-expanded','true');void refresh()},
+      return {root,refresh,setOpen:open=>{panel.hidden=!open;toggle.setAttribute('aria-expanded',String(open));editing=false;chosen=null;render();if(open)void refresh()},show:()=>{panel.hidden=false;toggle.setAttribute('aria-expanded','true');void refresh()},
         reset:()=>{data=null;editing=false;chosen=null;target='';render();if(!panel.hidden)void refresh()},
         invalidate:async()=>{if(job)await job;data=null;editing=false;chosen=null;target='';render();if(!panel.hidden)await refresh()},
         refreshIfOpen:()=>{if(!panel.hidden&&!editing)void refresh()},syncDay:()=>{if(!panel.hidden&&data?.day!==getDay()&&target!==getDay())void refresh()}};
@@ -308,6 +356,7 @@
     }
     function open(){
       if(opened)return;activated=true;opened=true;selected=today();month=selected.slice(0,7);
+      add.hidden=previewing();addBottom.hidden=previewing();screen.scrollTop=0;
       document.getElementById('frame').inert=true;document.body.dataset.screen='screenCalendar';
       screen.classList.remove('hidden');screen.focus({preventScroll:true});dayShift.show();render();
       void refresh(month);void loadPatients();
@@ -320,7 +369,7 @@
       document.body.dataset.screen='screenChoose';card.focus({preventScroll:true});renderCard();void homeShift.invalidate();
     }
     function edit(event){
-      if(form||manualBusy)return;
+      if(previewing()||form||manualBusy)return;
       const dialog=node('dialog','ward-calendar-editor');form=dialog;
       const editor=node('form');editor.append(node('h3','',event?'Изменить событие':'Новое событие'));
       const field=(name,input)=>{const label=node('label','',name);label.append(input);editor.append(label);return input};

@@ -642,3 +642,17 @@ test('calendar month layout is compact with centered SVG navigation and date cel
  assert.match(css,/\.ward-calendar-cell \.ward-calendar-dots\{position:absolute;left:50%;bottom:4px;transform:translateX\(-50%\)/);
  for(const file of ['tutors.html','doctors.html'])assert.match(read(file),/<p class="educator-start-subtitle">Панель воспитателей, психологов и врачей для связи с родителями, отчётов и списка пациентов<\/p>/);
 });
+
+
+test('all staff home report cards open the existing submission form for each report kind',()=>{
+ const source=read('tutors/full-web.js');
+ const fragment=source.slice(source.indexOf('  const canWriteReport='),source.indexOf('  async function submitReportPayload('));
+ for(const staffRole of ['educator','doctor','psychologist','administrator']){
+  const nodes=new Map(),screens=[];
+  const get=id=>{if(!nodes.has(id))nodes.set(id,{dataset:{},classList:{add(){},remove(){}},value:''});return nodes.get(id)};
+  const open=new Function('staffRole','$','scheduleD1Warm','setScreen',fragment+';return openReport')(staffRole,get,()=>{},(...args)=>screens.push(args));
+  for(const kind of ['morning','evening','psychology']){open(kind);assert.equal(get('btnSend').dataset.type,kind);assert.equal(screens.at(-1)[0],'screenForm');}
+  assert.equal(screens.length,3);
+ }
+ assert.doesNotMatch(source,/Посмотреть отчёт\./);
+});

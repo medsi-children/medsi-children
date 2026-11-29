@@ -559,3 +559,26 @@ test('staff push controls authorize each staff role without granting parent or p
   assert.equal(calls.length,8);assert.ok(calls.every(c=>c.role==='educator'&&c.phone10===''));
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
+
+
+test('every staff role can clarify and submit all three new report kinds without expanding archive edits',async()=>{
+ const services=fakeServices(),calls=[];
+ services.sessions.verifyWorker=async token=>['educator','doctor','psychologist','administrator','parent'].includes(token)?{role:token}:token==='preview'?{role:'doctor',preview:true}:null;
+ services.reports={preview:async input=>{calls.push(['preview',input]);return {ok:true}},submit:async input=>{calls.push(['submit',input]);return {ok:true,status:'published'}}};
+ const app=createNextStandApp(services,{env});const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));const base='http://127.0.0.1:'+server.address().port;
+ const post=(route,role,body)=>fetch(base+'/lab/'+route,{method:'POST',headers:{'content-type':'application/json','X-Medsi-Chat-Session':role},body:JSON.stringify(body)});
+ try{
+  for(const role of ['educator','doctor','psychologist','administrator'])for(const reportType of ['morning','evening','psychology']){
+   const payload={reportType,text:'synthetic',submissionId:'synthetic_'+role+'_'+reportType};
+   assert.equal((await post('report-clarify',role,payload)).status,200);
+   assert.equal((await post('report-submit',role,payload)).status,200);
+   assert.equal(calls.at(-1)[1].kind,reportType);assert.ok(calls.at(-1)[1].authorId.startsWith(role+'_'));
+  }
+  assert.equal(calls.length,24);
+  for(const role of ['parent','preview','invalid'])for(const route of ['report-clarify','report-submit'])assert.equal((await post(route,role,{reportType:'morning'})).status,401);
+  assert.equal((await post('admin/reports/raw','doctor',{kind:'morning',publicationId:'synthetic'})).status,403);
+  assert.equal((await post('admin/reports/raw','psychologist',{kind:'evening',publicationId:'synthetic'})).status,403);
+  assert.equal((await post('report-clarify','doctor',{reportType:'morning',publicationId:'synthetic'})).status,403);
+  assert.equal(calls.length,24);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});

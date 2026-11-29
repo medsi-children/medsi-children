@@ -173,8 +173,8 @@
     $('title').textContent=title||'Медси Бот';$('meta').textContent=meta||'Что хотите сделать?';animateScreen($(name));window.scrollTo(0,0)
   }
   function showMenu(){if(deletionStatusTimer){clearTimeout(deletionStatusTimer);deletionStatusTimer=null}setScreen('screenChoose','Медси Бот','Что хотите сделать?');refreshUnreadBadge();refreshDeletionJobs();scheduleD1Warm();warmPatientPanel()}
-  const canWriteReport=kind=>manage||(staffRole==='psychologist'&&kind==='psychology');
-  function openReport(type){if(!canWriteReport(type)){if(window.MedsiReportLibrary)window.MedsiReportLibrary.open(type);else $('medsiOpenReportLibrary').click();return}scheduleD1Warm();$('btnSend').dataset.type=type;$('reportError').classList.add('hidden');$('reportError').classList.remove('report-validation-warning');$('text').value='';const spec=type==='morning'?['Утренний отчёт','Вставьте текст утреннего отчёта.']:type==='evening'?['Вечерний отчёт','Вставьте текст вечернего отчёта.']:['Психотерапия','Вставьте отчёт по групповой терапии.'];setScreen('screenForm',spec[0],spec[1])}
+  const canWriteReport=kind=>['educator','doctor','psychologist','administrator'].includes(staffRole)&&['morning','evening','psychology'].includes(kind);
+  function openReport(type){if(!canWriteReport(type))return;scheduleD1Warm();$('btnSend').dataset.type=type;$('reportError').classList.add('hidden');$('reportError').classList.remove('report-validation-warning');$('text').value='';const spec=type==='morning'?['Утренний отчёт','Вставьте текст утреннего отчёта.']:type==='evening'?['Вечерний отчёт','Вставьте текст вечернего отчёта.']:['Психотерапия','Вставьте отчёт по групповой терапии.'];setScreen('screenForm',spec[0],spec[1])}
   async function submitReportPayload(type,text,submissionId) {
     if (!tutorToken || !canWriteReport(type) || !['morning','evening','psychology'].includes(type) || !String(text).trim()) throw new Error('Некорректный отчёт.');
     const validator=window.MedsiReportValidation;
@@ -415,10 +415,6 @@
     if(staffRole==='doctor'){
       const patients=$('tutorPatientsOpen'),chat=$('btnParentChats'),host=patients.parentElement;
       host.insertBefore(patients,chat);host.append(chat);
-    }
-    if(educator)return;
-    for(const [id,kind] of [['btnMorning','morning'],['btnEvening','evening'],['btnPsychology','psychology']]){
-      if(!canWriteReport(kind))$(id).querySelector('.menu-card-text').textContent='Посмотреть отчёт.';
     }
   }
   function startApp(){

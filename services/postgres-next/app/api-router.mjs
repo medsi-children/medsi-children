@@ -169,7 +169,10 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     return roster.update(req.body||{});
   }));
   router.post('/report-clarify',run(async(req,res)=>{
-    if(!await reportWriter(req,res,req.body?.reportType||req.body?.kind))return;
+    const auth=req.body?.publicationId
+      ?await reportWriter(req,res,req.body?.reportType||req.body?.kind)
+      :await staff(req,res);
+    if(!auth)return;
     return reports.preview({kind:req.body?.reportType||req.body?.kind,
       rawText:req.body?.text,correctionOf:req.body?.publicationId||''});
   }));
@@ -351,7 +354,7 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
       parentSession:session.token,expiresAt};
   }));
   router.post('/report-submit',run(async(req,res)=>{
-    const auth=await reportWriter(req,res,req.body?.reportType);if(!auth)return;
+    const auth=await staff(req,res);if(!auth)return;
     const token=String(req.get('X-Medsi-Chat-Session')||'');
     const authorId=auth.role+'_'+createHash('sha256').update(token).digest('hex').slice(0,20);
     const {text,reportType,submissionId,clarification}=req.body||{};

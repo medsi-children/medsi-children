@@ -129,7 +129,7 @@
       hidden('tutorAuthGate',true);
       hidden('doctorWorkspace',false);
       show('screenChoose');
-      setTimeout(()=>{loadPatients(true);wardCalendar?.warm()},400);
+      wardCalendar?.warm();loadPatients(true);
     }
   }
   async function restore(){

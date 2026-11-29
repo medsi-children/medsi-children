@@ -36,6 +36,20 @@ export function wardEventOccurrence(event,month){
 }
 const map=row=>({id:row.event_id,title:row.title,category:row.category,start:row.start_date,end:row.end_date,
   annual:row.annual===true,icon:row.icon||'',revision:String(row.revision)});
+const SHIFT_ROLES=['nurse','psychologist','educator','doctor'];
+export function validateWardShift(input){
+  const day=input?.day,revision=input?.revision??'';
+  if(!calendarDate(day)||typeof revision!=='string'||(revision&&!ID.test(revision))||
+    !input?.names||typeof input.names!=='object'||Array.isArray(input.names)||
+    Object.keys(input.names).some(key=>!SHIFT_ROLES.includes(key)))throw Error('INVALID_SHIFT');
+  const names={};
+  for(const role of SHIFT_ROLES){
+    const values=input.names[role];
+    if(!Array.isArray(values)||values.length>20||values.some(v=>typeof v!=='string'||!v.trim()||v.trim().length>100||/[\x00-\x1f\x7f]/.test(v)))throw Error('INVALID_SHIFT');
+    names[role]=[...new Set(values.map(v=>v.trim()))];
+  }
+  return {day,revision,names};
+}
 export function createWardCalendar(sql){
   let schema;
   const prepare=()=>schema||=(sql`CREATE TABLE IF NOT EXISTS ward_calendar_events (
@@ -85,5 +99,28 @@ export function createWardCalendar(sql){
       return {ok:true};
     });
   }
-  return {list,save,remove};
+  let shiftSchema;
+  const prepareShift=()=>shiftSchema||=(sql`CREATE TABLE IF NOT EXISTS ward_staff_shifts (
+    shift_date text PRIMARY KEY,names_json text NOT NULL,revision text NOT NULL,updated_by text NOT NULL)`.catch(error=>{shiftSchema=null;throw error}));
+  async function getShift(day){
+    if(!calendarDate(day))throw Error('INVALID_SHIFT');
+    await prepareShift();
+    const [[row]]=await sql`SELECT names_json,revision FROM ward_staff_shifts WHERE shift_date=${day}`;
+    return {ok:true,day,revision:row?.revision||'',names:row?JSON.parse(row.names_json):Object.fromEntries(SHIFT_ROLES.map(role=>[role,[]]))};
+  }
+  async function saveShift(input,actor){
+    if(!['educator','doctor','psychologist','administrator'].includes(actor))throw Error('INVALID_SHIFT');
+    const {day,names,revision}=validateWardShift(input);
+    await prepareShift();
+    return sql.begin({isolation:'serializableReadWrite',idempotent:true},async tx=>{
+      const [[old]]=await tx`SELECT revision FROM ward_staff_shifts WHERE shift_date=${day} FOR UPDATE`;
+      if((old?.revision||'')!==revision)throw Error('SHIFT_CONFLICT');
+      const next=randomUUID(),serialized=JSON.stringify(names);
+      await tx`INSERT INTO ward_staff_shifts(shift_date,names_json,revision,updated_by)
+        VALUES(${day},${serialized},${next},${actor}) ON CONFLICT(shift_date) DO UPDATE SET
+        names_json=EXCLUDED.names_json,revision=EXCLUDED.revision,updated_by=EXCLUDED.updated_by`;
+      return {ok:true,day,names,revision:next};
+    });
+  }
+  return {list,save,remove,getShift,saveShift};
 }

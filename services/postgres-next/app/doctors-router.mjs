@@ -79,9 +79,12 @@ export function createDoctorsRouter(services, env) {
     if(!calendar)return fail(res,503,'Календарь временно недоступен.');
     try{
       const result=action==='list'?await calendar.list(req.query.month):
-        action==='save'?await calendar.save(req.body,actor):await calendar.remove(req.body);
+        action==='save'?await calendar.save(req.body,actor):action==='shift-read'?await calendar.getShift(req.query.day):
+        action==='shift-save'?await calendar.saveShift(req.body,actor):await calendar.remove(req.body);
       return res.json(result);
     }catch(error){
+      if(error?.message==='SHIFT_CONFLICT')return fail(res,409,'Список смены изменился. Закройте редактор и откройте его снова.');
+      if(error?.message==='INVALID_SHIFT')return fail(res,400,'Проверьте дату и имена сотрудников.');
       if(error?.message==='CALENDAR_CONFLICT')return fail(res,409,'Событие изменилось. Обновите календарь.');
       if(/^INVALID_CALENDAR_/.test(error?.message||''))return fail(res,400,'Проверьте название и даты события.');
       return fail(res,503,'Календарь временно недоступен.');
@@ -98,6 +101,8 @@ export function createDoctorsRouter(services, env) {
   router.get('/educator-calendar',educatorCalendar('list'));
   router.post('/educator-calendar',educatorCalendar('save'));
   router.post('/educator-calendar/delete',educatorCalendar('remove'));
+  router.get('/educator-calendar/shift',educatorCalendar('shift-read'));
+  router.post('/educator-calendar/shift',educatorCalendar('shift-save'));
 
   router.use(async(req,res,next)=>{
     const staffToken=String(req.get('X-Medsi-Chat-Session')||'');
@@ -119,6 +124,8 @@ export function createDoctorsRouter(services, env) {
   router.get('/calendar',(req,res)=>calendarRun(req.staffRole,'list')(req,res));
   router.post('/calendar',(req,res)=>calendarRun(req.staffRole,'save')(req,res));
   router.post('/calendar/delete',(req,res)=>calendarRun(req.staffRole,'remove')(req,res));
+  router.get('/calendar/shift',(req,res)=>calendarRun(req.staffRole,'shift-read')(req,res));
+  router.post('/calendar/shift',(req,res)=>calendarRun(req.staffRole,'shift-save')(req,res));
   router.get('/diagnostics',run(()=>({ok:true,sync:services.doctorsPlans?.diagnostics()||null})));
   router.get('/patients',run(async(req)=>({ok:true,
     patients:await roster.list({refresh:req.query.refresh==='1',includeHidden:req.query.includeHidden==='1'})

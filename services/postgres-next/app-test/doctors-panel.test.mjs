@@ -9,7 +9,7 @@ import express from 'express';
 import pg from 'pg';
 import {createPostgresSql} from '../src/connection.mjs';
 import {createDoctorsRouter} from '../app/doctors-router.mjs';
-import {calendarDate,validateWardEvent,wardEventOccurrence,createWardCalendar} from '../app/ward-calendar.mjs';
+import {calendarDate,validateWardEvent,wardEventOccurrence,createWardCalendar,validateWardShift} from '../app/ward-calendar.mjs';
 import {createSessionService,signCompatibleWorkerSession} from '../app/session-auth.mjs';
 import {createDoctorsPlans,selectCurrentPlans} from '../app/doctors-plans.mjs';
 import {createDoctorsLocalDates} from '../app/doctors-local-dates.mjs';
@@ -1152,4 +1152,30 @@ test('calendar routes share staff data without granting doctor access to educato
   assert.equal((await post('/calendar',{title:'Synthetic 2'},{cookie,'sec-fetch-site':'cross-site'})).status,403);
   assert.equal((await post('/calendar',{title:'Synthetic 2'},{cookie})).status,200);
   assert.equal((await (await get('/educator-calendar?month=2026-11','educator')).json()).events[0].actor,'doctor');
+});
+
+test('daily staff shift validates roles, dates, names and revisions',()=>{
+  const input={day:'2026-11-29',names:{nurse:[' Анна ','Анна'],psychologist:[],educator:['Тест'],doctor:[]}};
+  assert.deepEqual(validateWardShift(input).names.nurse,['Анна']);
+  assert.throws(()=>validateWardShift({...input,day:'2026-02-30'}),/INVALID_SHIFT/);
+  assert.throws(()=>validateWardShift({...input,revision:'bad'}),/INVALID_SHIFT/);
+  assert.throws(()=>validateWardShift({...input,names:{...input.names,parent:['Тест']}}),/INVALID_SHIFT/);
+  assert.throws(()=>validateWardShift({...input,names:{...input.names,nurse:['']}}),/INVALID_SHIFT/);
+});
+test('daily staff shifts persist across staff roles and reject stale revisions',{
+  skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT
+},async t=>{
+  const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),database:process.env.PGDATABASE||'postgres',max:2});
+  t.after(()=>pool.end());
+  const sql=createPostgresSql(pool),calendar=createWardCalendar(sql),day='2099-11-29';
+  const names={nurse:['Synthetic nurse'],psychologist:[],educator:['Synthetic educator'],doctor:[]};
+  const initial=await calendar.getShift(day);
+  try{
+    const saved=await calendar.saveShift({day,names,revision:initial.revision},'educator');
+    assert.deepEqual((await createWardCalendar(sql).getShift(day)).names,names);
+    await assert.rejects(()=>calendar.saveShift({day,names,revision:initial.revision},'doctor'),/SHIFT_CONFLICT/);
+    const update=await calendar.saveShift({day,names:{...names,doctor:['Synthetic doctor']},revision:saved.revision},'doctor');
+    assert.notEqual(update.revision,saved.revision);
+    await assert.rejects(()=>calendar.saveShift({day,names,revision:update.revision},'parent'),/INVALID_SHIFT/);
+  }finally{await sql`DELETE FROM ward_staff_shifts WHERE shift_date=${day}`;}
 });

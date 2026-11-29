@@ -340,18 +340,26 @@
         for(const [key,choice] of iconChoices)choice.setAttribute('aria-pressed',String(key===chosenIcon));
       }
       iconField.append(iconGrid);editor.append(iconField);updateIcons();
-      const start=field('Дата начала',node('input'));start.type='date';start.required=true;start.value=event?.start||selected;
-      const end=field('Дата окончания',node('input'));end.type='date';end.required=true;end.value=event?.end||selected;
+      const dateFields=node('div','ward-calendar-date-fields');
+      const startLabel=node('label'),startText=node('span','','Дата'),start=node('input');
+      start.type='date';start.required=true;start.value=event?.start||selected;startLabel.append(startText,start);
+      const endLabel=node('label'),endText=node('span','','По'),end=node('input');
+      end.type='date';end.required=true;end.value=event?.end||selected;endLabel.append(endText,end);
+      dateFields.append(startLabel,endLabel);editor.append(dateFields);
+      const range=node('input');range.type='checkbox';range.checked=event?.start!==event?.end&&Boolean(event);
+      const rangeLabel=node('label','ward-calendar-annual ward-calendar-range');rangeLabel.append(range,document.createTextNode('Несколько дней'));editor.append(rangeLabel);
       const annual=node('input');annual.type='checkbox';annual.checked=Boolean(event?.annual);
       const annualLabel=node('label','ward-calendar-annual');annualLabel.append(annual,document.createTextNode('Повторять ежегодно'));editor.append(annualLabel);
       function sync(){
-        const birthday=kind.value==='birthday';annualLabel.hidden=!birthday;
-        if(birthday)end.value=start.value;
-        else annual.checked=false;
-        end.disabled=birthday;end.min=start.value;
-        if(end.value<start.value)end.value=start.value;
+        const birthday=kind.value==='birthday',vacation=kind.value==='vacation',other=kind.value==='other';
+        const multi=vacation||(other&&range.checked);
+        annualLabel.hidden=!birthday;rangeLabel.hidden=!other;
+        if(!birthday)annual.checked=false;
+        startText.textContent=multi?'С':'Дата';endLabel.hidden=!multi;end.disabled=!multi;end.required=multi;end.min=start.value;
+        dateFields.classList.toggle('is-range',multi);
+        if(!multi||end.value<start.value)end.value=start.value;
       }
-      kind.onchange=()=>{sync();updateIcons()};start.onchange=sync;sync();
+      kind.onchange=()=>{sync();updateIcons()};start.onchange=sync;range.onchange=sync;sync();
       const error=node('p','medsi-reports-feedback');error.setAttribute('role','alert');editor.append(error);
       const actions=node('div','ward-calendar-editor-actions');
       const cancel=button('btn soft-back-btn','Отмена',()=>dialog.close());

@@ -637,3 +637,15 @@ body[data-screen="screenChatThread"] #meta{ display:none; }
 
 #chatThreadBox .msg.educator .msg-author{color:#fff;opacity:.9}
 #chatThreadBox .msg.educator .msg-time{color:#fff;opacity:.8}
+
+/* Specialist chat entry points are temporarily hidden; implementation remains intact. */
+html[data-staff-role="doctor"] #btnParentChats,html[data-staff-role="psychologist"] #btnParentChats{display:none!important}
+.medsi-admin-sender-switch{display:flex;flex:0 0 auto;justify-content:center;align-items:center;gap:7px;padding:3px 0;margin:0}
+.medsi-admin-sender-button{appearance:none;display:grid;place-items:center;width:31px;height:31px;min-width:31px;min-height:31px;padding:0;border:1px solid var(--sender-color);border-radius:50%;background:#fff;color:var(--sender-color);cursor:pointer;transition:background .16s,color .16s}
+.medsi-admin-sender-button[data-sender-role="psychologist"]{--sender-color:#e47ba8}
+.medsi-admin-sender-button[data-sender-role="educator"]{--sender-color:#55b995}
+.medsi-admin-sender-button[data-sender-role="doctor"]{--sender-color:#569ddd}
+.medsi-admin-sender-button[aria-pressed="true"]{background:var(--sender-color);color:white}
+.medsi-admin-sender-button svg{width:18px;height:18px}
+.medsi-admin-sender-button:disabled{opacity:.55;cursor:default}
+.medsi-admin-sender-button:focus-visible{outline:2px solid var(--sender-color);outline-offset:2px}

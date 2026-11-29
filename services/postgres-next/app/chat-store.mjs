@@ -9,7 +9,12 @@ const SIDES = new Set(['parent', 'educator']);
 // specialist message is encoded only by the server in its immutable key.
 export function chatSenderRole(side,key){
   if(side!=='educator')return side;
-  return /^\d+-educator-(doctor|psychologist|administrator)-[a-f0-9-]{36}$/.exec(String(key||''))?.[1]||'educator';
+  const value=String(key||'');
+  return /^\d+-educator-administrator-as-(educator|doctor|psychologist)-[a-f0-9-]{36}$/.exec(value)?.[1]||
+    /^\d+-educator-(doctor|psychologist|administrator)-[a-f0-9-]{36}$/.exec(value)?.[1]||'educator';
+}
+export function chatActorRole(side,key){
+  return side==='educator'&&/^\d+-educator-administrator-as-(educator|doctor|psychologist)-[a-f0-9-]{36}$/.test(String(key||''))?'administrator':chatSenderRole(side,key);
 }
 export const senderLabel=role=>role==='doctor'?'Ваш лечащий врач':role==='psychologist'?'Ваш психолог':'Детское Отделение Медси';
 
@@ -21,6 +26,8 @@ export function prepareChatMessage(input, timestamp = Date.now()) {
   const phone10 = String(input?.phone10 || '');
   const side = String(input?.side || '');
   const senderRole=String(input?.senderRole||side);
+  const actorRole=String(input?.actorRole||senderRole);
+  if(actorRole!==senderRole&&!(side==='educator'&&actorRole==='administrator'&&['educator','doctor','psychologist'].includes(senderRole)))throw Error('Invalid sender delegation.');
   const type = String(input?.type || 'text');
   const text = String(input?.text || '').trim();
   const fileId = String(input?.fileId || '').trim();
@@ -43,8 +50,8 @@ export function prepareChatMessage(input, timestamp = Date.now()) {
   }
   if (!Number.isSafeInteger(timestamp) || timestamp < 1) throw new Error('Invalid timestamp.');
   return {
-    phone10, side, senderRole, type, text, fileId, clientMessageId, replyToKey, timestamp,
-    payloadHash: digest([phone10, side, type, text, fileId, replyToKey,...(isSpecialist(senderRole)?[senderRole]:[])].join('\u0000'))
+    phone10, side, senderRole, actorRole, type, text, fileId, clientMessageId, replyToKey, timestamp,
+    payloadHash: digest([phone10, side, type, text, fileId, replyToKey,...(isSpecialist(senderRole)?[senderRole]:[]),...(actorRole!==senderRole?[actorRole,'as',senderRole]:[])].join('\u0000'))
   };
 }
 
@@ -53,7 +60,7 @@ export function createChatStore(sql,{queuePush=true}={}) {
   return {
     async send(input) {
       const msg = prepareChatMessage(input);
-      const { phone10, side, senderRole, type, text, fileId, clientMessageId, replyToKey, payloadHash, timestamp } = msg;
+      const { phone10, side, senderRole, actorRole, type, text, fileId, clientMessageId, replyToKey, payloadHash, timestamp } = msg;
       const now = BigInt(timestamp);
       const zero = 0n;
       const isParent = side === 'parent';
@@ -85,7 +92,7 @@ export function createChatStore(sql,{queuePush=true}={}) {
           FROM chat_thread_state WHERE phone10 = ${phone10}`;
         const lastAt = Number(thread?.last_at || 0);
         if (timestamp < lastAt) throw new Error('Chat clock moved backwards; retry with current time.');
-        const messageKey = `${timestamp}-${side}-${isSpecialist(senderRole)?senderRole+'-':''}${randomUUID()}`;
+        const messageKey = `${timestamp}-${side}-${actorRole!==senderRole?'administrator-as-'+senderRole+'-':isSpecialist(senderRole)?senderRole+'-':''}${randomUUID()}`;
         const readParent = isParent;
         const readEducator = !isParent;
         await tx.upsert`INSERT INTO chat_messages
@@ -131,7 +138,7 @@ export function createChatStore(sql,{queuePush=true}={}) {
         const role = isParent ? 'educator' : 'parent';
         const notification = JSON.stringify({
           title: isParent?(childName||'Сообщение от родителя'):senderLabel(senderRole),
-          body:isSpecialist(senderRole)?'Новое сообщение':body, type: 'chat', url: isParent ? '/tutors' : '/',
+          body:isSpecialist(senderRole)||isSpecialist(actorRole)?'Новое сообщение':body, type: 'chat', url: isParent ? '/tutors' : '/',
           // Public push metadata contains no phone, identity or message key.
           // A stable opaque thread tag allows the device to keep the newest
           // preview when Web Push providers deliver events out of order.

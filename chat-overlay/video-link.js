@@ -106,11 +106,12 @@
   async function send(){
     if(STATE.busy)return;const m=ensureModal(),url=String(m.querySelector('#medsiVideoLinkUrl').value||'').trim(),title=String(m.querySelector('#medsiVideoLinkName').value||'').trim();
     if(!url){error('Введите ссылку на видео Google Drive.');return}if(!validVideoUrl(url)){error('Ссылка должна быть на Google Drive или YouTube.');return}
+    const sendAs=window.MedsiStaffRole==='administrator'?document.querySelector('.medsi-admin-sender-switch')?.dataset.selectedRole:undefined;
     STATE.busy=true;const btn=m.querySelector('#medsiVideoLinkSend');btn.disabled=true;btn.textContent='Отправляем…';error('');
     try{
       let fileId='';if(STATE.thumb){const up=await t.upload(STATE.session,STATE.phone,STATE.thumb);fileId=String(up&&up.fileId||'')}
       const payload=JSON.stringify({[PAYLOAD_MARKER]:1,videoUrl:url,videoTitle:title,caption:''});
-      await t.sendMessage(STATE.session,'educator',STATE.phone,{type:'video',text:payload,fileId});
+      await t.sendMessage(STATE.session,'educator',STATE.phone,{type:'video',text:payload,fileId,...(sendAs?{sendAs}:{})});
       closeModal();
       if(window.MedsiVideoLink&&typeof window.MedsiVideoLink.onSent==='function')window.MedsiVideoLink.onSent();
       const refresh=document.querySelector('.educator-exact-clone #btnRefreshThread');if(refresh)refresh.click();

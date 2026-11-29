@@ -1,5 +1,5 @@
 import {effectiveParentRelationship} from './current-parent-relationship.mjs';
-import {chatSenderRole} from './chat-store.mjs';
+import {chatSenderRole,chatActorRole} from './chat-store.mjs';
 import {isStaff,isSpecialist} from './session-auth.mjs';
 
 const PHONE = /^\d{10}$/;
@@ -217,7 +217,7 @@ export function createChatOperations(sql) {
           WHERE phone10=${row.phone10} AND message_key=${key}`;
         return {ok:true,reaction:next};
       }
-      if(auth.role!=='administrator'&&auth.role!==chatSenderRole(row.side,row.message_key) && !(auth.role==='educator'&&kind==='delete'&&row.side==='parent')) {
+      if(auth.role!=='administrator'&&auth.role!==chatActorRole(row.side,row.message_key) && !(auth.role==='educator'&&kind==='delete'&&row.side==='parent')) {
         throw new Error('Only own messages can be changed.');
       }
       if(kind==='edit') {

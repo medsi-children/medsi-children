@@ -280,10 +280,14 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     if(rejectPreview(authorized.auth,res))return;
     const role=authorized.auth.role,side=isStaff(role)?'educator':role;
     if(req.body?.side && req.body.side!==side)return res.status(403).json({ok:false,message:'Недостаточно прав.'});
-    const message={...req.body,phone10:authorized.phone,side,senderRole:role};
+    const requested=req.body?.sendAs;
+    if(requested!==undefined&&(role!=='administrator'||!['educator','doctor','psychologist'].includes(requested)))
+      return res.status(403).json({ok:false,message:'Недостаточно прав.'});
+    const senderRole=requested??role;
+    const message={...req.body,phone10:authorized.phone,side,senderRole,actorRole:role};
     const result=await chatStore.send(message);
     return {ok:true,duplicate:result.status==='duplicate',
-      message:{messageKey:result.messageKey,phone:authorized.phone,side,...(isSpecialist(role)?{senderRole:role}:{}),
+      message:{messageKey:result.messageKey,phone:authorized.phone,side,...(isSpecialist(senderRole)?{senderRole}:{}),
         type:message.type||'text',text:message.text||'',fileId:message.fileId||'',
         reply:message.replyToKey?{messageKey:message.replyToKey}:null,
         timestamp:result.timestamp||Date.now()}};

@@ -1,6 +1,6 @@
 import express from 'express';
 import {createHash} from 'node:crypto';
-import {isStaff} from './session-auth.mjs';
+import {isStaff,isSpecialist} from './session-auth.mjs';
 
 // Mount ONLY inside the independent test application until approved cutover.
 // app.use('/lab', createNextLabRouter(services)) is intentionally absent from
@@ -52,7 +52,7 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
   const staff=async(req,res)=>{
     const auth=await authenticate(req,res);
     if(!auth)return null;
-    if(!isStaff(auth.role)||auth.preview){res.status(403).json({ok:false,message:'Недостаточно прав.'});return null}
+    if(!isStaff(auth.role)||auth.preview){res.status(401).json({ok:false,message:'Недостаточно прав.'});return null}
     return auth;
   };
   const reportWriter=async(req,res,kind)=>{
@@ -275,7 +275,7 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     const message={...req.body,phone10:authorized.phone,side,senderRole:role};
     const result=await chatStore.send(message);
     return {ok:true,duplicate:result.status==='duplicate',
-      message:{messageKey:result.messageKey,phone:authorized.phone,side,senderRole:role,
+      message:{messageKey:result.messageKey,phone:authorized.phone,side,...(isSpecialist(role)?{senderRole:role}:{}),
         type:message.type||'text',text:message.text||'',fileId:message.fileId||'',
         reply:message.replyToKey?{messageKey:message.replyToKey}:null,
         timestamp:result.timestamp||Date.now()}};

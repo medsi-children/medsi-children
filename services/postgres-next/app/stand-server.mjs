@@ -331,7 +331,7 @@ export function createNextStandApp(services,{env=process.env,root=ROOT}={}) {
   }));
   app.get('/staff-manifest.json',handler(async(req,res)=>{
     const role=String(req.query.role||'');
-    if(!configuredStaffRoles(env)[role])return res.status(404).end();
+    if(!['doctor','psychologist'].includes(role)||!configuredStaffRoles(env)[role])return res.status(404).end();
     const base=JSON.parse(await readFile(path.join(root,'tutors-manifest.json'),'utf8'));
     const url=role==='doctor'?'/doctors':'/psychology';
     const name=role==='doctor'?'Врачи':'Психологи';

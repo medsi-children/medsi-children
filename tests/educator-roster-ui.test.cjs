@@ -531,7 +531,7 @@ test('staff cards use balanced responsive typography with a modest full-width hi
   assert.doesNotMatch(wide,/\.grid2/);
   assert.match(css,/\.grid2 \.menu-card-title\{\s*font-size:clamp\(12px,3\.55vw,17px\)!important/);
   assert.match(css,/\.menu-card-text\{font-size:clamp\(12\.5px,3\.4vw,15\.5px\)!important/);
-  assert.match(read('tutors.html'),/home-card-concept-v4\.css\?v=20261129-soft-doctor-2/);
+  assert.match(read('tutors.html'),/home-card-concept-v4\.css\?v=20261130-doctor-muted-1/);
   assert.match(read('doctors.html'),/home-card-concept-v4\.css\?v=20261129-shared-palette-4/);
 });
 
@@ -697,7 +697,7 @@ test('calendar scroll and admin visual preview remain role scoped',()=>{
 
 test('doctor cards recolor original waves without overriding their geometry',()=>{
  const css=read('tutors/home-card-concept-v4.css');
- const marker='/* Doctor-only monochrome palette';
+ const marker='/* Doctor-only muted color palette';
  const split=css.indexOf(marker),original=css.slice(0,split),doctor=css.slice(split);
  assert.ok(split>0);
  assert.doesNotMatch(doctor,/\.menu-card::after\s*\{/);
@@ -705,7 +705,8 @@ test('doctor cards recolor original waves without overriding their geometry',()=
    const re=new RegExp('\\.menu-card-'+name+'\\{[^}]*?--medsi-home-wave:(url\\("[^"]+"\\))','g');
    const source=[...original.matchAll(re)].at(-1)[1];
    const scoped=[...doctor.matchAll(re)].at(-1)[1];
-   assert.equal(scoped,source.replace(/%23[0-9a-f]{6}/i,'%23d6f6f1'));
+   const tints={patients:'d6f6f1',reports:'f8e2bf',phones:'dbeafb',therapy:'f4d9e7',directory:'e2eaf0'};
+   assert.equal(scoped,source.replace(/%23[0-9a-f]{6}/i,'%23'+tints[name]));
  }
 });
 test('shift role order and doctor pastel tags are scoped to the requested panels',()=>{
@@ -764,4 +765,13 @@ test('patient shortcut activates on the first stationary touch but never on a sc
  assert.match(main,/MedsiPatients\.bindOpen\(patientShortcut,openPatientPanel\)/);
  assert.match(main,/administrator&&document\.documentElement\.dataset\.staffView/);
  assert.match(legacy,/MedsiPatients\.bindOpen\(id\('doctorPatients'\),openPatients\)/);
+});
+
+test('doctor dashboard uses approved muted gradients and white text with soft shadows',()=>{
+ const css=read('tutors/home-card-concept-v4.css');
+ const scope="html:is([data-staff-role=\"doctor\"],[data-staff-view=\"doctor\"]) body[data-screen=\"screenChoose\"] #screenChoose .educator-actions ";
+ const palette={"reports":["#e9bd82","#d4a364","#f8e2bf"],"phones":["#abc6e5","#87acd3","#dbeafb"],"therapy":["#dea7c6","#c68eaf","#f4d9e7"],"directory":["#b1c2d0","#93a9bd","#e2eaf0"]};
+ for(const [card,[start,end]] of Object.entries(palette))assert.ok(css.includes(scope+'.menu-card-'+card+'{background-image:linear-gradient(128deg,'+start+','+end+')!important;'));
+ assert.ok(css.includes(scope+'.menu-card .menu-card-title{color:#fff!important;text-shadow:0 1.2px 1.5px rgba(37,44,51,.44)!important;'));
+ assert.ok(css.includes(scope+'.menu-card .menu-card-text{color:#fff!important;text-shadow:0 1px 1.4px rgba(37,44,51,.36)!important;'));
 });

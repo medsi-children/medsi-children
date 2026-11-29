@@ -2,7 +2,7 @@
   'use strict';
 
   // Production educator settings. Existing full-web.js handles shared actions.
-  const staffRole=window.MedsiStaffRole||'educator',educator=staffRole==='educator';
+  const staffRole=window.MedsiStaffRole||'educator',educator=staffRole==='educator'||staffRole==='administrator';
   const canEditReport=kind=>educator||(staffRole==='psychologist'&&kind==='psychology');
   const dialog = document.getElementById('tutorSettingsDialog');
   const settingsBody = dialog && dialog.querySelector('.tutor-settings-body');
@@ -173,9 +173,12 @@
         <div id="medsiRosterPane" role="tabpanel" aria-labelledby="medsiTabRoster" class="medsi-reports-content hidden"></div>
     </div>`;
   document.body.append(library);
+  if(staffRole==='administrator')byId('medsiPushCard').classList.add('hidden');
   if(!educator){
     byId('medsiTabNames').classList.add('hidden');
     for(const id of ['medsiPushCard','medsiParentPreviewCard','medsiDeleteParentCard','medsiBroadcastCard'])byId(id).classList.add('hidden');
+  }
+  if(staffRole!=='educator'){
     const logout=document.createElement('button');logout.type='button';logout.className='medsi-setting-tile medsi-staff-logout';logout.textContent='Выйти из панели';logout.onclick=()=>window.medsiLogoutTutor?.();chooseCard.append(logout);
   }
 
@@ -499,7 +502,7 @@
     return form;
   }
   function renderRoster(data){
-    const editable=typeof window==='undefined'||(window.MedsiStaffRole||'educator')==='educator';
+    const editable=typeof window==='undefined'||['educator','administrator'].includes(window.MedsiStaffRole||'educator');
     const pane=byId('medsiRosterPane');pane.replaceChildren();
     rosterRenderedSignature=JSON.stringify(data);
     // All parent profiles share one directory. Unlinked and review-needed

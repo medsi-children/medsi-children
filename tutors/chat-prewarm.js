@@ -3,7 +3,8 @@
   if(!transport||transport.__medsiPrewarmWrapped)return;
   transport.__medsiPrewarmWrapped=true;
 
-  const SESSION_KEY='medsi_d1_educator_session_v1';
+  const role=window.MedsiStaffRole||'educator';
+  const SESSION_KEY='medsi_d1_educator_session_v1'+(role==='educator'?'':'_'+role);
   const listCache=new Map(),threadCache=new Map(),listInFlight=new Map(),threadInFlight=new Map();
   let sessionRequest=null,startedForToken='',backgroundRun=0;
   const original={chats:transport.chats.bind(transport),thread:transport.thread.bind(transport),sendMessage:transport.sendMessage.bind(transport),markRead:transport.markRead.bind(transport),markUnread:transport.markUnread.bind(transport),remove:transport.remove.bind(transport),pin:transport.pin.bind(transport)};

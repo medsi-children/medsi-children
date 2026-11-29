@@ -1,4 +1,5 @@
 (function(){
+  if((window.MedsiStaffRole||'educator')!=='educator')return;
   const APP_BASE_URL='';
   const PUSH_SERVICE_URL=window.location.origin+'/push';
   let pushReady=false,pushLoading=false;
@@ -29,9 +30,6 @@
   function syncPush(){
     initPush();
     if(pushReady&&window.MedsiPush)MedsiPush.setPanelVisible(panelShouldShow());
-    if(document.body.dataset.screen==='screenChoose'&&window.MedsiTutorScroll){
-      requestAnimationFrame(window.MedsiTutorScroll.reset);
-    }
   }
 
   const observer=new MutationObserver(syncPush);

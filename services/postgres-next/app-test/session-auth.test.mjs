@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import {signCompatibleWorkerSession,verifyCompatibleWorkerSession,signCompatibleTutorSession,verifyCompatibleTutorSession,createSessionService} from '../app/session-auth.mjs';
+import {signCompatibleWorkerSession,verifyCompatibleWorkerSession,signCompatibleTutorSession,verifyCompatibleTutorSession,createSessionService,configuredStaffRoles} from '../app/session-auth.mjs';
 
 const secret='s'.repeat(64);
 const now=Date.now();
@@ -100,4 +100,26 @@ test('existing tutor1 sessions are recognized under old credentials without chan
   const noLegacy=createSessionService({sql:fakeDb(),secret,login:'new-tutor',
     password:'new-test-password',tutorVersion:'new-version',now:()=>now});
   assert.equal(noLegacy.verifyTutor(oldToken),false);
+});
+
+test('staff credentials grant only the explicitly configured distinct role',async()=>{
+ const env={DOCTORS_ENABLED:'1',NEXT_TUTOR_LOGIN:'tutor',NEXT_TUTOR_PASSWORD:'pw',DOCTORS_LOGIN:'doctor',DOCTORS_PASSWORD:'doctor-test',PSYCHOLOGY_LOGIN:'psych',PSYCHOLOGY_PASSWORD:'psych-test'};
+ const creds=configuredStaffRoles(env);
+ assert.deepEqual(Object.keys(creds),['doctor','psychologist']);
+ assert.equal(configuredStaffRoles({...env,DOCTORS_LOGIN:'tutor',DOCTORS_PASSWORD:'pw'}).doctor,undefined);
+ assert.deepEqual(configuredStaffRoles({...env,PSYCHOLOGY_LOGIN:'doctor',PSYCHOLOGY_PASSWORD:'doctor-test'}),{});
+ const make=(staffCredentials=creds)=>createSessionService({sql:fakeDb(),secret,login:'tutor',password:'pw',tutorVersion:'v1',staffCredentials,now:()=>now});
+ const service=make();
+ for(const [role,cred] of Object.entries(creds)){
+  const result=service.loginStaff(role,cred.login,cred.password);
+  assert.equal(result.ok,true);
+  assert.equal((await service.verifyWorker(result.token)).role,role);
+  assert.equal(service.verifyTutor(result.token),false);
+  assert.equal(service.loginTutor(cred.login,cred.password).ok,false);
+  assert.equal(service.loginStaff(role,'tutor','pw').ok,false);
+  assert.equal((await service.renewStaff(role,result.token)).ok,true);
+  assert.equal((await service.renewStaff(role==='doctor'?'psychologist':'doctor',result.token)).ok,false);
+  assert.equal(await make({}).verifyWorker(result.token),null);
+  assert.equal(await make({...creds,[role]:{...cred,password:'rotated'}}).verifyWorker(result.token),null);
+ }
 });

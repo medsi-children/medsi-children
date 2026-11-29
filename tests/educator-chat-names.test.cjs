@@ -85,8 +85,8 @@ test('new chat picker uses the same parent/child detail labels',()=>{
 });
 
 test('educator chat scripts have fresh cache keys, unrelated identity API remains intact',()=>{
-  assert.match(html,/educator-chat\.js\?v=20261124-role-label-1/);
-  assert.match(html,/educator-new-chat\.js\?v=20261111-short-labels-1/);
+  assert.match(html,/educator-chat\.js\?v=20261129-staff-roles-1/);
+  assert.match(html,/educator-new-chat\.js\?v=20261129-staff-roles-1/);
   const backend=read('services/postgres-next/app/chat-operations.mjs');
   assert.match(backend,/childName:\[child\.registered_first_name,child\.surname\]/);
   assert.match(backend,/parentName:profile\.parent_name/);
@@ -99,7 +99,7 @@ test('opened chat identity stays compact on mobile while preserving child-first 
   assert.match(css,/#screenChatThread #chatThreadHeader \.chat-identity-parent\{\s*font-size:\.82rem;/);
   assert.match(css,/#screenChatThread #chatThreadHeader \.chat-identity-phone\{\s*font-size:\.77rem;/);
   assert.match(css, /@media\(max-width:560px\)/);
-  assert.match(html,/educator-exact\.css\?v=20261117-reply-excerpt-1/);
+  assert.match(html,/educator-exact\.css\?v=20261129-staff-roles-1/);
   assert.match(main,/chatThreadHeader\.append\(details\)/);
   const composer=read('chat-overlay/composer-ui.js');
   assert.match(composer,/\(\?:Номер телефона\|Телефон\)/);
@@ -127,8 +127,8 @@ test('quoted replies finish on complete words and show ellipsis, including long 
   assert.match(css,/-webkit-line-clamp:4/);
   assert.match(css,/font-size:\.85rem/);
   assert.match(css,/word-break:normal/);
-  assert.match(html,/educator-chat\.js\?v=20261124-role-label-1/);
-  assert.match(html,/educator-exact\.css\?v=20261117-reply-excerpt-1/);
+  assert.match(html,/educator-chat\.js\?v=20261129-staff-roles-1/);
+  assert.match(html,/educator-exact\.css\?v=20261129-staff-roles-1/);
 });
 
 test('author of every parent message uses exactly the same role and first name as chat header',()=>{

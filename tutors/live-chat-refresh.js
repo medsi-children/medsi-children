@@ -23,7 +23,7 @@
 
   function session(){
     try{
-      const s=JSON.parse(localStorage.getItem('medsi_d1_educator_session_v1')||'null');
+      const s=JSON.parse(localStorage.getItem('medsi_d1_educator_session_v1'+((window.MedsiStaffRole||'educator')==='educator'?'':'_'+window.MedsiStaffRole))||'null');
       if(!s||!s.token)return null;
       if(Number(s.expiresAt||0)&&Number(s.expiresAt)<=Date.now()+3000)return null;
       return s;

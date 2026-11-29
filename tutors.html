@@ -10,9 +10,18 @@
   <meta name="format-detection" content="telephone=no">
   <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate">
   <title>Медси Бот</title>
+  <script>
+    (function(){
+      var route=location.pathname.replace(/\/$/,'').replace(/\.html$/,'');
+      var role=route==='/doctors'?'doctor':route==='/psychology'?'psychologist':'educator';
+      window.MedsiStaffRole=role;
+      document.documentElement.dataset.staffRole=role;
+    })();
+  </script>
   <link rel="shortcut icon" href="/favicon.ico">
   <link rel="apple-touch-icon" href="/apple-touch-icon2.png">
-  <link rel="manifest" href="/tutors-manifest.json">
+  <link id="staffManifest" rel="manifest" href="/tutors-manifest.json">
+  <script>if(window.MedsiStaffRole!=='educator')document.getElementById('staffManifest').href='/staff-manifest.json?role='+window.MedsiStaffRole;</script>
   <script>
     (function(){
       // Only recover before the work surface opens. Never reload a running
@@ -99,7 +108,7 @@
     })();
   </script>
   <link rel="stylesheet" href="/chat-overlay/overlay.css?v=20260905-production">
-  <link rel="stylesheet" href="/chat-overlay/educator-exact.css?v=20261117-reply-excerpt-1">
+  <link rel="stylesheet" href="/chat-overlay/educator-exact.css?v=20261129-staff-roles-1">
   <link rel="stylesheet" href="/chat-overlay/overlay-fixes.css?v=20260905-production">
   <link rel="stylesheet" href="/tutors/full-web.css?v=20260905-production">
   <link rel="stylesheet" href="/tutors/full-web-fixes.css?v=20261128-patient-shortcut-1">
@@ -143,20 +152,20 @@
   <script defer src="/tutors/shared-patients.js?v=20261129-calendar-1"></script>
   <link rel="stylesheet" href="/tutors/ward-calendar.css?v=20261129-calendar-1">
   <script defer src="/tutors/ward-calendar.js?v=20261129-polish-2"></script>
-  <script defer src="/tutors/push-auth.js?v=20261117-device-test-1"></script>
+  <script defer src="/tutors/push-auth.js?v=20261129-staff-roles-1"></script>
   <script defer src="/chat-overlay/transport.js?v=20261129-video-parts-1"></script>
   <script defer src="/chat-overlay/media-preload.js?v=20260907-1"></script>
   <script defer src="/chat-overlay/upload-ux.js?v=20261129-video-parts-1"></script>
-  <script defer src="/tutors/chat-prewarm.js?v=20261031-session-list-recovery-1"></script>
+  <script defer src="/tutors/chat-prewarm.js?v=20261129-staff-roles-1"></script>
   <script defer src="/chat-overlay/interaction-fix.js?v=20260905-production"></script>
 <script defer src="/chat-overlay/gallery-ui.js?v=20261125-spinner-1"></script>
 <script defer src="/parents/smart-bot.js?v=20261127-shared-replies-1"></script>
-<script defer src="/chat-overlay/educator-chat.js?v=20261129-video-parts-1"></script>
+<script defer src="/chat-overlay/educator-chat.js?v=20261129-staff-roles-1"></script>
 <script defer src="/chat-overlay/composer-ui.js?v=20261117-phone-label-1"></script>
 <script defer src="/chat-overlay/chat-list-ui.js?v=20260907-1"></script>
 <script defer src="/chat-overlay/chat-peek.js?v=20261020-3"></script>
 <script defer src="/tutors/phone-cards-ui.js?v=20261105-no-delete-2"></script>
-  <script defer src="/chat-overlay/educator-new-chat.js?v=20261117-child-first-identity-1"></script>
+  <script defer src="/chat-overlay/educator-new-chat.js?v=20261129-staff-roles-1"></script>
   <script defer src="/chat-overlay/overlay-core.js?v=20260905-production"></script>
   <script defer src="/tutors/layout-stability.js?v=20260905-production"></script>
   <script defer src="/chat-overlay/message-emoji.js?v=20261003-delivery-1"></script>
@@ -305,14 +314,14 @@
   <script defer src="/tutors/report-validation.js?v=20261125-age-heading-1"></script>
   <script defer src="/tutors/qr-code.js?v=20261005-1"></script>
   <script defer src="/tutors/report-clarify.js?v=20261110-single-question-2"></script>
-  <script defer src="/tutors/full-web.js?v=20261129-polish-2"></script>
+  <script defer src="/tutors/full-web.js?v=20261129-staff-roles-1"></script>
   <script defer src="/tutors/page-scroll.js?v=20261129-polish-2"></script>
   <script defer src="/tutors/report-ui.js?v=20260907-1"></script>
   <script defer src="/tutors/chat-opening.js?v=20260907-1"></script>
-  <script defer src="/tutors/tutor-push-panel.js?v=20260907-1"></script>
-  <script defer src="/tutors/next-settings.js?v=20261129-staff-1"></script>
+  <script defer src="/tutors/tutor-push-panel.js?v=20261129-staff-roles-1"></script>
+  <script defer src="/tutors/next-settings.js?v=20261129-staff-roles-1"></script>
   <script defer src="/tutors/broadcast.js?v=20261118-compact-1"></script>
-  <script defer src="/tutors/parent-directory.js?v=20261117-clean-cards-1"></script>
+  <script defer src="/tutors/parent-directory.js?v=20261129-staff-roles-1"></script>
   <script defer src="/tutors/chat-context-menu.js?v=20260907-1"></script>
   <script defer src="/chat-overlay/message-long-press.js?v=20261007-2"></script>
   <script defer src="/chat-overlay/video-link.js?v=1"></script>
@@ -321,7 +330,7 @@
   <script defer src="/chat-overlay/message-enhancements.js?v=20260907-recovery-1"></script>
   <script defer src="/chat-overlay/chat-motion.js?v=20260911-first-open-only-1"></script>
   <script defer src="/chat-overlay/bottom-lock.js?v=20260906-1"></script>
-  <script defer src="/tutors/live-chat-refresh.js?v=20260908-incremental-1"></script>
+  <script defer src="/tutors/live-chat-refresh.js?v=20261129-staff-roles-1"></script>
   <script defer src="/chat-overlay/reaction-icons.js?v=20260907-twemoji-2"></script>
 
 </body>

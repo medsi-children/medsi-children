@@ -1,4 +1,6 @@
 import {effectiveParentRelationship} from './current-parent-relationship.mjs';
+import {chatSenderRole} from './chat-store.mjs';
+import {isStaff,isSpecialist} from './session-auth.mjs';
 
 const PHONE = /^\d{10}$/;
 const REACTIONS = new Set(['❤️','👍','👌','🙏','🥰','😁','🔥']);
@@ -11,6 +13,7 @@ function messageFromRow(row) {
   const fileId=String(row.file_id || '');
   return {
     messageKey: String(row.message_key), phone:row.phone10, side:row.side,
+    ...(isSpecialist(chatSenderRole(row.side,row.message_key))?{senderRole:chatSenderRole(row.side,row.message_key)}:{}),
     type:row.type || 'text', text:row.text || '', timestamp:Number(row.created_at || 0),
     readByParent:Boolean(row.read_by_parent), readByEducator:Boolean(row.read_by_educator),
     fileId, mediaUrl:fileId.startsWith('s3:')?'/media/s3/'+encodeURIComponent(fileId.slice(3)):
@@ -155,7 +158,7 @@ export function createChatOperations(sql) {
       messages.forEach(m=>{
         if(!m.reply?.messageKey)return;
         const target=byKey.get(m.reply.messageKey);
-        if (target)m.reply={messageKey:target.messageKey,side:target.side,type:target.type,text:target.text,fileId:target.fileId};
+        if (target)m.reply={messageKey:target.messageKey,side:target.side,type:target.type,text:target.text,fileId:target.fileId,...(target.senderRole?{senderRole:target.senderRole}:{})};
       });
       return {ok:true,phone:phone10,parentName:profile.parent_name||'',
         childName:[child?.registered_first_name,child?.surname].filter(Boolean).join(' ')||profile.child_name||'',
@@ -198,7 +201,7 @@ export function createChatOperations(sql) {
   }
   async function mutate(kind,messageKey,auth,payload={}) {
     if(!['reaction','edit','delete'].includes(kind))throw new Error('Invalid message action.');
-    if(!auth||!['parent','educator'].includes(auth.role))throw new Error('Unauthorized.');
+    if(!auth||(auth.role!=='parent'&&!isStaff(auth.role)))throw new Error('Unauthorized.');
     const key=String(messageKey||'');
     if(!key||key.length>200)throw new Error('Invalid message key.');
     return write(async tx=>{
@@ -214,7 +217,7 @@ export function createChatOperations(sql) {
           WHERE phone10=${row.phone10} AND message_key=${key}`;
         return {ok:true,reaction:next};
       }
-      if(auth.role!==row.side && !(auth.role==='educator'&&kind==='delete'&&row.side==='parent')) {
+      if(auth.role!==chatSenderRole(row.side,row.message_key) && !(auth.role==='educator'&&kind==='delete'&&row.side==='parent')) {
         throw new Error('Only own messages can be changed.');
       }
       if(kind==='edit') {

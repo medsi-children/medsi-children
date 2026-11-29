@@ -1,5 +1,6 @@
 (function(){
   'use strict';
+  if((window.MedsiStaffRole||'educator')!=='educator')return;
   const TUTOR_KEY='medsi_tutor_session_v1';
   const nativeFetch=window.fetch.bind(window);
   function tutorToken(){

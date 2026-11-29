@@ -24,7 +24,7 @@ import {createGreenwoodSource} from './doctors-greenwood.mjs';
 import {createDoctorsLocalDates} from './doctors-local-dates.mjs';
 import {createDoctorsDiskRead} from './doctors-disk-read.mjs';
 import {createDoctorsRouter} from './doctors-router.mjs';
-import {createSessionService} from './session-auth.mjs';
+import {createSessionService,configuredStaffRoles} from './session-auth.mjs';
 import {createCurrentParentReportReader} from './current-parent-report-reader.mjs';
 import {prepareCurrentChildSchema} from './current-child-schema.mjs';
 import {createCurrentReportSubmissionService} from './current-report-submission-service.mjs';
@@ -130,7 +130,7 @@ export function createNextServices({sql,env=process.env}) {
   const sessions=createSessionService({
     sql,secret:env.NEXT_SESSION_SECRET,login:env.NEXT_TUTOR_LOGIN,
     password:env.NEXT_TUTOR_PASSWORD,tutorVersion:env.NEXT_TUTOR_VERSION,
-    currentChildMode:true,...readLegacyAuthConfig(env)
+    currentChildMode:true,staffCredentials:configuredStaffRoles(env),...readLegacyAuthConfig(env)
   });
   const reportReader=createCurrentParentReportReader(sql);
   // Disabled push means no new queue rows. Reports and chats still save normally.
@@ -259,10 +259,19 @@ export function createNextStandApp(services,{env=process.env,root=ROOT}={}) {
     parentRegistration:services.parentRegistration,parentAccess:services.parentAccess
   });
   app.use('/__migration/import',createMigrationImportRouter({sql:services.sql,storage:services.storage,env}));
+  const staffLoginAttempts=new Map();
   app.post(['/__session/api','/__session/apps-script'],express.text({type:'*/*',limit:'64kb'}),handler(async req=>{
     let payload;
     try{payload=JSON.parse(String(req.body||''));}catch(_){throw new Error('Invalid legacy payload.');}
     if(payload?.action!=='api')throw new Error('Invalid legacy action.');
+    if(payload.method==='verifyStaffAccess'){
+      if(req.get('sec-fetch-site')==='cross-site')throw Error('Unauthorized.');
+      const now=Date.now(),key=String(req.ip||req.socket?.remoteAddress||'unknown');
+      for(const [k,v] of staffLoginAttempts)if(v.until<=now)staffLoginAttempts.delete(k);
+      if(!staffLoginAttempts.has(key)&&staffLoginAttempts.size>=5000)return {ok:true,result:{ok:false,message:'Повторите вход через минуту.'}};
+      const limit=staffLoginAttempts.get(key)||{until:now+60000,count:0};staffLoginAttempts.set(key,limit);
+      if(++limit.count>15)return {ok:true,result:{ok:false,message:'Повторите вход через минуту.'}};
+    }
     return {ok:true,result:await legacy(payload.method,payload.args||[])};
   }));
   if(!services.media?.grantCookie||!services.media?.upload||!services.media?.open){
@@ -320,15 +329,27 @@ export function createNextStandApp(services,{env=process.env,root=ROOT}={}) {
       'const VAPID_PUBLIC_KEY = '+JSON.stringify(pub)+';');
     res.type('application/javascript').send(updated);
   }));
+  app.get('/staff-manifest.json',handler(async(req,res)=>{
+    const role=String(req.query.role||'');
+    if(!['doctor','psychologist'].includes(role)||!configuredStaffRoles(env)[role])return res.status(404).end();
+    const base=JSON.parse(await readFile(path.join(root,'tutors-manifest.json'),'utf8'));
+    const url=role==='doctor'?'/doctors':'/psychology';
+    const name=role==='doctor'?'Врачи':'Психологи';
+    return res.type('application/manifest+json').send({...base,id:url,start_url:url,name:'Медси Бот · '+name,short_name:'Медси · '+name});
+  }));
   const send=(file)=> (_req,res)=>res.sendFile(path.join(root,file));
   app.get(['/','/index.html'],send('index.html'));
   app.get(['/tutors','/tutors/','/tutors.html'],send('tutors.html'));
   if(env.DOCTORS_ENABLED==='1'){
     app.use('/doctors/api',createDoctorsRouter(services,env));
-    app.get(['/doctors','/doctors/','/doctors.html'],(_req,res)=>res.sendFile('doctors.html',{root}));
+    app.get(['/doctors','/doctors/','/doctors.html'],(req,res)=>{
+      if(configuredStaffRoles(env).doctor&&!(req.query.view==='patients'&&req.query.from==='tutors'))
+        return res.sendFile('tutors.html',{root});
+      return res.sendFile('doctors.html',{root});
+    });
     app.use('/doctors',express.static(path.join(root,'doctors'),{index:false}));
   }
-  app.get(['/psychology','/psychology/','/psychology.html'],send('psychology.html'));
+  app.get(['/psychology','/psychology/','/psychology.html'],send(configuredStaffRoles(env).psychologist?'tutors.html':'psychology.html'));
   const opt={dotfiles:'ignore',index:false,etag:true,maxAge:0};
   for(const dir of ['parents','chat-overlay','tutors','psychology']){
     app.use('/'+dir,express.static(path.join(root,dir),opt));

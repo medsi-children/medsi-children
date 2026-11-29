@@ -106,6 +106,7 @@
     }
     function findChatCard(phone){return [...screenChats.querySelectorAll('.chat-card')].find(el=>phone10(el.dataset.phone)===phone10(phone))||null}
     function bridgeToCard(parent,mode){
+      if(mode==='delete'&&(window.MedsiStaffRole||'educator')!=='educator')return;
       clearTimeout(bridgeTimer);
       window.__medsiForcedEducatorParent=parent;
       root.classList.add('educator-new-chat-bridging');

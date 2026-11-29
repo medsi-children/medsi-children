@@ -30,7 +30,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
   assert.match(html,/next-settings\.css\?v=20261129-copy-roster-template-1/);
-  assert.match(html,/next-settings\.js\?v=20261129-staff-1/);
+  assert.match(html,/next-settings\.js\?v=20261129-staff-roles-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -352,7 +352,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*\/\/ Return directly to the home menu/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261129-staff-1/);
+  assert.match(html,/next-settings\.js\?v=20261129-staff-roles-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -372,7 +372,7 @@ test('educator patient shortcut is a native shared screen with one existing sess
   for(const page of [html,doctorHtml])assert.match(page,/tutors\/shared-patients\.js/);
   assert.doesNotMatch(html,/medsi-patients-ready|embedded=1/);
   assert.match(main,/MedsiPatients\.mount\(\{/);
-  assert.match(main,/canEdit:false/);
+  assert.match(main,/canEdit:!educator/);
   assert.match(main,/if\(body\|\|!path\.startsWith\('\/patients\?'\)\)throw/);
   assert.match(main,/MedsiOverlayTransport\.request\(await ensureD1Fresh\(\),'\/doctors\/api\/educator-patients'/);
   assert.match(main,/panel\.loadPatients\(panel\.hasData\(\)\)/);

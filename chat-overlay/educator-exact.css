@@ -630,3 +630,7 @@ body[data-screen="screenChatThread"] #meta{ display:none; }
     line-clamp:4;
   }
 }
+
+/* Server-authenticated specialist authors. */
+#chatThreadBox .msg.educator[data-sender-role="doctor"]{background:linear-gradient(135deg,#e0f2ff,#d1e8ff)!important;color:#254b70!important}
+#chatThreadBox .msg.educator[data-sender-role="psychologist"]{background:linear-gradient(135deg,#ffe3f0,#fbd5e8)!important;color:#77364f!important}

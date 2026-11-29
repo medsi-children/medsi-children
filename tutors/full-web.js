@@ -356,6 +356,7 @@
         },
         onBack:()=>{
           $('screenPatients').classList.add('hidden');$('frame').inert=false;
+          if(patientPoll){clearInterval(patientPoll);patientPoll=null;}
           showMenu();$('tutorPatientsOpen').focus({preventScroll:true});
         }
       });
@@ -369,6 +370,7 @@
       if(document.body.dataset.screen==='screenChoose')getPatientPanel()?.loadPatients(true);
     },500);
   }
+  let patientPoll=null;
   function openPatientPanel(){
     const panel=getPatientPanel();if(!panel)return;
     if(patientWarmTimer){clearTimeout(patientWarmTimer);patientWarmTimer=null;}
@@ -377,6 +379,7 @@
     document.body.dataset.screen='screenPatients';
     $('screenPatients').focus({preventScroll:true});
     panel.loadPatients(panel.hasData());
+    if(!patientPoll)patientPoll=setInterval(()=>{if(document.body.dataset.screen==='screenPatients'&&!document.hidden)panel.loadPatients(true)},30000);
   }
   $('tutorPatientsOpen').addEventListener('click',openPatientPanel);
   async function openChat(){try{const s=await ensureD1Fresh();overlay.open({type:'medsi:chat-overlay',action:'open',role:'educator',session:s})}catch(e){alert(String(e&&e.message||e))}}

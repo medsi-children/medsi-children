@@ -1,6 +1,6 @@
 import express from 'express';
 import {createHash} from 'node:crypto';
-import {isStaff,isSpecialist} from './session-auth.mjs';
+import {isStaff,isSpecialist,canManage} from './session-auth.mjs';
 
 // Mount ONLY inside the independent test application until approved cutover.
 // app.use('/lab', createNextLabRouter(services)) is intentionally absent from
@@ -48,7 +48,12 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     const auth=await authenticate(req,res,'parent');
     return auth;
   };
-  const educator=async(req,res)=>authenticate(req,res,'educator');
+  const educator=async(req,res)=>{
+    const auth=await authenticate(req,res);
+    if(!auth)return null;
+    if(!canManage(auth.role)||auth.preview){res.status(401).json({ok:false,message:'Недостаточно прав.'});return null;}
+    return auth;
+  };
   const staff=async(req,res)=>{
     const auth=await authenticate(req,res);
     if(!auth)return null;
@@ -58,7 +63,7 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
   const reportWriter=async(req,res,kind)=>{
     const auth=await staff(req,res);
     if(!auth)return null;
-    if(auth.role==='educator'||(auth.role==='psychologist'&&kind==='psychology'))return auth;
+    if(canManage(auth.role)||(auth.role==='psychologist'&&kind==='psychology'))return auth;
     res.status(403).json({ok:false,message:'Недостаточно прав для редактирования отчёта.'});return null;
   };
   const owner=async(req,res,rawPhone)=>{
@@ -231,7 +236,7 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
         operationId+'\\0'+recipient.phone
       ).digest('hex').slice(0,40);
       try{
-        const result=await chatStore.send({phone10:recipient.phone,side:'educator',
+        const result=await chatStore.send({phone10:recipient.phone,side:'educator',senderRole:auth.role,
           type:'text',text,clientMessageId});
         if(result.status==='duplicate')duplicates++;
         else delivered++;

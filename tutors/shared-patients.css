@@ -60,7 +60,7 @@ body[data-screen="screenPatients"] {overflow:hidden}
   color:#226b62;--patient-progress-track:#ddf1eb;--patient-progress-start:#52bcaa;--patient-progress-end:#268b7c;
 }
 .patient-deadline[data-tone="soon"] {
-  color:#865312;--patient-progress-track:#fff0d8;--patient-progress-start:#efbf6b;--patient-progress-end:#cb872c;
+  color:#a34e49;--patient-progress-track:#fce8e5;--patient-progress-start:#f8b0a5;--patient-progress-end:#e58178;
 }
 .patient-deadline[data-tone="today"] {
   color:#903f37;--patient-progress-track:#fce8e3;--patient-progress-start:#f19380;--patient-progress-end:#ca6254;

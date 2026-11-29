@@ -531,7 +531,7 @@ test('staff cards use balanced responsive typography with a modest full-width hi
   assert.doesNotMatch(wide,/\.grid2/);
   assert.match(css,/\.grid2 \.menu-card-title\{\s*font-size:clamp\(12px,3\.55vw,17px\)!important/);
   assert.match(css,/\.menu-card-text\{font-size:clamp\(12\.5px,3\.4vw,15\.5px\)!important/);
-  assert.match(read('tutors.html'),/home-card-concept-v4\.css\?v=20261130-doctor-muted-1/);
+  assert.match(read('tutors.html'),/home-card-concept-v4\.css\?v=20261130-staff-theme-1/);
   assert.match(read('doctors.html'),/home-card-concept-v4\.css\?v=20261129-shared-palette-4/);
 });
 
@@ -666,7 +666,7 @@ test('specialist dashboards keep patient-first order and a role-scoped turquoise
  assert.ok(html.indexOf('id="btnParentChats"')<html.indexOf('id="btnMorning"'));
  assert.ok(html.indexOf('id="btnParentPhones"')<html.indexOf('id="tutorPatientsOpen"'));
  assert.doesNotMatch(main,/configureStaffHome|host\.insertBefore\(patients,chat\)/);
- assert.match(css,/html:is\(\[data-staff-role="doctor"\],\[data-staff-view="doctor"\]\)[^\n]*\.menu-card\{background-image:linear-gradient\(128deg,#83dbd2,#3cb9c5\)/);
+ assert.ok(css.includes("html:is([data-staff-theme=\"scandi\"],[data-staff-role=\"doctor\"]:not([data-staff-theme]),[data-staff-view=\"doctor\"]:not([data-staff-theme])) body[data-screen=\"screenChoose\"] #screenChoose .educator-actions .menu-card{background-image:linear-gradient(128deg,#83dbd2,#3cb9c5)"));
  const calendar=read('tutors/ward-calendar.js');
  assert.match(calendar,/\['doctor','psychologist'\]\.includes\(role\)/);
  assert.match(calendar,/extraGrid\.append\(reportsCard,phonesCard,therapyCard,directoryCard\)/);
@@ -698,7 +698,7 @@ test('calendar scroll and admin visual preview remain role scoped',()=>{
 test('doctor cards recolor original waves without overriding their geometry',()=>{
  const css=read('tutors/home-card-concept-v4.css');
  const marker='/* Doctor-only muted color palette';
- const split=css.indexOf(marker),original=css.slice(0,split),doctor=css.slice(split);
+ const split=css.indexOf(marker),original=css.slice(0,split),doctor=css.slice(split,css.indexOf('/* Teal design uses'));
  assert.ok(split>0);
  assert.doesNotMatch(doctor,/\.menu-card::after\s*\{/);
  for(const name of ['patients','reports','directory','therapy','phones']){
@@ -769,9 +769,30 @@ test('patient shortcut activates on the first stationary touch but never on a sc
 
 test('doctor dashboard uses approved muted gradients and white text with soft shadows',()=>{
  const css=read('tutors/home-card-concept-v4.css');
- const scope="html:is([data-staff-role=\"doctor\"],[data-staff-view=\"doctor\"]) body[data-screen=\"screenChoose\"] #screenChoose .educator-actions ";
+ const scope="html:is([data-staff-theme=\"scandi\"],[data-staff-role=\"doctor\"]:not([data-staff-theme]),[data-staff-view=\"doctor\"]:not([data-staff-theme])) body[data-screen=\"screenChoose\"] #screenChoose .educator-actions ";
  const palette={"reports":["#e9bd82","#d4a364","#f8e2bf"],"phones":["#abc6e5","#87acd3","#dbeafb"],"therapy":["#dea7c6","#c68eaf","#f4d9e7"],"directory":["#b1c2d0","#93a9bd","#e2eaf0"]};
  for(const [card,[start,end]] of Object.entries(palette))assert.ok(css.includes(scope+'.menu-card-'+card+'{background-image:linear-gradient(128deg,'+start+','+end+')!important;'));
  assert.ok(css.includes(scope+'.menu-card .menu-card-title{color:#fff!important;text-shadow:0 1.2px 1.5px rgba(37,44,51,.44)!important;'));
  assert.ok(css.includes(scope+'.menu-card .menu-card-text{color:#fff!important;text-shadow:0 1px 1.4px rgba(37,44,51,.36)!important;'));
+});
+
+test('staff themes persist independently per role and reject unsupported themes',()=>{
+ const src=read('tutors/staff-theme.js'),storage=new Map();
+ const make=role=>{
+  const html={dataset:{staffRole:role}},document={documentElement:html,addEventListener(){}};
+  const window={MedsiStaffRole:role,addEventListener(){}};
+  new Function('window','document','localStorage','MutationObserver',src)(window,document,{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},class{observe(){}});
+  return {html,api:window.MedsiStaffTheme};
+ };
+ const d=make('doctor');assert.equal(d.html.dataset.staffTheme,'scandi');
+ assert.equal(d.api.choose('teal'),true);assert.equal(make('doctor').html.dataset.staffTheme,'teal');
+ assert.equal(d.api.choose('night'),false);
+ const p=make('psychologist');assert.equal(p.html.dataset.staffTheme,'color');
+ assert.equal(p.api.choose('scandi'),true);assert.equal(make('psychologist').html.dataset.staffTheme,'scandi');
+ const e=make('educator');assert.equal(e.html.dataset.staffTheme,'color');
+ assert.equal(e.api.choose('scandi'),false);assert.equal(e.api.choose('night'),true);assert.equal(make('educator').html.dataset.staffTheme,'night');
+ const a=make('administrator');assert.equal(a.html.dataset.staffTheme,undefined);assert.equal(a.api.choose('night'),false);
+ a.html.dataset.staffView='doctor';a.api.sync();assert.equal(a.html.dataset.staffTheme,'teal');
+ delete a.html.dataset.staffView;a.api.sync();assert.equal(a.html.dataset.staffTheme,undefined);
+ const css=read('tutors/staff-theme.css');assert.match(css,/html\[data-staff-theme="night"\][^\n]*#chatThreadBox/);
 });

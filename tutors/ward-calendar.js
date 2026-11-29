@@ -16,7 +16,9 @@
   const node=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el;};
   const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const dateLabel=day=>new Intl.DateTimeFormat('ru',{day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(day+'T00:00:00Z'));
-  const monthLabel=month=>new Intl.DateTimeFormat('ru',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T00:00:00Z'));
+  const capitalize=value=>value.charAt(0).toUpperCase()+value.slice(1);
+  const weekdayLabel=day=>capitalize(new Intl.DateTimeFormat('ru',{weekday:'long',timeZone:'UTC'}).format(new Date(day+'T00:00:00Z')));
+  const monthLabel=month=>capitalize(new Intl.DateTimeFormat('ru',{month:'long',timeZone:'UTC'}).format(new Date(month+'-01T00:00:00Z')))+' '+month.slice(0,4);
   const shiftMonth=(month,delta)=>{const date=new Date(month+'-01T00:00:00Z');date.setUTCMonth(date.getUTCMonth()+delta);return date.toISOString().slice(0,7)};
   const dayCount=month=>new Date(shiftMonth(month,1)+'-01T00:00:00Z').getTime()/86400000-new Date(month+'-01T00:00:00Z').getTime()/86400000;
   function calendarChildName(value){
@@ -57,17 +59,20 @@
     header.append(back,title,add);
     const calendar=node('div','ward-calendar-month');
     const nav=node('div','ward-calendar-nav');
-    const prev=button('ward-calendar-nav-btn','‹',()=>changeMonth(-1)),next=button('ward-calendar-nav-btn','›',()=>changeMonth(1));
+    const prev=button('ward-calendar-nav-btn','',()=>changeMonth(-1)),next=button('ward-calendar-nav-btn','',()=>changeMonth(1));
+    prev.innerHTML=svg('<path d="m15 6-6 6 6 6"/>');next.innerHTML=svg('<path d="m9 6 6 6-6 6"/>');
     prev.setAttribute('aria-label','Предыдущий месяц');next.setAttribute('aria-label','Следующий месяц');
     const caption=node('strong','','');
     nav.append(prev,caption,next);
     const grid=node('div','ward-calendar-grid');
     calendar.append(nav,grid);
-    const dateHeading=node('h3','ward-calendar-day-heading');
+    const dayHeader=node('div','ward-calendar-day-header');
+    const dateHeading=node('h3','ward-calendar-day-heading'),daySubtitle=node('p','ward-calendar-day-subtitle');
+    dayHeader.append(dateHeading,daySubtitle);
     const entries=node('div','ward-calendar-events');
     const feedback=node('p','medsi-reports-feedback');feedback.setAttribute('role','status');
     const addBottom=button('ward-calendar-add','Добавить событие',()=>edit(null));
-    shell.append(header,calendar,dateHeading,feedback,entries,addBottom);screen.append(shell);document.body.append(screen);
+    shell.append(header,calendar,dayHeader,feedback,entries,addBottom);screen.append(shell);document.body.append(screen);
     function eventsFor(day){
       const manual=(cache.get(day.slice(0,7))||[]).filter(event=>event.occurrenceStart<=day&&event.occurrenceEnd>=day);
       const discharges=patients.filter(p=>!p.hidden&&p.discharge===day).map(p=>({id:p.id,category:'discharge',title:'Выписка: '+calendarChildName(p.childName),occurrenceStart:day,occurrenceEnd:day}));
@@ -98,8 +103,7 @@
       const date=new Date(day+'T00:00:00Z');
       dateNumber.textContent=String(date.getUTCDate());
       dateMonth.textContent=['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'][date.getUTCMonth()];
-      const name=new Intl.DateTimeFormat('ru',{weekday:'long',timeZone:'UTC'}).format(date);
-      weekday.textContent=name.charAt(0).toUpperCase()+name.slice(1);
+      weekday.textContent=weekdayLabel(day);
       const error=failed.has(day.slice(0,7)),ready=cache.has(day.slice(0,7))&&patientsReady();
       status.textContent=error?'Не удалось обновить события':items.length?'Сегодня есть события':ready?'Сегодня нет событий':'Загружаем события…';
       card.setAttribute('aria-label','Календарь отделения, '+dateLabel(day)+', '+status.textContent);
@@ -119,7 +123,7 @@
         const cell=button('ward-calendar-cell','',()=>{selected=day;render()});
         cell.setAttribute('aria-label',dateLabel(day));cell.setAttribute('aria-pressed',String(day===selected));
         if(day===today())cell.dataset.today='1';
-        cell.append(node('span','',i));
+        cell.append(node('span','ward-calendar-day-number',i));
         const dots=node('span','ward-calendar-dots');
         for(const color of [...new Set(eventsFor(day).map(e=>eventIcon(e)[1]))].slice(0,5)){
           const dot=node('i');dot.style.background=color;dots.append(dot);
@@ -127,6 +131,7 @@
         cell.append(dots);grid.append(cell);
       }
       dateHeading.textContent=dateLabel(selected);
+      daySubtitle.textContent=weekdayLabel(selected);
       const events=eventsFor(selected);
       entries.replaceChildren(...events.map(e=>eventRow(e)));
       if(!events.length)entries.append(node('p','medsi-reports-empty',cache.has(month)&&patientsReady()?'На этот день событий нет':''));

@@ -114,6 +114,7 @@
       if(document.body.classList.contains('medsi-chat-overlay-open')||document.querySelector('.educator-exact-clone')){
         if(['screenChatThread','screenChats','screenNewChat'].includes(screen))return()=>tutorOverlayBack(screen);
       }
+      if(screen==='screenPatients')return()=>click(document.getElementById('patientBack'));
       if(/^report-/.test(screen)||screen==='screenPhones'||screen==='screenDone')return()=>tutorMainBack(screen);
       return null;
     }

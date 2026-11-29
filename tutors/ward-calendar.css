@@ -113,3 +113,19 @@ button.ward-shift-tag[aria-pressed="true"]{box-shadow:0 0 0 1px var(--shift-bord
 .ward-calendar-date-fields label[hidden],.ward-calendar-range[hidden]{display:none!important}
 .ward-calendar-date-fields input[type="date"]{width:100%;min-width:0;padding:8px 6px}
 @media(max-width:350px){.ward-calendar-date-fields.is-range{grid-template-columns:minmax(0,1fr)}}
+
+/* Solid staff tags; educator start times remain readable by both color and glyph. */
+.ward-shift-nurse{--shift-tag-fill:#d9a32b}
+.ward-shift-psychologist{--shift-tag-fill:#d477a0}
+.ward-shift-educator{--shift-tag-fill:#45a982}
+.ward-shift-doctor{--shift-tag-fill:#527fbd}
+.ward-shift-night{--shift-color:#7954b4;--shift-bg:#f0e9fb;--shift-border:#9d7bd1;--shift-tag-fill:#7954b4}
+.ward-shift-kind-morning{--shift-tag-fill:#d69a35}
+.ward-shift-kind-midday{--shift-tag-fill:#45a982}
+.ward-shift-kind-evening{--shift-tag-fill:#72a9df}
+.ward-shift-kind-double{--shift-tag-fill:#a48bd6}
+.ward-shift-tag{background:var(--shift-tag-fill);border-color:var(--shift-tag-fill);color:#fff;font-weight:700}
+button.ward-shift-tag[aria-pressed="true"]{box-shadow:0 0 0 2px #fff,0 0 0 3px var(--shift-tag-fill)}
+.ward-shift-mark{background:transparent;color:#fff;padding:1px;margin-top:-2px;margin-right:0}
+.ward-shift-kind{border-color:var(--shift-tag-fill);color:var(--shift-tag-fill);background:color-mix(in srgb,var(--shift-tag-fill) 10%,white)}
+.ward-shift-kind[aria-pressed="true"]{border-color:var(--shift-tag-fill);background:var(--shift-tag-fill);color:#fff}

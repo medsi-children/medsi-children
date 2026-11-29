@@ -9,7 +9,7 @@ import express from 'express';
 import pg from 'pg';
 import {createPostgresSql} from '../src/connection.mjs';
 import {createDoctorsRouter} from '../app/doctors-router.mjs';
-import {calendarDate,validateWardEvent,wardEventOccurrence,createWardCalendar,validateWardShift,defaultEducatorShifts} from '../app/ward-calendar.mjs';
+import {calendarDate,validateWardEvent,wardEventOccurrence,createWardCalendar,validateWardShift,defaultEducatorShifts,defaultStaffShifts} from '../app/ward-calendar.mjs';
 import {createSessionService,signCompatibleWorkerSession} from '../app/session-auth.mjs';
 import {createDoctorsPlans,selectCurrentPlans} from '../app/doctors-plans.mjs';
 import {createDoctorsLocalDates} from '../app/doctors-local-dates.mjs';
@@ -1171,7 +1171,7 @@ test('daily staff shifts persist across staff roles and reject stale revisions',
   const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),database:process.env.PGDATABASE||'postgres',max:2});
   t.after(()=>pool.end());
   const sql=createPostgresSql(pool),calendar=createWardCalendar(sql),day='2099-11-29';
-  const names={nurse:['Synthetic nurse'],psychologist:[],educator:['Synthetic educator'],doctor:[]};
+  const names={nurse:['Synthetic nurse'],psychologist:[],educator:['Synthetic educator'],night:[],doctor:[]};
   const initial=await calendar.getShift(day);
   try{
     const saved=await calendar.saveShift({day,names,revision:initial.revision},'educator');
@@ -1221,4 +1221,58 @@ test('educator shift template stays live on unrelated saves and supports empty d
     await calendar.saveShift({...cleared,names:{...cleared.names,educator:['Synthetic']},educatorShifts:[{name:'Synthetic',shift:'midday'}]},'educator');
     assert.deepEqual((await calendar.getShift(day)).educatorShifts,[{name:'Synthetic',shift:'midday'}]);
   }finally{await sql`DELETE FROM ward_staff_shifts WHERE shift_date=${day}`;}
+});
+
+test('specialist weekly defaults and continuous night rotation match the roster',()=>{
+ const doctors=[
+  ['Рещикова А.М.','Антропова Е.А.'],
+  ['Сушкевич А.Г.','Рещикова А.М.','Антропова Е.А.'],
+  ['Сушкевич А.Г.','Рещикова А.М.','Антропова Е.А.'],
+  ['Сушкевич А.Г.','Рещикова А.М.','Антропова Е.А.'],
+  ['Сушкевич А.Г.','Антропова Е.А.'],
+  ['Сушкевич А.Г.','Шкуратова К.Ф.'],
+  ['Рещикова А.М.','Шкуратова К.Ф.']
+ ];
+ const psychologists=[
+  ['Ахмерова П.С.','Живило Е.В.'],
+  ['Азнаурьянц Н.Н.','Живило Е.В.','Татаринова Е.А.'],
+  ['Азнаурьянц Н.Н.','Ахмерова П.С.','Живило Е.В.','Татаринова Е.А.'],
+  ['Азнаурьянц Н.Н.','Ахмерова П.С.','Живило Е.В.','Татаринова Е.А.'],
+  ['Азнаурьянц Н.Н.','Живило Е.В.','Татаринова Е.А.'],
+  ['Азнаурьянц Н.Н.','Татаринова Е.А.'],
+  ['Ахмерова П.С.']
+ ];
+ for(let i=0;i<7;i++){
+  const date=new Date('2026-11-30T00:00:00Z');date.setUTCDate(date.getUTCDate()+i);
+  const roster=defaultStaffShifts(date.toISOString().slice(0,10));
+  assert.deepEqual(roster.doctor,doctors[i]);assert.deepEqual(roster.psychologist,psychologists[i]);
+ }
+ for(let i=0;i<31;i++){
+  const day='2026-12-'+String(i+1).padStart(2,'0');
+  assert.deepEqual(defaultStaffShifts(day).night,[i%4===1||i%4===2?'Аня':'Настя']);
+ }
+ assert.deepEqual(defaultStaffShifts('2027-01-01').night,['Настя']);
+ assert.deepEqual(defaultStaffShifts('2027-01-02').night,['Настя']);
+ assert.deepEqual(defaultStaffShifts('2027-01-03').night,['Аня']);
+ assert.deepEqual(defaultStaffShifts('2026-11-30').night,['Настя']);
+});
+test('staff role overrides remain per-date, preserve hidden nurses and distinguish empty overrides',{
+ skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT
+},async t=>{
+ const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),database:process.env.PGDATABASE||'postgres',max:2});
+ t.after(()=>pool.end());
+ const sql=createPostgresSql(pool),calendar=createWardCalendar(sql),day='2099-12-15';
+ try{
+  const initial=await calendar.getShift(day),defaults=defaultStaffShifts(day);
+  for(const role of ['doctor','psychologist','night'])assert.deepEqual(initial.names[role],defaults[role]);
+  const saved=await calendar.saveShift({...initial,names:{...initial.names,nurse:['Synthetic nurse'],night:[]}},'educator');
+  const [[row]]=await sql`SELECT staff_overrides_json FROM ward_staff_shifts WHERE shift_date=${day}`;
+  assert.deepEqual(JSON.parse(row.staff_overrides_json),{night:[]});
+  const loaded=await calendar.getShift(day);assert.deepEqual(loaded.names.nurse,['Synthetic nurse']);assert.deepEqual(loaded.names.night,[]);
+  assert.deepEqual(loaded.names.doctor,defaults.doctor);
+  const legacyNames={...loaded.names};delete legacyNames.night;
+  const legacySaved=await calendar.saveShift({...saved,names:legacyNames},'doctor');
+  assert.deepEqual(legacySaved.names.night,[]);
+  assert.deepEqual((await calendar.getShift('2099-12-16')).names.night,defaultStaffShifts('2099-12-16').night);
+ }finally{await sql`DELETE FROM ward_staff_shifts WHERE shift_date=${day}`;}
 });

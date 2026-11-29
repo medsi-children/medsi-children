@@ -113,8 +113,9 @@ self.addEventListener('notificationclick', event => {
     self.location.origin
   ).href;
   function normalizePanelPath(path) {
-    const value = String(path || '/');
-    if (value === '/tutors.html') return '/tutors';
+    const value = String(path || '/').replace(/\/$/,'').replace(/\.html$/,'') || '/';
+    if (value === '/index') return '/';
+    if (value === '/administrator') return '/admin';
     return value;
   }
 

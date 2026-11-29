@@ -520,3 +520,28 @@ test('all staff entry routes serve the shared authenticated panel',async()=>{
  const manifest=await fetch(base+'/staff-manifest.json?role=administrator');assert.equal(manifest.status,200);assert.equal((await manifest.json()).start_url,'/admin');
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
+
+
+test('installable staff pages declare their own manifest in initial HTML even before role credentials are configured',async()=>{
+ const services=fakeServices();services.doctorsRoster={list:async()=>[]};
+ const app=createNextStandApp(services,{env:{...env,DOCTORS_ENABLED:'1'}});
+ const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
+ const base='http://127.0.0.1:'+server.address().port;
+ try{
+  const ids=new Set();
+  for(const [route,file,id] of [['/tutors','/tutors-manifest.json','/tutors'],['/doctors','/doctors-manifest.json','/doctors'],['/psychology','/psychology-manifest.json','/psychology'],['/admin','/admin-manifest.json','/administrator']]){
+   const page=await fetch(base+route);assert.equal(page.status,200);
+   const html=await page.text();assert.deepEqual([...html.matchAll(/<link[^>]*rel="manifest"[^>]*href="([^"]+)"/g)].map(m=>m[1]),[file]);
+   const response=await fetch(base+file);assert.equal(response.status,200);assert.match(response.headers.get('content-type'),/application\/manifest\+json/);
+   assert.match(response.headers.get('cache-control'),/no-store/);
+   const manifest=await response.json();assert.equal(manifest.start_url,route);assert.equal(manifest.scope,route);assert.equal(manifest.id,id);assert.ok(!ids.has(id));ids.add(id);
+   assert.ok(html.includes('content="'+manifest.short_name+'"'));
+   const launch=await fetch(base+manifest.start_url);assert.ok((await launch.text()).includes('href="'+file+'"'));
+  }
+  const oldAdmin=await fetch(base+'/administrator');assert.ok((await oldAdmin.text()).includes('href="/admin-manifest.json"'));
+  const legacy=await fetch(base+'/staff-manifest.json?role=administrator');assert.equal((await legacy.json()).start_url,'/admin');
+  assert.equal((await fetch(base+'/staff-manifest.json?role=constructor')).status,404);
+  const parent=await fetch(base+'/manifest.json');const parentManifest=await parent.json();assert.ok(!ids.has(parentManifest.id));assert.equal(parentManifest.start_url,'/index.html?app=v2');
+  const parentPage=await fetch(base+parentManifest.start_url);assert.ok((await parentPage.text()).includes('rel="manifest" href="/manifest.json"'));
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});

@@ -38,3 +38,24 @@ body[data-screen="screenCalendar"]{overflow:hidden}.ward-calendar-screen:focus{o
 .ward-calendar-summary{border-top:1px solid #e0ebef;padding-top:10px;gap:8px}.ward-calendar-summary[hidden]{display:none!important}
 .ward-calendar-mini-event .ward-calendar-event-icon{width:26px;height:26px;border-radius:7px;background:color-mix(in srgb,var(--event-color) 15%,white)}
 .ward-calendar-mini-event svg{width:17px;height:17px}
+
+/* Month layout: fixed-size centered hit areas and optical alignment in Safari. */
+.ward-calendar-screen .ward-calendar-shell{box-sizing:border-box;width:min(100%,420px);min-height:0;flex:none;gap:12px}
+.ward-calendar-screen .medsi-reports-header{padding:6px 0 0}
+.ward-calendar-month{box-sizing:border-box;width:min(100%,372px);align-self:center;padding:10px 12px 12px;border-radius:18px}
+.ward-calendar-nav{display:grid;grid-template-columns:36px minmax(0,1fr) 36px;align-items:center;gap:8px;margin-bottom:8px}
+.ward-calendar-nav strong{text-align:center;line-height:1.2;font-size:16px;text-transform:none}
+.ward-calendar-nav-btn{box-sizing:border-box;display:grid;place-items:center;flex:none;width:36px;height:36px;min-width:0;min-height:0;padding:0;margin:0;line-height:1;border-radius:11px}
+.ward-calendar-nav-btn svg{display:block;width:22px;height:22px;stroke-width:2.2}
+.ward-calendar-grid{grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;justify-items:center;align-items:center}
+.ward-calendar-weekday{width:100%;line-height:1.2;padding:4px 0 6px}
+.ward-calendar-cell{box-sizing:border-box;position:relative;display:grid;place-items:center;align-content:center;justify-content:center;width:100%;max-width:38px;height:38px;min-height:0;min-width:0;margin:0;padding:0;gap:0;line-height:1;text-align:center;border-radius:10px;font-variant-numeric:tabular-nums}
+.ward-calendar-day-number{display:block;line-height:1;transform:none}
+.ward-calendar-cell .ward-calendar-dots{position:absolute;left:50%;bottom:4px;transform:translateX(-50%);height:4px;gap:2px;pointer-events:none}
+.ward-calendar-cell .ward-calendar-dots i{width:4px;height:4px}
+.ward-calendar-day-header{padding:4px 8px 0}
+.ward-calendar-day-heading{margin:0;font-size:19px;line-height:1.2}
+.ward-calendar-day-subtitle{margin:4px 0 0;color:#839da6;font-size:13px;line-height:1.25}
+.ward-calendar-events .medsi-reports-empty{padding:18px 10px;line-height:1.35}
+.ward-calendar-add{min-height:44px;padding:10px}
+@media(max-width:360px){.ward-calendar-month{padding:9px 8px 10px}.ward-calendar-grid{gap:2px}.ward-calendar-cell{height:34px;max-width:34px}.ward-calendar-nav strong{font-size:15px}}

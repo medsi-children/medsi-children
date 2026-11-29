@@ -113,7 +113,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
   const policy=sql?smartWritePolicy(env,storage):null;
   const source=validDiskRoot(root)&&(disk||(env.DOCTORS_DISK_TOKEN?
     createDoctorsDisk(env.DOCTORS_DISK_TOKEN,fetch,{writeRoot:policy?.root||null,allowRootPlans:Boolean(policy)}):null));
-  const writer=sql?createDoctorsSmartWrite({sql,policy,storage,source,root}):null;
+  const writer=sql?createDoctorsSmartWrite({sql,policy,storage,source,root,backfill:env.DOCTORS_DISK_BACKFILL_LOCAL_ENABLED==='1'}):null;
   const enabled=Boolean(source&&env.DOCTORS_GREENWOOD_SHEET_ID);
   const interval=Math.max(60000,Number(env.DOCTORS_DISK_INTERVAL_MS)||300000);
   const snapshot=enabled?createDoctorsDiskSnapshot({sql,env,now}):null;
@@ -153,6 +153,10 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
         if(stopped)return;
         let result={status:'noCurrentPlan',discharge:null};
         let incomplete=false;
+        const owns=name=>{
+          const owners=identities.filter(x=>x.p.episode===p.episode&&matcher.matchesOptions(name,x.options));
+          return owners.length===1&&owners[0].p.id===p.id;
+        };
         const candidates=options.length&&p.episode?folders.filter(f=>candidateFolder(f.name,options,matcher)):[];
         const rootCandidates=rootPlans.filter(f=>candidateRootPlan(f.name,options));
         if(!options.length||!p.episode)result.status=!options.length?'nameUnrecognized':'missingAdmission';
@@ -162,10 +166,6 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           stats.matched++;
           const plans=[],near=[];
           let unverified=0;
-          const owns=name=>{
-            const owners=identities.filter(x=>x.p.episode===p.episode&&matcher.matchesOptions(name,x.options));
-            return owners.length===1&&owners[0].p.id===p.id;
-          };
           for(const folder of [...candidates,...(rootCandidates.length?[{path:root,root:true}]:[])]){
             let items;
             try{
@@ -219,17 +219,18 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           if(!result.discharge&&!result.candidateDischarge&&unverified&&!incomplete&&result.status!=='conflict')result.status='unverified';
           result={...result,targets:plans.map(({path,version,discharge})=>({path,version,discharge})).sort((a,b)=>a.path.localeCompare(b.path)),
             writeReady:!incomplete&&!near.length,unverified};
-          if(writer?.enabled){
-            try{
-              const stillCurrent=async()=>{
-                if(stopped)return false;
-                const fresh=await listPatients({fresh:true});
-                const freshVariants=await nameVariants?.list()||{revision:''};
-                return doctorRosterKey(fresh)===rosterKey&&freshVariants.revision===variants.revision;
-              };
-              await writer.run(p,result,owns,stillCurrent);
-            }catch{increment(counts,'writeFailed');}
-          }
+        }
+        if(writer?.enabled){
+          try{
+            const stillCurrent=async()=>{
+              if(stopped)return false;
+              const fresh=await listPatients({fresh:true});
+              const freshVariants=await nameVariants?.list()||{revision:''};
+              return doctorRosterKey(fresh)===rosterKey&&freshVariants.revision===variants.revision;
+            };
+            const status=await writer.run(p,result,owns,stillCurrent);
+            if(status)increment(counts,'write'+status[0].toUpperCase()+status.slice(1));
+          }catch{increment(counts,'writeFailed');}
         }
         increment(counts,result.status);
         if(result.discharge)stats.withDischarge++;
@@ -249,5 +250,5 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
     }catch{failed=true;issues={cycleFailed:1};}
     finally{running=false;if(!stopped){timer=setTimeout(cycle,interval);timer.unref?.();}}
   }
-  return {get,readDisplay:patients=>snapshot?.forRoster(patients),writer,start:cycle,stop(){stopped=true;clearTimeout(timer);},diagnostics:()=>({enabled,writeEnabled:Boolean(writer?.enabled),running,lastComplete,failed,counters,issues})};
+  return {get,readDisplay:patients=>snapshot?.forRoster(patients),writer,start:cycle,stop(){stopped=true;clearTimeout(timer);},diagnostics:()=>({enabled,writeEnabled:Boolean(writer?.enabled),backfillEnabled:Boolean(writer?.backfillEnabled),running,lastComplete,failed,counters,issues})};
 }

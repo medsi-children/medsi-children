@@ -531,7 +531,7 @@ test('staff cards use balanced responsive typography with a modest full-width hi
   assert.doesNotMatch(wide,/\.grid2/);
   assert.match(css,/\.grid2 \.menu-card-title\{\s*font-size:clamp\(12px,3\.55vw,17px\)!important/);
   assert.match(css,/\.menu-card-text\{font-size:clamp\(12\.5px,3\.4vw,15\.5px\)!important/);
-  for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/home-card-concept-v4\.css\?v=20261129-doctor-palette-3/);
+  for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/home-card-concept-v4\.css\?v=20261129-shared-palette-4/);
 });
 
 test('classic card waves have distinct tints and near discharge uses coral',()=>{
@@ -550,7 +550,7 @@ test('staff home places primary role action first and secondary action below rep
  assert.ok(html.indexOf('id="btnParentChats"')<html.indexOf('id="btnMorning"'));
  assert.ok(html.indexOf('id="btnParentPhones"')<html.indexOf('id="tutorPatientsOpen"'));
  assert.ok(html.indexOf('id="tutorPatientsOpen"')<html.indexOf('id="tutorQrCard"'));
- assert.match(main,/if\(staffRole==='doctor'\)\{[\s\S]*?host\.insertBefore\(patients,chat\);host\.append\(chat\)/);
+ assert.doesNotMatch(main,/host\.insertBefore\(patients,chat\)|host\.append\(chat\)/);
  assert.doesNotMatch(html,/id="medsi(?:OpenReportLibrary|ParentDirectoryCard)"/);
  assert.match(settings,/id="medsiOpenReportLibrary" class="medsi-setting-tile/);
  assert.match(settings,/id="medsiParentDirectoryCard" class="medsi-setting-tile/);
@@ -658,11 +658,12 @@ test('all staff home report cards open the existing submission form for each rep
 });
 
 
-test('doctor dashboard alone swaps the existing chat and patient palettes',()=>{
- const css=read('tutors/home-card-concept-v4.css');
- const block=name=>css.match(new RegExp('html\\[data-staff-role="doctor"\\] body\\[data-screen="screenChoose"\\] #screenChoose \\.educator-actions \\.menu-card-'+name+'\\{[^}]+\\}'))[0];
- assert.match(block('patients'),/linear-gradient\(128deg,#55dcb1,#19bfb3\)/);
- assert.match(block('patients'),/%23ccfff0/);
- assert.match(block('chat'),/linear-gradient\(128deg,#ffb99d,#ef8b78\)/);
- assert.match(block('chat'),/%23ffdfce/);
+test('all staff dashboards share the original chat-first order and palette',()=>{
+ const css=read('tutors/home-card-concept-v4.css'),html=read('tutors.html'),main=read('tutors/full-web.js');
+ assert.ok(html.indexOf('id="btnParentChats"')<html.indexOf('id="btnMorning"'));
+ assert.ok(html.indexOf('id="btnParentPhones"')<html.indexOf('id="tutorPatientsOpen"'));
+ assert.doesNotMatch(main,/configureStaffHome|host\.insertBefore\(patients,chat\)/);
+ assert.doesNotMatch(css,/data-staff-role="doctor"/);
+ assert.match(css,/\.menu-card-chat\{background-image:linear-gradient\(128deg,#55dcb1,#19bfb3\)/);
+ assert.match(css,/\.menu-card-patients\{background-image:linear-gradient\(128deg,#ffb99d,#ef8b78\)/);
 });

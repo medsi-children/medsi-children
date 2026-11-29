@@ -411,18 +411,12 @@
   async function openChat(){try{const s=await ensureD1Fresh();overlay.open({type:'medsi:chat-overlay',action:'open',role:'educator',session:s})}catch(e){alert(String(e&&e.message||e))}}
   async function refreshUnreadBadge(){const badge=$('newParentMsgBanner');if(!d1Session||!window.MedsiOverlayTransport){badge.classList.add('hidden');return}try{const res=await MedsiOverlayTransport.chats(d1Session,'unread');const chats=Array.isArray(res&&res.chats)?res.chats:[];badge.classList.toggle('hidden',!chats.some(x=>!!x.hasUnread))}catch(_){badge.classList.add('hidden')}}
 
-  function configureStaffHome(){
-    if(staffRole==='doctor'){
-      const patients=$('tutorPatientsOpen'),chat=$('btnParentChats'),host=patients.parentElement;
-      host.insertBefore(patients,chat);host.append(chat);
-    }
-  }
   function startApp(){
     if(document.body.dataset.started==='1'){showMenu();return}
     if(!window.MedsiChatOverlay||typeof MedsiChatOverlay.create!=='function'||!window.MedsiEducatorOverlayChat||typeof MedsiEducatorOverlayChat.mount!=='function')throw new Error('UI_MODULE_UNAVAILABLE');
     window.MEDSI_APP_BASE_URL=APP_BASE_URL;
     overlay=window.MedsiChatOverlay.create({frameId:'__no_iframe__',onOpen:(state,api)=>{if(overlayCleanup){try{overlayCleanup()}catch(_){}overlayCleanup=null}if(window.MedsiEducatorOverlayChat)overlayCleanup=MedsiEducatorOverlayChat.mount(api,state)||null},onClose:()=>{if(overlayCleanup){try{overlayCleanup()}catch(_){}overlayCleanup=null}showMenu()}});
-    configureStaffHome();document.body.dataset.started='1';
+    document.body.dataset.started='1';
     showMenu();prewarmParents()
   }
 

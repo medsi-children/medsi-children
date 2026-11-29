@@ -107,7 +107,7 @@ test('push ordering survives dismissal and service worker restarts with IndexedD
 test('worker registration version is refreshed on both parent and educator screens',()=>{
   const root=require('node:path').join(__dirname,'..');
   const read=relative=>fs.readFileSync(require('node:path').join(root,relative),'utf8');
-  assert.match(read('notify-client.js'),/sw\.js\?v=20261124-chat-order-1/);
-  assert.match(read('index.html'),/notify-client\.js\?v=20261124-chat-order-1/);
-  assert.match(read('tutors.html'),/notify-client\.js\?v=20261124-chat-order-1/);
+  assert.match(read('notify-client.js'),/sw\.js\?v=20261129-staff-push-2/);
+  assert.match(read('index.html'),/notify-client\.js\?v=20261129-staff-push-2/);
+  assert.match(read('tutors.html'),/notify-client\.js\?v=20261129-staff-push-2/);
 });

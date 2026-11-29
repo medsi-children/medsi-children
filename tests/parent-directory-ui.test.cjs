@@ -11,7 +11,7 @@ test('educator home tile opens private archive with search and independent delet
   const styles=read('tutors/parent-directory.css');
   assert.match(html,/\/tutors\/parent-directory\.js\?v=20261129-admin-1/);
   assert.match(html,/\/tutors\/parent-directory\.css\?v=20261117-clean-cards-1/);
-  assert.match(html,/next-settings\.js\?v=20261129-calendar-editor-2/);
+  assert.match(html,/next-settings\.js\?v=20261129-staff-push-2/);
   assert.equal((settings.match(/class="medsi-setting-tile/g)||[]).length,6);
   assert.match(settings,/id="medsiParentDirectoryCard" class="medsi-setting-tile/);
   assert.doesNotMatch(html,/id="medsiParentDirectoryCard"/);

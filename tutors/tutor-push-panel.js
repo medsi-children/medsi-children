@@ -1,5 +1,4 @@
 (function(){
-  if((window.MedsiStaffRole||'educator')!=='educator')return;
   const APP_BASE_URL='';
   const PUSH_SERVICE_URL=window.location.origin+'/push';
   let pushReady=false,pushLoading=false;
@@ -22,7 +21,7 @@
     pushLoading=true;
     const s=document.createElement('script');
     s.async=false;
-    s.src='/notify-client.js?v=20261117-device-test-1';
+    s.src='/notify-client.js?v=20261129-staff-push-2';
     s.onload=()=>{pushLoading=false;initPush()};
     s.onerror=()=>{pushLoading=false};
     document.head.appendChild(s);

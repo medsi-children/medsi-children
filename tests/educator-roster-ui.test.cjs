@@ -30,7 +30,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
   assert.match(html,/next-settings\.css\?v=20261129-calendar-editor-2/);
-  assert.match(html,/next-settings\.js\?v=20261129-calendar-editor-2/);
+  assert.match(html,/next-settings\.js\?v=20261129-staff-push-2/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -352,7 +352,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261129-calendar-editor-2/);
+  assert.match(html,/next-settings\.js\?v=20261129-staff-push-2/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -599,4 +599,21 @@ test('staff home uses the approved calendar summary and universal subtitle for e
  assert.doesNotMatch(main,/subtitle\.textContent=/);
  assert.match(calendar,/Сегодня есть события/);assert.match(calendar,/Сегодня нет событий/);assert.match(calendar,/summary\.hidden=!items\.length/);
  assert.match(css,/\.ward-calendar-summary\[hidden\]\{display:none!important/);
+});
+
+test('all staff settings preserve the push tile and do not add a logout tile',async()=>{
+ const settings=read('tutors/next-settings.js'),main=read('tutors/full-web.js'),panel=read('tutors/tutor-push-panel.js'),auth=read('tutors/push-auth.js');
+ assert.doesNotMatch(settings,/Выйти из панели|medsiPushCard'\)\.classList\.add\('hidden'\)|\['medsiPushCard',/);
+ assert.match(main,/if\(manage\)\{refreshSettings\(\);refreshDeletionJobs\(\)\}updatePushControl\(\)/);
+ assert.doesNotMatch(panel,/MedsiStaffRole.*return/);
+ for(const role of ['educator','doctor','psychologist','administrator']){
+  const requests=[],window={MedsiStaffRole:role,location:{origin:'https://example.test'},fetch:async(input,init)=>{requests.push({input,body:JSON.parse(init.body)});return {ok:true}}};
+  const key='medsi_tutor_session_v1'+(role==='educator'?'':'_'+role);
+  new Function('window','localStorage','URL',auth)(window,{getItem:k=>k===key?'synthetic-role-token':null},URL);
+  await window.fetch('/push/subscribe',{body:JSON.stringify({role:'educator'})});
+  await window.fetch('/push/unsubscribe',{body:JSON.stringify({role:'educator'})});
+  await window.fetch('https://other.test/push/subscribe',{body:JSON.stringify({role:'educator'})});
+  assert.equal(requests[0].body[role==='educator'?'tutorToken':'staffSession'],'synthetic-role-token');
+  assert.deepEqual(requests[0].body,requests[1].body);assert.deepEqual(requests[2].body,{role:'educator'});
+ }
 });

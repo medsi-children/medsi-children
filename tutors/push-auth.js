@@ -1,7 +1,8 @@
 (function(){
   'use strict';
-  if((window.MedsiStaffRole||'educator')!=='educator')return;
-  const TUTOR_KEY='medsi_tutor_session_v1';
+  const staffRole=window.MedsiStaffRole||'educator';
+  const specialist=['doctor','psychologist','administrator'].includes(staffRole);
+  const TUTOR_KEY='medsi_tutor_session_v1'+(specialist?'_'+staffRole:'');
   const nativeFetch=window.fetch.bind(window);
   function tutorToken(){
     try{return String(localStorage.getItem(TUTOR_KEY)||'').trim()}catch(_){return''}
@@ -18,7 +19,7 @@
         const body=JSON.parse(init.body);
         if(String(body?.role||'').toLowerCase()==='educator'){
           const token=tutorToken();
-          if(token)return nativeFetch(input,{...init,body:JSON.stringify({...body,tutorToken:token})});
+          if(token)return nativeFetch(input,{...init,body:JSON.stringify({...body,...(specialist?{staffSession:token}:{tutorToken:token})})});
         }
       }
     }catch(_){/* leave original request unmodified */}

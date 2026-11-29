@@ -20,7 +20,7 @@
   function mount({request,loadPatients,patientsReady}){
     const host=document.querySelector('#screenChoose .educator-actions');
     if(!host)return null;
-    let selected=today(),month=selected.slice(0,7),patients=[],opened=false,busy=false,manualBusy=false,form=null;
+    let selected=today(),month=selected.slice(0,7),patients=[],opened=false,activated=false,manualBusy=false,form=null;
     const cache=new Map(),pending=new Map(),failed=new Set();
     let lastDay=today();
     const card=button('ward-calendar-card','',open);
@@ -124,12 +124,14 @@
       pending.set(target,job);return job;
     }
     function changeMonth(delta){
-      month=shiftMonth(month,delta);
+      const target=shiftMonth(month,delta);
+      if(target<'2000-01'||target>'2100-12')return;
+      month=target;
       selected=month===today().slice(0,7)?today():month+'-01';
       render();void refresh(month);
     }
     function open(){
-      if(opened)return;opened=true;selected=today();month=selected.slice(0,7);
+      if(opened)return;activated=true;opened=true;selected=today();month=selected.slice(0,7);
       document.getElementById('frame').inert=true;document.body.dataset.screen='screenCalendar';
       screen.classList.remove('hidden');screen.focus({preventScroll:true});render();
       void refresh(month);void loadPatients();
@@ -190,13 +192,13 @@
     }
     renderCard();
     setInterval(()=>{
-      if(document.hidden)return;
+      if(!activated||document.hidden)return;
       if(today()!==lastDay){lastDay=today();renderCard();void refresh(lastDay.slice(0,7))}
       if(opened||document.body.dataset.screen==='screenChoose'){
         void refresh(opened?month:today().slice(0,7));void loadPatients();
       }
     },60000);
-    return Object.freeze({warm:()=>refresh(today().slice(0,7)),setPatients:rows=>{patients=Array.isArray(rows)?rows:[];renderCard();render()}});
+    return Object.freeze({warm:()=>{activated=true;return refresh(today().slice(0,7))},setPatients:rows=>{patients=Array.isArray(rows)?rows:[];renderCard();render()}});
   }
   window.MedsiWardCalendar=Object.freeze({mount});
 })();

@@ -117,6 +117,7 @@
           const data=await request('/calendar?month='+encodeURIComponent(target));
           if(!Array.isArray(data.events))throw Error('Calendar unavailable');
           cache.set(target,data.events);failed.delete(target);
+          while(cache.size>24)cache.delete(cache.keys().next().value);
         }catch{failed.add(target)}
         finally{renderCard();render()}
       })().finally(()=>pending.delete(target));
@@ -176,6 +177,7 @@
         try{
           await request(deleting?'/calendar/delete':'/calendar',{body:deleting?{id,revision:event.revision}:
             {id,revision:event?.revision||'',title:name.value.trim(),category:kind.value,start:start.value,end:end.value,annual:annual.checked}});
+          await Promise.allSettled([...pending.values()]);
           cache.clear();manualBusy=false;dialog.close();
           await Promise.all([...new Set([month,today().slice(0,7)])].map(refresh));
         }catch(e){error.textContent=e.message||'Не удалось сохранить событие.'}
@@ -190,7 +192,9 @@
     setInterval(()=>{
       if(document.hidden)return;
       if(today()!==lastDay){lastDay=today();renderCard();void refresh(lastDay.slice(0,7))}
-      else if(opened)void refresh(month);
+      if(opened||document.body.dataset.screen==='screenChoose'){
+        void refresh(opened?month:today().slice(0,7));void loadPatients();
+      }
     },60000);
     return Object.freeze({warm:()=>refresh(today().slice(0,7)),setPatients:rows=>{patients=Array.isArray(rows)?rows:[];renderCard();render()}});
   }

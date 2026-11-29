@@ -69,27 +69,6 @@
           has(window.MedsiChatGallery,'render')&&has(window.MedsiChatListUI,'install')&&
           has(window.MedsiComposerUI,'install')&&!!window.MedsiQuickReplies;
       }
-      function loadOptional(src,next,attempt){
-        var script=document.createElement('script');
-        script.async=true;
-        script.onload=function(){if(next)next()};
-        script.onerror=function(){
-          script.remove();
-          if(!attempt)setTimeout(function(){loadOptional(src,next,1)},2000);
-        };
-        script.src=src;
-        document.head.appendChild(script);
-      }
-      var assistantStarted=false;
-      function startAssistant(){
-        if(assistantStarted)return;
-        assistantStarted=true;
-        // Start as soon as the menu DOM exists, alongside the deferred core
-        // scripts. Neither the assistant nor its retry can block core startup.
-        loadOptional('/tutors/assistant.js?v=20261105-interface-2',function(){
-          if(window.MedsiTutorAssistant)loadOptional('/parents/smart-bot-widget.js?v=20261128-therapy-report-kind-1');
-        });
-      }
       function finish(){
         if(!domReady||started())return;
         if(!launch||failed||!coreAvailable()){recover();return}
@@ -99,7 +78,7 @@
         ready=true;resetAttempts();
         launch();
       }
-      window.MedsiTutorBoot={start:function(callback){launch=callback;finish()},startAssistant:startAssistant};
+      window.MedsiTutorBoot={start:function(callback){launch=callback;finish()}};
       window.addEventListener('error',function(event){
         var node=event.target;
         if(started()||!node)return;
@@ -138,7 +117,8 @@
   <link rel="stylesheet" href="/chat-overlay/chat-peek.css?v=20261020-3">
   <link rel="stylesheet" href="/tutors/phone-cards-ui.css?v=20261105-no-delete-2">
   <link rel="stylesheet" href="/parents/bot-character.css?v=20261003-2">
-  <link rel="stylesheet" href="/parents/smart-bot-widget.css?v=20261005-1">
+  <link rel="stylesheet" href="/parents/mascot.css?v=20261129-staff-1">
+  <script defer src="/parents/mascot.js?v=20261129-staff-1"></script>
   <link rel="stylesheet" href="/tutors/assistant.css?v=20261015-no-context-assistant-1">
   <link rel="stylesheet" href="/tutors/qr-code.css?v=20261005-3">
   <link rel="stylesheet" href="/tutors/next-settings.css?v=20261129-copy-roster-template-1">
@@ -146,8 +126,6 @@
   <link rel="stylesheet" href="/tutors/report-clarify.css?v=20261110-single-question-2">
   <link rel="stylesheet" href="/tutors/home-card-concept-v4.css?v=20261129-staff-1">
   <link rel="stylesheet" href="/tutors/shared-patients.css?v=20261129-staff-1">
-  <link rel="preload" as="script" href="/tutors/assistant.js?v=20261105-interface-2">
-  <link rel="preload" as="script" href="/parents/smart-bot-widget.js?v=20261128-therapy-report-kind-1">
   <link rel="preload" as="image" href="/parents/blob.webp" fetchpriority="high">
   <link rel="preload" as="image" href="/tutors/medsi-bot-qr.svg" fetchpriority="high">
   <style>
@@ -219,7 +197,7 @@
         <section id="screenChoose">
 
           <div class="educator-start-brand">
-            <div id="medsiAssistantLogo" class="medsi-assistant-logo" aria-label="Медси Бот"></div>
+            <div id="medsiAssistantLogo" class="medsi-assistant-logo" aria-hidden="true"><div class="medsi-bot-dock medsi-bot-dock--brand"><div class="medsi-bot-launcher"><span class="medsi-bot-scale"><span class="medsi-character"><span class="medsi-character-glow"></span><img class="medsi-character-body" src="/parents/blob.webp" fetchpriority="high" alt=""><span class="medsi-character-eyes"><i class="medsi-character-eye"></i><i class="medsi-character-eye"></i></span></span></span></div></div></div>
             <h1 class="educator-start-title">Медси Бот</h1>
             <p class="educator-start-subtitle">Панель воспитателей для отчётов, телефонов родителей и чатов</p>
           </div>
@@ -322,7 +300,6 @@
     <img src="/tutors/medsi-bot-qr.svg" alt="QR-код для подключения Медси Бота родителями">
   </div>
 
-  <script>window.MedsiTutorBoot.startAssistant();</script>
   <script defer src="/tutors/report-validation.js?v=20261125-age-heading-1"></script>
   <script defer src="/tutors/qr-code.js?v=20261005-1"></script>
   <script defer src="/tutors/report-clarify.js?v=20261110-single-question-2"></script>

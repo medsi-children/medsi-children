@@ -17,7 +17,9 @@
   const shiftMonth=(month,delta)=>{const date=new Date(month+'-01T00:00:00Z');date.setUTCMonth(date.getUTCMonth()+delta);return date.toISOString().slice(0,7)};
   const dayCount=month=>new Date(shiftMonth(month,1)+'-01T00:00:00Z').getTime()/86400000-new Date(month+'-01T00:00:00Z').getTime()/86400000;
   function calendarChildName(value){
-    const name=String(value||'').trim().replace(/\s+/gu,' ');
+    const name=String(value||'').trim().replace(/\s+/gu,' ')
+      .replace(/(?:\s*[,;]\s*|\s+|\s*\(\s*)\d{1,2}\s*(?:год(?:а)?|лет|л\.?)?\s*\)?$/u,'')
+      .replace(/(?:\s*[,;]\s*|\s+|\s*\(\s*)\d{1,2}[./-]\d{1,2}[./-]\d{4}\s*\)?$/u,'').trim();
     const words=name.split(' ');
     // Preserve surname and given name; remove a recognisable final patronymic only.
     if(words.length>=3&&/(?:ович|евич|ич|овна|евна|ична|инична)$/iu.test(words.at(-1)))words.pop();

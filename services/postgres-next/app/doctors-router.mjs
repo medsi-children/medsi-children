@@ -21,8 +21,8 @@ export function createDoctorsRouter(services, env) {
   const roster=services.doctorsRoster || createDoctorsRoster(services.sql,env);
   const calendar=services.wardCalendar||(services.sql?.begin?createWardCalendar(services.sql):null);
   const run=fn=>async(req,res)=>{
-    try {return res.json(await fn(req,res));}
-    catch {return fail(res,503,'Сервис временно недоступен.');}
+    try {const result=await fn(req,res);if(!res.headersSent)return res.json(result);}
+    catch {if(!res.headersSent)return fail(res,503,'Сервис временно недоступен.');}
   };
   router.use((_req,res,next)=>{res.set('Cache-Control','no-store');next();});
   router.use(express.json({limit:'1mb'}));

@@ -12,15 +12,17 @@ async function fixture() {
       'parent-a':{role:'parent',phone10:'9000000001'},
       'parent-b':{role:'parent',phone10:'9000000002'},
       'educator':{role:'educator',phone10:''},
+      'doctor':{role:'doctor',phone10:''},
+      'psychologist':{role:'psychologist',phone10:''},
       'preview':{role:'parent',phone10:'9000000001',preview:true}
     })[token]||null
   };
   const services={
     sessions,
-    chatStore:{send:async()=>{calls.push({op:'send'});return {status:'created',messageKey:'synthetic-message'}}},
+    chatStore:{send:async(payload)=>{calls.push({op:'send',payload});return {status:'created',messageKey:'synthetic-message'}}},
     chatOperations:{markRead:async(role,phone)=>{calls.push({role,phone});return {ok:true}}},
     reportReader:{markRead:async()=>{calls.push({op:'report-read'});return {ok:true}}},
-    reports:{},dashboard:{},roster:{},reportEdits:{},nameVariants:{},passkeys:{},
+    reports:{submit:async payload=>{calls.push({op:'report',payload});return {ok:true}},preview:async()=>({ok:true})},dashboard:{readForEducator:async()=>({ok:true})},roster:{},reportEdits:{},nameVariants:{},passkeys:{},
     reportHistoryReview:{list:async()=>({ok:true,items:[]}),assign:async payload=>{calls.push({op:'history-assign',payload});return {ok:true,assigned:true}}},
     parentRegistration:{},parentAccess:{},parentDeletion:{},push:{}
   };
@@ -104,4 +106,28 @@ test('only an educator can list or assign historical report blocks',async()=>{
     assert.equal(assigned.status,200);assert.equal(assigned.body.assigned,true);
     assert.equal(f.calls.filter(x=>x.op==='history-assign').length,1);
   }finally{await f.close();}
+});
+
+test('specialist API uses verified author roles and forbids privileged educator writes',async()=>{
+ const f=await fixture();
+ const req=async(token,path,body)=>{const r=await fetch(f.base+'/lab/'+path,{method:body?'POST':'GET',headers:{'X-Medsi-Chat-Session':token,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,body:await r.json()}};
+ try{
+  for(const role of ['doctor','psychologist']){
+   assert.equal((await req(role,'admin/reports/dashboard')).status,200);
+   for(const path of ['parent-delete','admin/roster/edit','admin/reports/edit','broadcast/send','parent-preview'])assert.equal((await req(role,path,{})).status,401,path);
+   assert.equal((await req(role,'admin/name-variants')).status,401);
+   assert.equal((await req(role,'report-submit',{reportType:'morning',text:'synthetic'})).status,403);
+   assert.equal((await req(role,'admin/reports/raw',{kind:'evening',text:'synthetic'})).status,403);
+   const sent=await req(role,'messages',{phone:'9000000001',side:'educator',senderRole:'educator',type:'text',text:'synthetic',clientMessageId:'synthetic-0001'});
+   assert.equal(sent.status,200);
+   assert.equal(sent.body.message.senderRole,role);
+   assert.equal(f.calls.at(-1).payload.senderRole,role);
+  }
+  assert.equal((await req('doctor','report-submit',{reportType:'psychology',text:'synthetic'})).status,403);
+  assert.equal((await req('psychologist','report-submit',{reportType:'psychology',text:'synthetic'})).status,200);
+  assert.equal((await req('psychologist','admin/reports/raw',{kind:'psychology',text:'synthetic'})).status,200);
+  assert.equal((await req('parent-a','messages',{phone:'9000000001',side:'educator',senderRole:'doctor',text:'synthetic'})).status,403);
+  assert.equal((await req('parent-a','messages',{phone:'9000000001',side:'parent',senderRole:'doctor',text:'synthetic'})).status,200);
+  assert.equal(f.calls.at(-1).payload.senderRole,'parent');
+ }finally{await f.close()}
 });

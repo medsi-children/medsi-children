@@ -10,6 +10,15 @@
   };
   const entry=new URLSearchParams(location.search);
   const fromTutors=entry.get('view')==='patients'&&entry.get('from')==='tutors';
+  const embedded=fromTutors&&entry.get('embedded')==='1'&&window.parent!==window;
+  function patientEntryReady(){
+    document.documentElement.removeAttribute('data-patient-entry');
+    if(embedded)window.parent.postMessage('medsi-patients-ready',location.origin);
+  }
+  function leavePatientEntry(){
+    if(embedded)window.parent.postMessage('medsi-patients-close',location.origin);
+    else location.replace('/tutors');
+  }
   let screen='screenChoose';
   const titles={screenChoose:'Медси Бот',screenPhones:'Телефоны родителей',screenPatients:'Список пациентов',screenTherapy:'Психотерапия'};
   function setStatus(name,message){
@@ -107,17 +116,23 @@
     }
   }
   window.MedsiDoctors={request};
-  function enter(){
-    hidden('tutorAuthGate',true);
-    hidden('doctorWorkspace',false);
+  async function enter(){
     if(fromTutors){
       id('patientBack').setAttribute('aria-label','В панель воспитателей');
+      // The list and its error/empty state are prepared before any reveal.
+      await loadPatients();
+      hidden('tutorAuthGate',true);
+      hidden('doctorWorkspace',false);
       show('screenPatients');
-      loadPatients();
-    }else show('screenChoose');
+      patientEntryReady();
+    }else{
+      hidden('tutorAuthGate',true);
+      hidden('doctorWorkspace',false);
+      show('screenChoose');
+    }
   }
   async function restore(){
-    try{await request('/session');enter();}
+    try{await request('/session');await enter();}
     catch(error){
       if(fromTutors){
         hidden('authForm',true);
@@ -127,6 +142,7 @@
         hidden('authRetry',false);
         hidden('patientEntryBack',false);
         id('authChecking').querySelector('.boot-spinner').classList.add('hidden');
+        patientEntryReady();
         return;
       }
       if(error.status===401){hidden('authChecking',true);hidden('authForm',false);return;}
@@ -446,7 +462,7 @@
   };
   document.querySelectorAll('[data-home]').forEach(button=>{
     button.onclick=()=>{
-      if(fromTutors&&button.id==='patientBack'){location.replace('/tutors');return}
+      if(fromTutors&&button.id==='patientBack'){leavePatientEntry();return}
       show('screenChoose');
     };
   });
@@ -476,7 +492,7 @@
     hidden('therapyDone',true);hidden('therapyForm',false);show('screenChoose');
   };
   if(fromTutors){
-    id('patientEntryBack').onclick=()=>location.replace('/tutors');
+    id('patientEntryBack').onclick=leavePatientEntry;
     hidden('authForm',true);
     hidden('patientEntryBack',false);
     id('tutorAuthGate').querySelector('.auth-subtitle').textContent='Список пациентов';

@@ -36,7 +36,7 @@ export function wardEventOccurrence(event,month){
     {...event,occurrenceStart:event.start,occurrenceEnd:event.end}:null;
 }
 const map=row=>({id:row.event_id,title:row.title,category:row.category,start:row.start_date,end:row.end_date,
-  annual:row.annual===true,icon:row.icon||'',revision:String(row.revision)});
+  annual:row.annual===true,icon:row.icon||'',revision:String(row.revision),...(row.staff_role&&row.staff_name?{staffRole:row.staff_role,staffName:row.staff_name}:{})});
 const SHIFT_ROLES=['nurse','psychologist','educator','night','doctor'];
 const RECURRING_STAFF_ROLES=['psychologist','night','doctor'];
 // Off-days use JS weekday numbers (Sun=0). Keep each specialty independently replaceable by a future table source.
@@ -60,6 +60,7 @@ export function defaultStaffShifts(day){
   const working=list=>list.filter(([,off])=>!off.includes(weekday)).map(([name])=>name);
   return {doctor:working(DOCTOR_OFF),psychologist:working(PSYCHOLOGIST_OFF),night:[cycle===1||cycle===2?'Аня':'Настя']};
 }
+const staffKey=value=>String(value||'').normalize('NFC').toLocaleLowerCase('ru').replace(/[.\s]+/gu,'');
 const EDUCATOR_SHIFT_TYPES=new Set(['morning','midday','evening','double','']);
 // Recurring weekly educator roster, indexed by UTC weekday of the Moscow calendar date.
 const EDUCATOR_WEEK=[
@@ -119,36 +120,44 @@ export function createWardCalendar(sql){
   const prepare=()=>schema||=(sql`CREATE TABLE IF NOT EXISTS ward_calendar_events (
     event_id text PRIMARY KEY,title text NOT NULL,category text NOT NULL,
     start_date text NOT NULL,end_date text NOT NULL,annual boolean NOT NULL,
-    revision text NOT NULL,created_by text NOT NULL,icon text NOT NULL DEFAULT '')`.then(()=>sql`ALTER TABLE ward_calendar_events ADD COLUMN IF NOT EXISTS icon text NOT NULL DEFAULT ''`).catch(error=>{schema=null;throw error}));
+    revision text NOT NULL,created_by text NOT NULL,icon text NOT NULL DEFAULT '',staff_role text,staff_name text)`.then(()=>sql`ALTER TABLE ward_calendar_events ADD COLUMN IF NOT EXISTS icon text NOT NULL DEFAULT ''`).then(()=>sql`ALTER TABLE ward_calendar_events ADD COLUMN IF NOT EXISTS staff_role text`).then(()=>sql`ALTER TABLE ward_calendar_events ADD COLUMN IF NOT EXISTS staff_name text`).catch(error=>{schema=null;throw error}));
   async function list(month){
     const [first,last]=monthRange(month);await prepare();
-    const [rows]=await sql`SELECT event_id,title,category,start_date,end_date,annual,revision,icon
+    const [rows]=await sql`SELECT event_id,title,category,start_date,end_date,annual,revision,icon,staff_role,staff_name
       FROM ward_calendar_events WHERE annual=true OR (start_date<=${last} AND end_date>=${first})
       ORDER BY start_date,title,event_id LIMIT 2001`;
     if(rows.length>2000)throw Error('CALENDAR_LIMIT');
-    return {ok:true,month,events:rows.map(map).map(event=>wardEventOccurrence(event,month)).filter(Boolean)};
+    const occurrences=rows.map(map).map(event=>wardEventOccurrence(event,month)).filter(Boolean);
+    return {ok:true,month,events:occurrences.filter(e=>e.category!=='vacation'),vacations:occurrences.filter(e=>e.category==='vacation')};
   }
   async function save(input,actor){
     if(!['educator','doctor','psychologist','administrator'].includes(actor))throw Error('INVALID_CALENDAR_ROLE');
-    const event=validateWardEvent(input),id=String(input?.id||''),revision=String(input?.revision||'');
+    const staffRole=input?.category==='vacation'?String(input?.staffRole||''):'';
+    const staffName=input?.category==='vacation'?String(input?.staffName||'').trim():'';
+    if(input?.category==='vacation'){
+      if(!SHIFT_ROLES.includes(staffRole)||!staffName)throw Error('INVALID_CALENDAR_EVENT');
+      const directory=await staffDirectory();
+      if(!directory.staff[staffRole].some(name=>staffKey(name)===staffKey(staffName)))throw Error('INVALID_CALENDAR_EVENT');
+    }
+    const event=validateWardEvent(input?.category==='vacation'?{...input,title:staffName,icon:''}:input),id=String(input?.id||''),revision=String(input?.revision||'');
     if(!ID.test(id)||revision&&!ID.test(revision))throw Error('INVALID_CALENDAR_EVENT');
     await prepare();
     return sql.begin({isolation:'serializableReadWrite',idempotent:true},async tx=>{
-      const [[old]]=await tx`SELECT event_id,title,category,start_date,end_date,annual,revision,icon
+      const [[old]]=await tx`SELECT event_id,title,category,start_date,end_date,annual,revision,icon,staff_role,staff_name
         FROM ward_calendar_events WHERE event_id=${id} FOR UPDATE`;
       if(old){
         const saved=map(old);
         // Old clients omit icon; retain the saved manual preference in that case.
         if(input.icon===undefined)event.icon=saved.icon;
-        if(['title','category','start','end','annual','icon'].every(k=>saved[k]===event[k]))return {ok:true,event:saved};
+        if(['title','category','start','end','annual','icon'].every(k=>saved[k]===event[k])&&(saved.staffRole||'')===staffRole&&(saved.staffName||'')===staffName)return {ok:true,event:saved};
         if(!revision||revision!==saved.revision)throw Error('CALENDAR_CONFLICT');
       }else if(revision)throw Error('CALENDAR_CONFLICT');
       const next=randomUUID();
-      await tx`INSERT INTO ward_calendar_events(event_id,title,category,start_date,end_date,annual,revision,created_by,icon)
-        VALUES(${id},${event.title},${event.category},${event.start},${event.end},${event.annual},${next},${actor},${event.icon})
+      await tx`INSERT INTO ward_calendar_events(event_id,title,category,start_date,end_date,annual,revision,created_by,icon,staff_role,staff_name)
+        VALUES(${id},${event.title},${event.category},${event.start},${event.end},${event.annual},${next},${actor},${event.icon},${staffRole||null},${staffName||null})
         ON CONFLICT(event_id) DO UPDATE SET title=EXCLUDED.title,category=EXCLUDED.category,
-          start_date=EXCLUDED.start_date,end_date=EXCLUDED.end_date,annual=EXCLUDED.annual,revision=EXCLUDED.revision,icon=EXCLUDED.icon`;
-      return {ok:true,event:{id,...event,revision:next}};
+          start_date=EXCLUDED.start_date,end_date=EXCLUDED.end_date,annual=EXCLUDED.annual,revision=EXCLUDED.revision,icon=EXCLUDED.icon,staff_role=EXCLUDED.staff_role,staff_name=EXCLUDED.staff_name`;
+      return {ok:true,event:{id,...event,revision:next,...(staffRole?{staffRole,staffName}:{})}};
     });
   }
   async function remove(input){
@@ -166,22 +175,54 @@ export function createWardCalendar(sql){
   let shiftSchema;
   const prepareShift=()=>shiftSchema||=(sql`CREATE TABLE IF NOT EXISTS ward_staff_shifts (
     shift_date text PRIMARY KEY,names_json text NOT NULL,revision text NOT NULL,updated_by text NOT NULL,educator_shifts_json text,staff_overrides_json text)`.then(()=>sql`ALTER TABLE ward_staff_shifts ADD COLUMN IF NOT EXISTS educator_shifts_json text`).then(()=>sql`ALTER TABLE ward_staff_shifts ADD COLUMN IF NOT EXISTS staff_overrides_json text`).catch(error=>{shiftSchema=null;throw error}));
+  async function staffDirectory(){
+    await prepareShift();
+    const staff=Object.fromEntries(SHIFT_ROLES.map(role=>[role,new Map()]));
+    const add=(role,name)=>{if(typeof name==='string'&&name.trim()&&!staff[role].has(staffKey(name)))staff[role].set(staffKey(name),name)};
+    for(const [name] of DOCTOR_OFF)add('doctor',name);
+    for(const [name] of PSYCHOLOGIST_OFF)add('psychologist',name);
+    for(const day of EDUCATOR_WEEK)for(const [name] of day)add('educator',name);
+    for(const name of ['Аня','Настя'])add('night',name);
+    const [rows]=await sql`SELECT DISTINCT names_json FROM ward_staff_shifts`;
+    for(const row of rows){
+      const names=JSON.parse(row.names_json);
+      for(const role of SHIFT_ROLES)for(const name of names[role]||[])add(role,name);
+    }
+    return {ok:true,staff:Object.fromEntries(SHIFT_ROLES.map(role=>[role,[...staff[role].values()].sort((a,b)=>a.localeCompare(b,'ru'))]))};
+  }
+  async function activeVacations(day,db=sql){
+    const [rows]=await db`SELECT staff_role,staff_name FROM ward_calendar_events WHERE category='vacation' AND start_date<=${day} AND end_date>=${day} AND staff_role IS NOT NULL AND staff_name IS NOT NULL`;
+    return rows.filter(row=>SHIFT_ROLES.includes(row.staff_role));
+  }
+  function projectShift(day,revision,names,educatorShifts,vacations){
+    const absent=(role,name)=>vacations.some(v=>v.staff_role===role&&staffKey(v.staff_name)===staffKey(name));
+    return {ok:true,day,revision,
+      names:Object.fromEntries(SHIFT_ROLES.map(role=>[role,names[role].filter(name=>!absent(role,name))])),
+      educatorShifts:educatorShifts.filter(e=>!absent('educator',e.name)),
+      plannedNames:names,plannedEducatorShifts:educatorShifts};
+  }
   async function getShift(day){
     if(!calendarDate(day))throw Error('INVALID_SHIFT');
-    await prepareShift();
+    await Promise.all([prepareShift(),prepare()]);
     const [[row]]=await sql`SELECT names_json,revision,educator_shifts_json,staff_overrides_json FROM ward_staff_shifts WHERE shift_date=${day}`;
     const {names,educatorShifts}=resolveShiftRow(day,row);
-    return {ok:true,day,revision:row?.revision||'',names,educatorShifts};
+    return projectShift(day,row?.revision||'',names,educatorShifts,await activeVacations(day));
   }
   async function saveShift(input,actor){
     if(!['educator','doctor','psychologist','administrator'].includes(actor))throw Error('INVALID_SHIFT');
     const {day,names,revision,educatorShifts:provided}=validateWardShift(input);
-    await prepareShift();
+    await Promise.all([prepareShift(),prepare()]);
     return sql.begin({isolation:'serializableReadWrite',idempotent:true},async tx=>{
       const [[old]]=await tx`SELECT names_json,revision,educator_shifts_json,staff_overrides_json FROM ward_staff_shifts WHERE shift_date=${day} FOR UPDATE`;
       if((old?.revision||'')!==revision)throw Error('SHIFT_CONFLICT');
       const current=resolveShiftRow(day,old);
-      const educatorShifts=provided??names.educator.map(name=>({name,shift:current.educatorShifts.find(e=>e.name===name)?.shift||''}));
+      const vacations=await activeVacations(day,tx);
+      const absent=(role,name)=>vacations.some(v=>v.staff_role===role&&staffKey(v.staff_name)===staffKey(name));
+      // Keep hidden planned staff when an older UI submits only its visible roster.
+      if(input.planned!==true){
+        for(const role of SHIFT_ROLES)if(names[role])for(const name of current.names[role])if(absent(role,name)&&!names[role].includes(name))names[role].push(name);
+      }
+      const educatorShifts=names.educator.map(name=>({name,shift:provided?.find(e=>e.name===name)?.shift??current.educatorShifts.find(e=>e.name===name)?.shift??''}));
       // Do not freeze the default roster when changing another specialty.
       // An explicit empty override is distinct from a day with no override.
       const override=JSON.stringify(educatorShifts)===JSON.stringify(defaultEducatorShifts(day))?null:JSON.stringify(educatorShifts);
@@ -195,8 +236,8 @@ export function createWardCalendar(sql){
       await tx`INSERT INTO ward_staff_shifts(shift_date,names_json,revision,updated_by,educator_shifts_json,staff_overrides_json)
         VALUES(${day},${serialized},${next},${actor},${override},${storedStaffOverrides}) ON CONFLICT(shift_date) DO UPDATE SET
         names_json=EXCLUDED.names_json,revision=EXCLUDED.revision,updated_by=EXCLUDED.updated_by,educator_shifts_json=EXCLUDED.educator_shifts_json,staff_overrides_json=EXCLUDED.staff_overrides_json`;
-      return {ok:true,day,names,educatorShifts,revision:next};
+      return projectShift(day,next,names,educatorShifts,vacations);
     });
   }
-  return {list,save,remove,getShift,saveShift};
+  return {list,save,remove,getShift,saveShift,staffDirectory};
 }

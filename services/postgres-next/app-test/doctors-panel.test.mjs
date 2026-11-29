@@ -1113,7 +1113,7 @@ test('calendar persists shared events and rejects stale revisions',{
   const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),database:process.env.PGDATABASE||'postgres',max:2});
   t.after(()=>pool.end());
   const sql=createPostgresSql(pool),calendar=createWardCalendar(sql),id=randomUUID();
-  const input={id,title:'Synthetic event',category:'vacation',start:'2026-11-29',end:'2026-12-02'};
+  const input={id,title:'Synthetic event',category:'other',start:'2026-11-29',end:'2026-12-02'};
   const saved=await calendar.save(input,'educator');
   try{
     assert.equal((await calendar.save(input,'educator')).event.revision,saved.event.revision);
@@ -1275,4 +1275,28 @@ test('staff role overrides remain per-date, preserve hidden nurses and distingui
   assert.deepEqual(legacySaved.names.night,[]);
   assert.deepEqual((await calendar.getShift('2099-12-16')).names.night,defaultStaffShifts('2099-12-16').night);
  }finally{await sql`DELETE FROM ward_staff_shifts WHERE shift_date=${day}`;}
+});
+
+test('staff vacations mask roster without changing planned shifts and remain separate from events',{
+ skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT
+},async t=>{
+ const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),database:process.env.PGDATABASE||'postgres',max:2});
+ t.after(()=>pool.end());
+ const sql=createPostgresSql(pool),calendar=createWardCalendar(sql),day='2098-12-01',id=randomUUID();
+ const initial=await calendar.getShift(day),employee=initial.names.educator[0];
+ try{
+  const directory=await calendar.staffDirectory();
+  assert.ok(directory.staff.educator.includes(employee));
+  const saved=await calendar.save({id,category:'vacation',staffRole:'educator',staffName:employee,start:day,end:'2098-12-07'},'educator');
+  const month=await calendar.list('2098-12');
+  assert.ok(!month.events.some(e=>e.id===id));assert.ok(month.vacations.some(e=>e.id===id));
+  const masked=await calendar.getShift(day);
+  assert.ok(!masked.names.educator.includes(employee));assert.deepEqual(masked.plannedNames,initial.names);
+  const names={...masked.plannedNames,educator:[...masked.plannedNames.educator,'Synthetic replacement']};
+  const educatorShifts=[...masked.plannedEducatorShifts,{name:'Synthetic replacement',shift:'morning'}];
+  const replaced=await calendar.saveShift({day,revision:masked.revision,names,educatorShifts,planned:true},'educator');
+  assert.ok(!replaced.names.educator.includes(employee));assert.ok(replaced.names.educator.includes('Synthetic replacement'));
+  await calendar.remove({id,revision:saved.event.revision});
+  assert.ok((await calendar.getShift(day)).names.educator.includes(employee));
+ }finally{await sql`DELETE FROM ward_calendar_events WHERE event_id=${id}`;await sql`DELETE FROM ward_staff_shifts WHERE shift_date=${day}`;}
 });

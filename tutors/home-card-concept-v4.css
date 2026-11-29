@@ -48,6 +48,7 @@ body[data-screen="screenChoose"] #screenChoose .menu-card-phones{
 /* Shared staff dashboard: icons replace emoji; approved colors remain distinct. */
 #screenChoose .menu-card-title .staff-card-icon{display:inline-block;flex:none;width:23px;height:23px;vertical-align:middle;margin-right:6px}
 #screenChoose .menu-card-title:has(.staff-card-icon){display:flex;align-items:center;gap:2px}
+#screenChoose .menu-card-title .staff-card-icon{pointer-events:none}
 body[data-screen="screenChoose"] #screenChoose .menu-card-chat{background-image:linear-gradient(128deg,#55dcb1,#19bfb3)!important}
 body[data-screen="screenChoose"] #screenChoose .menu-card-patients{background-image:linear-gradient(128deg,#a6dc91,#55b56c)!important;color:white!important;min-height:76px}
 body[data-screen="screenChoose"] #screenChoose .menu-card-reports{background-image:linear-gradient(128deg,#f7bca5,#e68f80)!important;color:white!important}

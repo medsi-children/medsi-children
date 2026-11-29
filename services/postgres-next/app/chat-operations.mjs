@@ -217,10 +217,11 @@ export function createChatOperations(sql) {
           WHERE phone10=${row.phone10} AND message_key=${key}`;
         return {ok:true,reaction:next};
       }
-      if(auth.role!==chatSenderRole(row.side,row.message_key) && !(auth.role==='educator'&&kind==='delete'&&row.side==='parent')) {
+      if(auth.role!=='administrator'&&auth.role!==chatSenderRole(row.side,row.message_key) && !(auth.role==='educator'&&kind==='delete'&&row.side==='parent')) {
         throw new Error('Only own messages can be changed.');
       }
       if(kind==='edit') {
+        if(auth.role==='administrator'&&row.side==='parent')throw new Error('Only own messages can be changed.');
         const text=String(payload.text||'').trim().slice(0,4000);
         if(!text)throw new Error('Text is required.');
         await tx`UPDATE chat_messages SET text=${text},edited_at=${BigInt(Date.now())}

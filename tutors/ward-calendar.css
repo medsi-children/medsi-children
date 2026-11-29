@@ -166,3 +166,14 @@ html:not(:is([data-staff-role="doctor"],[data-staff-view="doctor"])) .ward-shift
 html:not(:is([data-staff-role="doctor"],[data-staff-view="doctor"])) .ward-shift-kind-midday{--shift-tag-fill:#59c59f}
 html:not(:is([data-staff-role="doctor"],[data-staff-view="doctor"])) .ward-shift-kind-evening{--shift-tag-fill:#86bef0}
 html:not(:is([data-staff-role="doctor"],[data-staff-view="doctor"])) .ward-shift-kind-double{--shift-tag-fill:#bba0ea}
+
+/* Independently collapse the day summary; the month remains one tap away. */
+.ward-calendar-card{cursor:default}
+.ward-calendar-card-head{gap:8px}
+.ward-calendar-disclosure{appearance:none;flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:0;border:0;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}
+.ward-calendar-disclosure .ward-calendar-chevron{transition:transform .2s ease;line-height:1}
+.ward-calendar-disclosure[aria-expanded="true"] .ward-calendar-chevron{transform:rotate(90deg)}
+.ward-calendar-open{appearance:none;display:grid;place-items:center;flex:none;width:38px;height:38px;border:1px solid #d7e9eb;border-radius:11px;background:#eff8f9;color:#369da9;cursor:pointer}
+.ward-calendar-open svg{width:21px;height:21px}
+.ward-calendar-open:focus-visible,.ward-calendar-disclosure:focus-visible{outline:2px solid #46b2bd;outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.ward-calendar-disclosure .ward-calendar-chevron{transition:none}}

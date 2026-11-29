@@ -83,3 +83,6 @@ html[data-staff-theme="night"] dialog:not(.staff-theme-dialog){color:#e8edf1;bac
 html[data-staff-theme="night"] :is(.medsi-raw-report,.medsi-child-report-section) :is(h2,h3,h4,p,pre,span,strong){color:#dce6eb}
 html[data-staff-theme="night"] :is(.medsi-source-child-block,.medsi-raw-symbol,.medsi-raw-expand,.medsi-report-copy,.medsi-child-report-pill){background:#344149!important;color:#b8dce0!important;border-color:#46575e!important}
 html[data-staff-theme="night"] :is(.medsi-directory-panel,.medsi-tutor-reports,.ward-calendar-screen) a{color:#9bdde0}
+
+html[data-staff-theme="night"] .ward-calendar-open{background:#33434b;border-color:#475d63;color:#9bdde0}
+html[data-staff-theme="night"] .ward-calendar-mini-event{color:#d3dce4}

@@ -376,14 +376,10 @@
     return wardCalendar;
   }
   function warmPatientPanel(){
-    if(patientWarmTimer||!tutorToken)return;
-    patientWarmTimer=setTimeout(()=>{
-      patientWarmTimer=null;
-      if(document.body.dataset.screen==='screenChoose'){
-        getPatientPanel()?.loadPatients(true);
-        getWardCalendar()?.warm();
-      }
-    },500);
+    if(!tutorToken)return;
+    const calendar=getWardCalendar();
+    calendar?.warm();
+    getPatientPanel()?.loadPatients(true);
   }
   let patientPoll=null;
   function openPatientPanel(){

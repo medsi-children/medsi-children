@@ -440,7 +440,7 @@
     navigate(kind) {
       const actions = { chats: openChat, phones: openPhones, morning: () => openReport('morning'), evening: () => openReport('evening'), psychology: () => openReport('psychology') };
       if (!tutorToken || !actions[kind]) return;
-      MedsiSmartBotWidget.navigate(actions[kind]);
+      actions[kind]();
     }
   });
   window.medsiForgetCachedChatToken=()=>{safeRemove(D1_KEY);d1Session=null;return true};window.medsiLogoutTutor=()=>{clearAuth();location.reload()};const launch=()=>{window.medsiTutorBootReady=true;verifySaved()};if(window.MedsiTutorBoot)window.MedsiTutorBoot.start(launch);else launch();

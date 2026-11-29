@@ -400,7 +400,7 @@ body[data-screen="screenChatThread"] #meta{ display:none; }
   padding-bottom:28px;
 }
 .msg.parent{ align-self:flex-start; background:linear-gradient(135deg,#eefcfd,#e3fafc); border:1px solid rgba(36,211,218,.18); color:#5cb7be; }
-.msg.educator{ align-self:flex-end; background:linear-gradient(135deg,#0fc7ce,#44dbe1); border:1px solid rgba(15,199,206,.32); color:#fff; }
+.msg.educator{ align-self:flex-end; background:linear-gradient(135deg,#10BBC5,#36CDD2); border:1px solid #18BDC7; color:#fff; }
 .msg-author{ font-size:12px; font-weight:600; opacity:.75; margin-bottom:4px; }
 .msg-body{ padding-bottom:0; }
 .msg-time{ position:absolute; right:12px; bottom:8px; font-size:11px; opacity:.78; color:inherit; white-space:nowrap; }
@@ -632,5 +632,8 @@ body[data-screen="screenChatThread"] #meta{ display:none; }
 }
 
 /* Server-authenticated specialist authors. */
-#chatThreadBox .msg.educator[data-sender-role="doctor"]{background:linear-gradient(135deg,#e0f2ff,#d1e8ff)!important;color:#254b70!important}
-#chatThreadBox .msg.educator[data-sender-role="psychologist"]{background:linear-gradient(135deg,#ffe3f0,#fbd5e8)!important;color:#77364f!important}
+#chatThreadBox .msg.educator[data-sender-role="doctor"]{background:linear-gradient(135deg,#569DDD,#7AB9EA)!important;border-color:#60A5E0!important;color:#fff!important}
+#chatThreadBox .msg.educator[data-sender-role="psychologist"]{background:linear-gradient(135deg,#E47BA8,#F09DBD)!important;border-color:#E887AE!important;color:#fff!important}
+
+#chatThreadBox .msg.educator .msg-author{color:#fff;opacity:.9}
+#chatThreadBox .msg.educator .msg-time{color:#fff;opacity:.8}

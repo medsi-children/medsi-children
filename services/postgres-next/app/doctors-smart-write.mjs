@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {allowedSmartPlanWritePath,diskVersion,verifyDiskBytes,diskWritePolicy} from './doctors-disk.mjs';
-import {readPlanDates,updatePlanDischarge} from './doctors-xlsx.mjs';
+import {readPlanDates,updatePlanDischarge,validIsoDate} from './doctors-xlsx.mjs';
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const keyFor=(id,target)=>'doctor-plan-backups/'+hash(JSON.stringify([id,target.path,target.version]))+'.xlsx';
@@ -10,7 +10,7 @@ export function smartWritePolicy(env,storage){
   const p=diskWritePolicy({...env,DOCTORS_DISK_WRITE_ENABLED:'1'},storage);
   return p?.mode==='production'?{...p,scope:hash('smart-v1:'+p.scope)}:null;
 }
-export function createDoctorsSmartWrite({sql,policy,storage,source,root}){
+export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill=false}){
   let prepared;
   const prepare=()=>prepared||=(async()=>{
     await sql`CREATE TABLE IF NOT EXISTS doctor_discharge_changes (
@@ -39,32 +39,57 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root}){
   async function run(patient,plan,owns,stillCurrent){
     if(!policy)return;
     await prepare();
-    await sql.begin({isolation:'serializableReadWrite'},async tx=>{
+    return sql.begin({isolation:'serializableReadWrite'},async tx=>{
       const [[lock]]=await tx`SELECT pg_try_advisory_xact_lock(hashtext(${patient.id})) AS owned`;
-      if(!lock.owned)return;
-      const [[job]]=await tx`SELECT j.* FROM doctor_smart_write_jobs j JOIN doctor_discharge_changes c ON c.id=j.id
-        WHERE j.patient_id=${patient.id} AND j.scope=${policy.scope} AND j.status='pending'
-        AND c.id=(SELECT id FROM doctor_discharge_changes WHERE patient_id=${patient.id} ORDER BY created_at DESC,id DESC LIMIT 1)
-        LIMIT 1`;
-      if(!job)return;
-      const conflict=()=>tx`UPDATE doctor_smart_write_jobs SET status='conflict' WHERE id=${job.id}`;
-      if(patient.episode!==job.admission||job.desired<job.admission)return conflict();
-      if(!plan.writeReady)return;
+      if(!lock.owned)return 'busy';
+      const [[latest]]=await tx`SELECT id,admission,desired,status FROM doctor_discharge_changes
+        WHERE patient_id=${patient.id} ORDER BY created_at DESC,id DESC LIMIT 1`;
+      if(!latest||!patient.registry||!validIsoDate(patient.episode)||latest.admission!==patient.episode||
+        !validIsoDate(latest.desired)||latest.desired<patient.episode)return null;
+      const [[job]]=await tx`SELECT * FROM doctor_smart_write_jobs WHERE id=${latest.id}`;
+      if(!job){
+        // Explicit opt-in: latest manual local date, current stay, fresh targets.
+        // Never replay jobs from old write generations or inferred dates.
+        if(!backfill||latest.status!=='local')return null;
+        if(!plan?.writeReady||!plan.targets?.length)return 'backfillWaiting';
+        if(!await stillCurrent())return 'backfillWaiting';
+        await enqueue(tx,latest.id,patient,latest.desired,plan);
+        return 'backfillQueued';
+      }
+      if(job.scope!==policy.scope)return job.status==='synced'?'synced':'needsReview';
+      if(job.status!=='pending')return job.status;
+      const conflict=async()=>{await tx`UPDATE doctor_smart_write_jobs SET status='conflict' WHERE id=${job.id}`;return 'conflict';};
+      if(patient.episode!==job.admission||job.desired!==latest.desired||job.desired<job.admission)return conflict();
+      if(!plan?.writeReady)return 'pending';
       if(!samePaths(job.targets,plan.targets))return conflict();
-      const staged=[];
+      const staged=[],rebased=[];
       for(const target of job.targets){
         if(!allowedSmartPlanWritePath(root,target.path))return conflict();
         const current=plan.targets.find(t=>t.path===target.path);
         const bytes=await source.download(target.path);
         const version=diskVersion(await source.stat(target.path));
-        if(version!==current.version||!verifyDiskBytes(bytes,version))return;
+        if(version!==current.version||!verifyDiskBytes(bytes,version))return 'pending';
         const dates=readPlanDates(bytes);
         if(!owns(dates.patient)||dates.admission!==job.admission)return conflict();
-        if(dates.discharge===job.desired)continue;
-        if(version!==target.version||dates.discharge!==target.discharge)return conflict();
+        if(dates.discharge===job.desired){rebased.push(target);continue;}
+        if(dates.discharge!==target.discharge)return conflict();
         let next;
         try{next=updatePlanDischarge(bytes,job.desired,{allowNative:true});}catch{return conflict();}
+        if(version!==target.version){
+          rebased.push({...target,version,backupVersions:[...new Set([...(target.backupVersions||[]),target.version])]});
+        }else rebased.push(target);
         staged.push({target,bytes,next});
+      }
+      if(rebased.some((target,index)=>target.version!==job.targets[index].version)){
+        if(!await stillCurrent())return 'pending';
+        // Commit the verified new baseline before touching remote documents.
+        // Retain old versions to clean up recovery objects from partial attempts.
+        await tx`UPDATE doctor_smart_write_jobs SET targets=${JSON.stringify(rebased)}::jsonb WHERE id=${job.id}`;
+        return 'rebased';
+      }
+      if(!await stillCurrent())return 'pending';
+      for(const entry of staged){
+        if(diskVersion(await source.stat(entry.target.path))!==entry.target.version)return 'pending';
       }
       for(const entry of staged){
         const key=keyFor(job.id,entry.target);
@@ -89,6 +114,7 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root}){
         if(!owns(dates.patient)||dates.admission!==job.admission||dates.discharge!==job.desired)return conflict();
       }
       await tx`UPDATE doctor_smart_write_jobs SET status='synced' WHERE id=${job.id}`;
+      return 'synced';
     });
   }
   async function cleanup(){
@@ -98,11 +124,13 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root}){
       WHERE status='synced' AND scope=${policy.scope} AND cleanup_done=false LIMIT 50`;
     for(const job of jobs){
       for(const target of job.targets){
-        const key=keyFor(job.id,target);
-        if(await storage.removeObject(key)!==true||await storage.removeObject(key+'.json')!==true)throw Error('Temporary cleanup failed');
+        for(const version of new Set([target.version,...(target.backupVersions||[])])){
+          const key=keyFor(job.id,{...target,version});
+          if(await storage.removeObject(key)!==true||await storage.removeObject(key+'.json')!==true)throw Error('Temporary cleanup failed');
+        }
       }
       await sql`UPDATE doctor_smart_write_jobs SET cleanup_done=true WHERE id=${job.id}`;
     }
   }
-  return {prepare,enqueue,status,run,cleanup,enabled:Boolean(policy)};
+  return {prepare,enqueue,status,run,cleanup,enabled:Boolean(policy),backfillEnabled:Boolean(policy&&backfill)};
 }

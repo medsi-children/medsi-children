@@ -55,7 +55,7 @@ export function createChatStore(sql,{queuePush=true}={}) {
           if (seen.payload_hash !== payloadHash) throw new Error('Message identifier reused for different content.');
           return { status: 'duplicate', messageKey: seen.message_key, phone10 };
         }
-        const [[profile]] = await tx`SELECT phone10,child_name,child_id FROM parent_profiles WHERE phone10 = ${phone10}`;
+        const [[profile]] = await tx`SELECT phone10,child_name,child_id FROM parent_profiles WHERE phone10 = ${phone10} FOR SHARE`;
         if (!profile) throw new Error('Chat is closed: parent profile is inactive.');
         if (type !== 'text') {
           const files=type==='gallery'?parseChatGallery(fileId).map(item=>item.fileId):[fileId];

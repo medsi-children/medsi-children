@@ -231,7 +231,7 @@ test('queue failure never falls back to Apps Script or returns a success receipt
   const submit = source.slice(source.indexOf('  async function submitReportPayload('), source.indexOf('  async function sendReport('));
   const transport={reportSubmit:async()=>{throw Object.assign(new Error('Connection lost'),{code:'NETWORK'});}};
   const context = {
-    tutorToken:'synthetic', window:{MedsiReportValidation:{validate},MedsiOverlayTransport:transport,
+    tutorToken:'synthetic',canWriteReport:()=>true, window:{MedsiReportValidation:{validate},MedsiOverlayTransport:transport,
       MedsiReportClarifier:{prepare:async()=>({clarification:null,deletions:[]}),finish:async()=>''}},
     MedsiOverlayTransport:transport, ensureD1Fresh:async()=>({token:'synthetic'}),
     callApi:()=>{throw new Error('Unexpected Apps Script request');}
@@ -302,7 +302,7 @@ test('uncertain Timeweb report save quietly verifies receipt with one write',asy
     }
   };
   const context={
-    tutorToken:'synthetic',MedsiOverlayTransport:transport,
+    tutorToken:'synthetic',canWriteReport:()=>true,MedsiOverlayTransport:transport,
     window:{MedsiReportValidation:{validate},MedsiOverlayTransport:transport,
       MedsiReportClarifier:{prepare:async()=>({clarification:null})}},
     ensureD1Fresh:async()=>({token:'synthetic'}),setTimeout
@@ -330,7 +330,7 @@ test('missing receipt retains the same report id for manual retry, without autom
     async reportStatus(){reads++;return {ok:true,submissionId,status:'not_found'};}
   };
   const context={
-    tutorToken:'synthetic',MedsiOverlayTransport:transport,
+    tutorToken:'synthetic',canWriteReport:()=>true,MedsiOverlayTransport:transport,
     window:{MedsiReportValidation:{validate},MedsiOverlayTransport:transport,
       MedsiReportClarifier:{prepare:async()=>({clarification:null})}},
     ensureD1Fresh:async()=>({token:'synthetic'}),setTimeout
@@ -353,7 +353,7 @@ test('explicit report business error never causes receipt probing or hidden seco
     async reportStatus(){reads++;return {ok:true,status:'completed'};}
   };
   const context={
-    tutorToken:'synthetic',MedsiOverlayTransport:transport,
+    tutorToken:'synthetic',canWriteReport:()=>true,MedsiOverlayTransport:transport,
     window:{MedsiReportValidation:{validate},MedsiOverlayTransport:transport,
       MedsiReportClarifier:{prepare:async()=>({clarification:null})}},
     ensureD1Fresh:async()=>({token:'synthetic'}),setTimeout

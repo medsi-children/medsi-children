@@ -184,7 +184,7 @@ test('an unfinished media reservation cannot create a message or notification',a
 
 test('specialist roles persist in keys and notification titles without clinical previews',async()=>{
  const {state,sql}=fakeSql(),store=createChatStore(sql);
- for(const [role,title] of [['doctor','Ваш лечащий врач'],['psychologist','Ваш психолог']]){
+ for(const [role,title] of [['doctor','Ваш лечащий врач'],['psychologist','Ваш психолог'],['administrator','Детское Отделение Медси']]){
   const msg=payload({side:'educator',senderRole:role,clientMessageId:'synthetic_'+role});
   const sent=await store.send(msg);
   assert.equal(chatSenderRole('educator',sent.messageKey),role);

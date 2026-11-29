@@ -25,3 +25,7 @@ Doctor and psychologist chat messages have distinct labels and colors on both st
 Use authorized staff accounts to verify each login, each permission boundary, patient and calendar loading, and role-colored chat. Use synthetic records in a safe test environment for write tests. Verify mobile Safari scrolling, card dimensions and mascot behavior. No schema migration is required for the role marker; the existing chat side and historical message keys are preserved.
 
 Calendar import from Yandex Disk is intentionally not active until an agreed source file format and authorized path are available.
+
+## Administrator
+
+Set ADMINISTRATOR_LOGIN and ADMINISTRATOR_PASSWORD (at least 12 characters and distinct from every other staff password). DOCTORS_ENABLED=1 is required. The shared /administrator route uses its own role-bound token, expires after 24 hours, and validates saved sessions before opening. All existing staff report, roster, directory, discharge, calendar and chat-management actions are available; parent-authored text cannot be rewritten and parent read state stays private. Administrator messages retain the authenticated role internally but use the educator label in both chats. Separate device push subscriptions are not implemented. Existing deletion safeguards and medical record protections are unchanged.

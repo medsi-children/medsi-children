@@ -123,3 +123,22 @@ test('staff credentials grant only the explicitly configured distinct role',asyn
   assert.equal(await make({...creds,[role]:{...cred,password:'rotated'}}).verifyWorker(result.token),null);
  }
 });
+
+test('administrator requires unique strong credentials and expires after one day',async()=>{
+ const env={DOCTORS_ENABLED:'1',NEXT_TUTOR_LOGIN:'tutor',NEXT_TUTOR_PASSWORD:'tutor-test-password',DOCTORS_LOGIN:'doctor',DOCTORS_PASSWORD:'doctor-test-password',PSYCHOLOGY_LOGIN:'psych',PSYCHOLOGY_PASSWORD:'psych-test-password',ADMINISTRATOR_LOGIN:'admin',ADMINISTRATOR_PASSWORD:'synthetic-admin-pass'};
+ const creds=configuredStaffRoles(env);
+ assert.ok(creds.administrator);
+ assert.equal(configuredStaffRoles({...env,ADMINISTRATOR_PASSWORD:env.DOCTORS_PASSWORD}).administrator,undefined);
+ assert.equal(configuredStaffRoles({...env,ADMINISTRATOR_PASSWORD:'short'}).administrator,undefined);
+ assert.equal(configuredStaffRoles({...env,ADMINISTRATOR_LOGIN:''}).administrator,undefined);
+ const service=createSessionService({sql:fakeDb(),secret,login:'tutor',password:env.NEXT_TUTOR_PASSWORD,tutorVersion:'v1',staffCredentials:creds,now:()=>now});
+ assert.equal(service.loginStaff('administrator','doctor',env.DOCTORS_PASSWORD).ok,false);
+ assert.equal(service.loginStaff('administrator','tutor',env.NEXT_TUTOR_PASSWORD).ok,false);
+ const result=service.loginStaff('administrator',env.ADMINISTRATOR_LOGIN,env.ADMINISTRATOR_PASSWORD);
+ assert.equal(result.ok,true);
+ assert.equal(result.d1Session.expiresAt,now+86400000);
+ assert.equal((await service.verifyWorker(result.token)).role,'administrator');
+ assert.equal(service.verifyTutor(result.token),false);
+ assert.equal((await service.renewStaff('doctor',result.token)).ok,false);
+ assert.equal(await service.verifyWorker(signCompatibleWorkerSession({role:'administrator',exp:now+86400000},secret)),null);
+});

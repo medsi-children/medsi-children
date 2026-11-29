@@ -13,6 +13,7 @@ async function fixture() {
       'parent-b':{role:'parent',phone10:'9000000002'},
       'educator':{role:'educator',phone10:''},
       'doctor':{role:'doctor',phone10:''},
+      'administrator':{role:'administrator',phone10:''},
       'psychologist':{role:'psychologist',phone10:''},
       'preview':{role:'parent',phone10:'9000000001',preview:true}
     })[token]||null
@@ -22,7 +23,7 @@ async function fixture() {
     chatStore:{send:async(payload)=>{calls.push({op:'send',payload});return {status:'created',messageKey:'synthetic-message'}}},
     chatOperations:{markRead:async(role,phone)=>{calls.push({role,phone});return {ok:true}}},
     reportReader:{markRead:async()=>{calls.push({op:'report-read'});return {ok:true}}},
-    reports:{submit:async payload=>{calls.push({op:'report',payload});return {ok:true}},preview:async()=>({ok:true})},dashboard:{readForEducator:async()=>({ok:true})},roster:{},reportEdits:{},nameVariants:{},passkeys:{},
+    reports:{submit:async payload=>{calls.push({op:'report',payload});return {ok:true}},preview:async()=>({ok:true})},dashboard:{readForEducator:async()=>({ok:true})},roster:{update:async()=>({ok:true})},reportEdits:{update:async()=>({ok:true})},nameVariants:{list:async()=>({ok:true})},passkeys:{},
     reportHistoryReview:{list:async()=>({ok:true,items:[]}),assign:async payload=>{calls.push({op:'history-assign',payload});return {ok:true,assigned:true}}},
     parentRegistration:{},parentAccess:{},parentDeletion:{},push:{}
   };
@@ -129,5 +130,22 @@ test('specialist API uses verified author roles and forbids privileged educator 
   assert.equal((await req('parent-a','messages',{phone:'9000000001',side:'educator',senderRole:'doctor',text:'synthetic'})).status,403);
   assert.equal((await req('parent-a','messages',{phone:'9000000001',side:'parent',senderRole:'doctor',text:'synthetic'})).status,200);
   assert.equal(f.calls.at(-1).payload.senderRole,'parent');
+ }finally{await f.close()}
+});
+
+test('administrator can edit all staff report types and roster but cannot acknowledge parent messages',async()=>{
+ const f=await fixture();
+ const req=async(path,body)=>fetch(f.base+'/lab/'+path,{method:body?'POST':'GET',headers:{'X-Medsi-Chat-Session':'administrator',...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+ try{
+  for(const kind of ['morning','evening','psychology']){
+   assert.equal((await req('report-submit',{reportType:kind,text:'synthetic'})).status,200);
+   assert.equal((await req('admin/reports/raw',{kind,text:'synthetic'})).status,200);
+   assert.equal((await req('admin/reports/edit',{kind,text:'synthetic'})).status,200);
+  }
+  assert.equal((await req('admin/roster/edit',{})).status,200);
+  assert.equal((await req('admin/name-variants')).status,200);
+  assert.equal((await f.markRead('administrator')).status,401);
+  const sent=await req('messages',{phone:'9000000001',side:'educator',senderRole:'doctor',text:'synthetic'});
+  assert.equal(sent.status,200);assert.equal((await sent.json()).message.senderRole,'administrator');
  }finally{await f.close()}
 });

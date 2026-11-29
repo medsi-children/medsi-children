@@ -23,6 +23,12 @@ export function createLegacyBridge({sessions,reportReader,chatOperations,reportS
   return async function legacy(method,args=[]) {
     if(!Array.isArray(args)||args.length>8)throw new Error('Invalid legacy arguments.');
     switch(String(method||'')){
+      case 'verifyStaffAccess':{
+        return sessions.loginStaff?.(String(args[0]||''),String(args[1]||''),String(args[2]||''))||{ok:false};
+      }
+      case 'verifyStaffSession':{
+        return sessions.renewStaff?.(String(args[0]||''),String(args[1]||''))||{ok:false};
+      }
       case 'verifyTutorAccess':{
         return sessions.loginTutor(String(args[0]||''),String(args[1]||''));
       }

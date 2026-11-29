@@ -1,0 +1,85 @@
+
+/* Palette button and device-local theme chooser. */
+#staffThemeOpen[hidden]{display:none!important}
+.staff-theme-open{left:auto!important;right:8px;color:#8ebbc0}
+.staff-theme-open svg{width:29px;height:29px}
+@media(max-width:560px){.staff-theme-open{right:5px}}
+.staff-theme-dialog{width:min(88vw,340px);box-sizing:border-box;max-height:85dvh;overflow:auto;border:1px solid #e1edf0;border-radius:22px;background:#fff;color:#406c78;padding:16px;box-shadow:0 20px 60px #24444b35}
+.staff-theme-dialog::backdrop{background:#284c5966}
+.staff-theme-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.staff-theme-heading h2{margin:0;font-size:17px}
+.staff-theme-close{border:0;background:transparent;color:#8ebbc0;font-size:27px;line-height:1;padding:4px 8px;cursor:pointer}
+.staff-theme-option{width:100%;display:grid;grid-template-columns:1fr auto;gap:9px;align-items:center;text-align:left;margin:8px 0 0;padding:12px;border:1px solid #e1edf0;border-radius:14px;background:transparent;color:inherit;font:inherit;font-size:14px;cursor:pointer}
+.staff-theme-option[aria-pressed="true"]{border-color:#6ac5ce;background:#f1fafa}
+.staff-theme-check{visibility:hidden;color:#35b7c1;font-weight:800}
+.staff-theme-option[aria-pressed="true"] .staff-theme-check{visibility:visible}
+.staff-theme-swatches{grid-column:1/-1;display:flex;gap:4px}
+.staff-theme-swatches i{height:17px;flex:1;border-radius:5px}
+.staff-theme-option:focus-visible,.staff-theme-open:focus-visible{outline:2px solid #6ac5ce;outline-offset:2px}
+
+/* Night: graphite shell, colored cards, no changes to authentication or content. */
+html[data-staff-theme="night"]{color-scheme:dark;--bg:#181a1e;--panel:#22252b;--fg:#e8edf1;--muted:#a7b1bc;--stroke:#353b43;--stroke2:#424b55;--medsi:#71d2d1;--medsi-dark:#76d0d2;--medsi-soft:#273b40;--medsi-soft-2:#30474b;--btn-bg:#2b3339;--btn-brd:#46565d;--focus:#70c9cc;--btn-teal:linear-gradient(135deg,#388f96,#27787e);background:#181a1e}
+html[data-staff-theme="night"] body,html[data-staff-theme="night"] body::before{background:#181a1e!important;color:var(--fg)}
+html[data-staff-theme="night"] :is(.frame,.auth-card,.medsi-chat-overlay,.educator-exact-clone,.medsi-tutor-reports,.ward-calendar-screen,.medsi-directory-panel,.tutor-settings-card,.staff-theme-dialog){background:#22252b!important;color:var(--fg)!important;border-color:#353b43!important;box-shadow:none}
+html[data-staff-theme="night"] .frame::after{background:linear-gradient(to bottom,transparent,#22252b)}
+html[data-staff-theme="night"] :is(.educator-start-title,.title){color:#91d9d7!important}
+html[data-staff-theme="night"] :is(.educator-start-subtitle,.meta,.auth-note,.ward-calendar-empty,.ward-calendar-more){color:#a7b1bc!important}
+html[data-staff-theme="night"] .staff-theme-option{border-color:#3a424a}
+html[data-staff-theme="night"] .staff-theme-option[aria-pressed="true"]{background:#303b40;border-color:#67b7b9}
+html[data-staff-theme="night"] .tutor-settings-open:hover{background:#30383f}
+html[data-staff-theme="night"] #screenChoose .educator-actions .menu-card{box-shadow:none!important;color:#fff!important}
+html[data-staff-theme="night"] #screenChoose .educator-actions .menu-card::before{opacity:.45}
+html[data-staff-theme="night"] #screenChoose .educator-actions .menu-card::after{opacity:.38}
+html[data-staff-theme="night"] #screenChoose .educator-actions .menu-card-chat{background-image:linear-gradient(128deg,#438f83,#286b72)!important}
+html[data-staff-theme="night"] #screenChoose .educator-actions .menu-card-morning{background-image:linear-gradient(128deg,#b08c50,#8e6938)!important}
+html[data-staff-theme="night"] #screenChoose .educator-actions .menu-card-evening{background-image:linear-gradient(128deg,#527faa,#385a88)!important}
+html[data-staff-theme="night"] #screenChoose .educator-actions .menu-card-therapy{background-image:linear-gradient(128deg,#ac6f91,#8a4e73)!important}
+html[data-staff-theme="night"] #screenChoose .educator-actions .menu-card-phones{background-image:linear-gradient(128deg,#8e78bd,#6b569e)!important}
+html[data-staff-theme="night"] #screenChoose .educator-actions .menu-card-patients{background-image:linear-gradient(128deg,#ad7966,#8c594b)!important}
+html[data-staff-theme="night"] #screenChoose .educator-actions .menu-card-reports{background-image:linear-gradient(128deg,#ad7966,#8c594b)!important}
+html[data-staff-theme="night"] #screenChoose .educator-actions .menu-card-directory{background-image:linear-gradient(128deg,#668fa8,#446b86)!important}
+
+/* Dark calendar, staff shifts and QR (QR artwork itself stays black on white). */
+html[data-staff-theme="night"] :is(.ward-calendar-home,.ward-calendar-card,.ward-calendar-month,.ward-calendar-event,.ward-shift-toggle,.ward-calendar-shell>.ward-shift-section,.ward-vacation-section,.ward-calendar-editor,.tutor-qr-trigger){background:#292d34!important;color:#e8edf1!important;border-color:#3b434b!important;box-shadow:none}
+html[data-staff-theme="night"] :is(.ward-calendar-card-title strong,.ward-calendar-nav strong,.ward-calendar-day-heading,.ward-calendar-event-info strong,.ward-vacation-section h3){color:#e1e7ec!important}
+html[data-staff-theme="night"] :is(.ward-calendar-card-title small,.ward-calendar-event-info small,.ward-calendar-day-subtitle,.ward-calendar-weekday,.ward-shift-empty,.tutor-qr-copy small){color:#adb8c3!important}
+html[data-staff-theme="night"] :is(.ward-calendar-emblem,.ward-calendar-nav-btn,.ward-calendar-edit,.ward-calendar-add,.ward-shift-action,.ward-calendar-cell[aria-pressed="true"]){background:#33434b!important;color:#9bdde0!important;border-color:#475d63!important}
+html[data-staff-theme="night"] .ward-calendar-cell:not([aria-pressed="true"]){color:#d3dce4}
+html[data-staff-theme="night"] .ward-calendar-event-icon{background:color-mix(in srgb,var(--event-color) 22%,#292d34)!important}
+html[data-staff-theme="night"] .ward-calendar-editor :is(input:not([type="checkbox"]),select),html[data-staff-theme="night"] .ward-shift-name-controls input{background:#1f2228!important;color:#f0f4f6!important;border-color:#46515b!important}
+html[data-staff-theme="night"] .ward-shift-role{color:var(--shift-tag-fill)!important}
+html[data-staff-theme="night"] .ward-shift-tag{background:color-mix(in srgb,var(--shift-tag-fill) 70%,#22252b)!important;border-color:color-mix(in srgb,var(--shift-tag-fill) 70%,#22252b)!important;color:#fff!important}
+html[data-staff-theme="night"] .ward-shift-mark{color:#fff}
+html[data-staff-theme="night"] .tutor-qr-copy strong{color:#9bdde0!important}
+
+/* Dark parent-chat workspace, incoming bubbles and controls. Outgoing author
+   gradients stay role-specific, with white labels. */
+html[data-staff-theme="night"] .educator-exact-clone #chatThreadBox.chat-box{background:#1b1e23!important;border-color:#343b43!important}
+html[data-staff-theme="night"] .educator-exact-clone #chatList .chat-card{background:#2b3037!important;border-color:#3b444d!important;box-shadow:none!important;color:#e8edf1!important}
+html[data-staff-theme="night"] .educator-exact-clone #chatList .chat-card.unread{background:#2b3c42!important;border-color:#4b9298!important}
+html[data-staff-theme="night"] :is(.chat-card-title,.chat-card-last,.chat-card.pinned .chat-card-title){color:#e1e8ed!important}
+html[data-staff-theme="night"] :is(.chat-card-meta,.chat-card-last.parent,.medsi-search-empty){color:#aebbc5!important}
+html[data-staff-theme="night"] .chat-card.unread .chat-card-title{color:#8bd8d9!important}
+html[data-staff-theme="night"] :is(.educator-exact-clone .medsi-list-search,.educator-exact-clone .medsi-list-icon-btn,.educator-exact-clone #btnThreadBack,.educator-exact-clone .medsi-tutor-call,.educator-exact-clone .medsi-chat-thread-top #chatThreadHeader,.educator-exact-clone #screenChatThread #chatThreadHeader.chat-info){background:#2b3037!important;color:#9bdde0!important;border-color:#414a53!important}
+html[data-staff-theme="night"] .educator-exact-clone .medsi-list-search input{color:#e8edf1!important}
+html[data-staff-theme="night"] #chatThreadBox .msg.parent{background:#353b44!important;border-color:#46515b!important;color:#eef2f5!important}
+html[data-staff-theme="night"] #chatThreadBox .msg.parent :is(.msg-author,.msg-time){color:#bccbd5!important}
+html[data-staff-theme="night"] #chatThreadBox .msg.educator{background:linear-gradient(135deg,#29868a,#399e9f)!important;border-color:#398f92!important;color:#fff!important}
+html[data-staff-theme="night"] #chatThreadBox .msg.educator[data-sender-role="doctor"]{background:linear-gradient(135deg,#426f9e,#5a90bd)!important;border-color:#5887b3!important}
+html[data-staff-theme="night"] #chatThreadBox .msg.educator[data-sender-role="psychologist"]{background:linear-gradient(135deg,#a05c83,#be7b9f)!important;border-color:#b27498!important}
+html[data-staff-theme="night"] :is(.chat-compose [contenteditable="true"],.educator-exact-clone #chatReplyEditor,.educator-exact-clone #chatAttachBtn,.chat-reply-preview,.msg-reply-quote,.chat-context-reactions,.chat-context-actions,.chat-controls-menu,.quick-panel,.link-modal,.preview-item,.medsi-date-separator){background:#303740!important;color:#e7edf1!important;border-color:#46515b!important}
+html[data-staff-theme="night"] :is(.chat-reply-preview,.msg-reply-quote) *{color:inherit}
+html[data-staff-theme="night"] .medsi-chat-overlay__header{background:#22252b!important;color:#e8edf1!important}
+
+/* Reports, patient list, phones, settings, forms and dialogs. */
+html[data-staff-theme="night"] :is(.tutor-setting-block,.medsi-settings-next .medsi-setting-tile,.medsi-directory-entry,.medsi-reports-switch,.medsi-roster-line,.medsi-roster-line-unlinked,.medsi-name-row,.medsi-name-dialog,.medsi-child-deck-nav,.medsi-child-deck-detail-row,.medsi-picker-option,.medsi-inline-form,.medsi-child-report-section,.medsi-raw-report,#screenPhones .phone-card,.patient-dates,.patient-source-note,.patient-row,.patient-card){background:#2b3037!important;border-color:#414a53!important;color:#e8edf1!important;box-shadow:none}
+html[data-staff-theme="night"] :is(.medsi-reports-header h2,.tutor-settings-header h2,.tutor-setting-block h3,.medsi-directory-header h2,.medsi-directory-child,.medsi-directory-parent,.medsi-directory-phone,.patient-date-value,.patient-contact,.patient-contact a,.patient-field-label,.patient-no-contact,.phone-card-title,.medsi-roster-line-name){color:#e1e8ed!important}
+html[data-staff-theme="night"] :is(.medsi-reports-empty,.medsi-reports-feedback,.tutor-setting-block p,.medsi-directory-header p,.medsi-directory-help,.medsi-directory-tools,.medsi-directory-feedback,.phone-card-meta){color:#aebbc5!important}
+html[data-staff-theme="night"] :is(.medsi-reports-back,.medsi-reports-refresh,.medsi-reports-switch button[aria-selected="true"],.tutor-settings-close,.medsi-child-nav-arrow,.medsi-roster-status-icon,.patient-icon,.patient-edit,.tutor-qr-close){background:#33434b!important;border-color:#475d63!important;color:#9bdde0!important}
+html[data-staff-theme="night"] .medsi-reports-switch button:not([aria-selected="true"]){color:#aebbc5}
+html[data-staff-theme="night"] :is(input:not([type="checkbox"]):not([type="radio"]),textarea,select){background-color:#20242a!important;color:#edf2f5!important;border-color:#46515b!important}
+html[data-staff-theme="night"] :is(input,textarea)::placeholder{color:#a2aeb8}
+html[data-staff-theme="night"] dialog:not(.staff-theme-dialog){color:#e8edf1;background-color:#292d34;border-color:#414a53}
+html[data-staff-theme="night"] :is(.medsi-raw-report,.medsi-child-report-section) :is(h2,h3,h4,p,pre,span,strong){color:#dce6eb}
+html[data-staff-theme="night"] :is(.medsi-source-child-block,.medsi-raw-symbol,.medsi-raw-expand,.medsi-report-copy,.medsi-child-report-pill){background:#344149!important;color:#b8dce0!important;border-color:#46575e!important}
+html[data-staff-theme="night"] :is(.medsi-directory-panel,.medsi-tutor-reports,.ward-calendar-screen) a{color:#9bdde0}

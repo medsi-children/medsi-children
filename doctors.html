@@ -10,6 +10,14 @@
   <meta name="format-detection" content="telephone=no">
   <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate">
   <title>Медси Бот · Панель врачей</title>
+  <script>
+    (function(){
+      var q=new URLSearchParams(location.search);
+      if(q.get('view')==='patients'&&q.get('from')==='tutors')
+        document.documentElement.setAttribute('data-patient-entry','pending');
+    })();
+  </script>
+  <style>html[data-patient-entry="pending"] #tutorAuthGate{visibility:hidden}</style>
   <link rel="shortcut icon" href="/favicon.ico">
   <link rel="apple-touch-icon" href="/apple-touch-icon2.png">
   <link rel="stylesheet" href="/tutors/full-web.css?v=20260905-production">
@@ -42,7 +50,7 @@
   <script defer src="/tutors/qr-code.js?v=20261005-1"></script>
   <script defer src="/chat-overlay/gesture-navigation.js?v=20261126-doctors-1"></script>
   <script defer src="/tutors/phone-cards-ui.js"></script>
-  <script defer src="/doctors/panel.js?v=20261129-educator-session-3"></script>
+  <script defer src="/doctors/panel.js?v=20261129-patient-entry-4"></script>
   <script defer src="/tutors/parent-directory.js?v=20261126-doctors-1"></script>
   <script defer src="/doctors/reports.js"></script>
 </head>

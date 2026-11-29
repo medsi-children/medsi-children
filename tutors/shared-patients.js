@@ -254,5 +254,33 @@
     if(onBack)id('patientBack').onclick=onBack;
     return Object.freeze({loadPatients,hasData:()=>loaded,snapshot:()=>patients.slice()});
   }
-  window.MedsiPatients=Object.freeze({mount});
+  // A native click remains available for mouse and keyboard. On touch screens
+  // activate on a completed stationary tap, even if Safari suppresses its click.
+  function bindOpen(button,open){
+    let tap=null;
+    const moved=t=>Math.hypot(t.clientX-tap.x,t.clientY-tap.y)>10;
+    button.addEventListener('click',open);
+    button.addEventListener('touchstart',event=>{
+      tap=null;
+      if(event.touches.length!==1||button.disabled)return;
+      const t=event.touches[0];
+      tap={id:t.identifier,x:t.clientX,y:t.clientY};
+    },{passive:true});
+    button.addEventListener('touchmove',event=>{
+      if(!tap)return;
+      const t=Array.from(event.touches).find(t=>t.identifier===tap.id);
+      if(event.touches.length!==1||!t||moved(t))tap=null;
+    },{passive:true});
+    button.addEventListener('touchcancel',()=>{tap=null},{passive:true});
+    button.addEventListener('touchend',event=>{
+      if(!tap)return;
+      const t=Array.from(event.changedTouches).find(t=>t.identifier===tap.id);
+      const activate=t&&!moved(t)&&event.touches.length===0&&event.cancelable&&!button.disabled;
+      tap=null;
+      if(!activate)return;
+      event.preventDefault(); // Suppress the synthesized click after a handled tap.
+      open();
+    },{passive:false});
+  }
+  window.MedsiPatients=Object.freeze({mount,bindOpen});
 })();

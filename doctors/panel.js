@@ -196,7 +196,9 @@
     });
     id('phonesList').replaceChildren(...(cards.length?cards:[node('p','','Контактов нет.')]));
   }
-  id('doctorPatients').onclick=()=>{show('screenPatients');loadPatients(patientPanel.hasData());};
+  const openPatients=()=>{if(screen!=='screenChoose')return;show('screenPatients');loadPatients(patientPanel.hasData());};
+  if(window.MedsiPatients.bindOpen)window.MedsiPatients.bindOpen(id('doctorPatients'),openPatients);
+  else id('doctorPatients').onclick=openPatients;
   setInterval(()=>{
     if(screen==='screenPatients')loadPatients(true);
   },30000);

@@ -175,3 +175,38 @@ test('psychology uses a shorter Timeweb write deadline while educator keeps 35 s
   await chat.reportSubmit({token:'synthetic'},{...payload,reportType:'morning'});
   assert.deepEqual(delays,[15000,35000]);
 });
+
+test('educator uploads 500 MiB videos in bounded parts and retries only a failed part',async()=>{
+  const MiB=1024*1024, size=25*MiB, calls=[],progress=[];
+  let failed=false;
+  const chat=transport(async(_url,opts)=>{
+    const action=opts.headers['X-Medsi-Upload-Action'];
+    const part=Number(opts.headers['X-Medsi-Part-Number']||0);
+    calls.push([action,part,opts.body?.size||0]);
+    if(action==='init')return {ok:true,status:200,json:async()=>({ok:true,ticket:'ticket',partBytes:8*MiB,parts:[1]})};
+    if(action==='part'&&part===2&&!failed){failed=true;throw new Error('temporary network loss')}
+    if(action==='complete')return {ok:true,status:200,json:async()=>({ok:true,fileId:'s3:chat/fixture.mp4',type:'video',url:'/media/s3/fixture'})};
+    return {ok:true,status:200,json:async()=>({ok:true})};
+  },{get:async()=>({token:'educator'}),renew:async()=>{throw Error('unexpected renewal')}},{
+    setTimeout:(fn,ms)=>{if(ms<10000)fn();return 1},clearTimeout(){}
+  });
+  const file={size,type:'video/mp4',name:'synthetic.mp4',slice:(start,end)=>({size:end-start})};
+  assert.equal(chat.maxVideoUploadBytes,500*MiB);
+  const result=await chat.upload({token:'educator'},'9991112233',file,(bytes,total)=>progress.push([bytes,total]));
+  assert.equal(result.fileId,'s3:chat/fixture.mp4');
+  assert.deepEqual(calls,[['init',0,0],['part',2,8*MiB],['part',2,8*MiB],['part',3,8*MiB],['part',4,MiB],['complete',0,0]]);
+  assert.deepEqual(progress,[[8*MiB,size],[16*MiB,size],[24*MiB,size],[25*MiB,size]]);
+  await assert.rejects(chat.upload({token:'educator'},'9991112233',{...file,size:501*MiB}),/500 МБ/);
+  const parent=transport(async()=>{throw Error('network should not be used')});
+  await assert.rejects(parent.upload({token:'parent'},'9991112233',{...file,size:101*MiB}),/100 МБ/);
+});
+test('multipart initialization failure keeps the former direct-upload path for supported file sizes',async()=>{
+  const calls=[],MiB=1024*1024;
+  const chat=transport(async(_url,opts)=>{
+    calls.push(opts.headers['X-Medsi-Upload-Action']||'direct');
+    if(calls.at(-1)==='init')return {ok:false,status:411,json:async()=>({ok:false,code:'UPLOAD_LENGTH_REQUIRED'})};
+    return {ok:true,status:200,json:async()=>({ok:true,fileId:'s3:chat/fixture.mp4',type:'video'})};
+  },{get:async()=>({token:'educator'})});
+  await chat.upload({token:'educator'},'9991112233',{size:30*MiB,type:'video/mp4',name:'test.mp4'});
+  assert.deepEqual(calls,['init','direct']);
+});

@@ -29,8 +29,8 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.doesNotMatch(css,/dark layered Settings tiles/);
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
-  assert.match(html,/next-settings\.css\?v=20261128-desktop-report-tabs-1/);
-  assert.match(html,/next-settings\.js\?v=20261121-report-headers-1/);
+  assert.match(html,/next-settings\.css\?v=20261129-copy-roster-template-1/);
+  assert.match(html,/next-settings\.js\?v=20261129-copy-roster-template-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -158,7 +158,8 @@ test('unlinked parent can be deleted without manual child assignment',async()=>{
   const unlinked={phone10:'9000000091',phone:'89000000091',parentName:'Тестовый родитель',
     childName:'Новый ребёнок',relationship:'Мама',linked:false,registered:true,assignable:[{childId:'child_synthetic',label:'Новый ребёнок'}]};
   render({children:[],unlinked:[unlinked]});
-  assert.equal(pane.children.length,1);
+  assert.equal(pane.children.length,2);
+  assert.equal(pane.children.at(-1).className,'medsi-roster-copy');
   const card=pane.children[0];
   assert.equal(card.tag,'article');
   assert.match(card.className,/medsi-roster-line-unlinked/);
@@ -251,7 +252,8 @@ test('linked children first, muted unlinked and review profiles last; multi-pare
       parentName:'Родитель для проверки',relationship:'Папа'
     }]
   });
-  assert.equal(pane.children.length,3,'all profiles should be peer rows without category sections');
+  assert.equal(pane.children.length,4,'all profiles should be peer rows followed by the copy action');
+  assert.equal(pane.children.at(-1).className,'medsi-roster-copy');
   assert.match(pane.children[0].className,/medsi-roster-line/);
   assert.doesNotMatch(pane.children[0].className,/medsi-roster-line-unlinked/);
   assert.match(pane.children[1].className,/medsi-roster-line-unlinked/);
@@ -350,7 +352,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*\/\/ Return to the settings cards/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261121-report-headers-1/);
+  assert.match(html,/next-settings\.js\?v=20261129-copy-roster-template-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -493,4 +495,41 @@ test('patient shortcut keeps menu visible until an authenticated same-origin fra
   assert.equal(dialogs[2].removed,true);assert.equal(dialogs[2].open,false);
   document.body.dataset.screen='screenChoose';click();
   [...timers.values()][0].fn();assert.deepEqual(navigations,[link.href]);assert.equal(dialogs[3].removed,true);
+});
+
+test('report template copies all visible child names in display order, with initials only for namesakes',async()=>{
+  const source=read('tutors/next-settings.js');
+  const begin=source.indexOf('  function rosterReportTemplate('),end=source.indexOf('  async function refreshRoster(',begin);
+  assert.ok(begin>=0&&end>begin);
+  const calls=[],messages=[],pane={children:[],append(node){this.children.push(node)}};
+  const textNode=(tag,className,text)=>({tag,className,textContent:text,children:[],append(item){this.children.push(item)}});
+  const make=new Function('textNode','icon','navigator','notifyOperation',source.slice(begin,end)+';return {rosterReportTemplate,appendRosterCopy};');
+  const controller=make(textNode,()=>'<svg/>',{clipboard:{writeText:async value=>calls.push(value)}},value=>messages.push(value));
+  const children=[
+    {childId:'1',firstName:'Маша',surname:'Иванова',morning:false,evening:false,parents:[{parentName:'Родитель Секретов'}]},
+    {childId:'2',firstName:'Саша',surname:'Петров',morning:true,evening:false},
+    {childId:'3',firstName:'Миша',surname:'Сидоров',morning:false,evening:false},
+    {childId:'4',firstName:'саша',surname:'Андреев',morning:false,evening:true},
+    {childId:'2',firstName:'Саша',surname:'Петров'},
+    {childId:'5',firstName:'Лена',surname:'Кузнецова'}
+  ];
+  const unlinked=[{childName:'Лена Орлова',parentName:'Не копировать'},{childName:'Дима',parentName:'Родитель'}];
+  const review=[{childName:'Ребёнок не указан'},{childName:'Коля Смирнов',parentName:'Не копировать'}];
+  const expected='Маша -\n\nСаша П. -\n\nМиша -\n\nсаша А. -\n\nЛена К. -\n\nЛена О. -\n\nДима -\n\nКоля -';
+  assert.equal(controller.rosterReportTemplate(children,unlinked,review),expected);
+  controller.appendRosterCopy(pane,children,unlinked,review);
+  const button=pane.children[0];
+  assert.equal(button.type,'button');assert.equal(button.disabled,false);
+  assert.equal(button.children[0].textContent,'Скопировать для отчёта');
+  assert.equal(calls.length,0);
+  await button.onclick();
+  assert.deepEqual(calls,[expected]);assert.deepEqual(messages,['Список для отчёта скопирован.']);
+  assert.equal(controller.rosterReportTemplate([{firstName:'Саша',surname:'Петров'},{firstName:'Саша',surname:'Павлов'},{firstName:'Саша',surname:'Андреев'}],[],[]),'Саша П. (1) -\n\nСаша П. (2) -\n\nСаша А. -');
+  assert.equal(controller.rosterReportTemplate([{firstName:'Ёлка',surname:'Борисова'},{firstName:'Елка',surname:'Волкова'}],[],[]),'Ёлка Б. -\n\nЕлка В. -');
+  controller.appendRosterCopy(pane,[],[],[]);assert.equal(pane.children[1].disabled,true);
+  await pane.children[1].onclick();assert.equal(calls.length,1);
+  const failure=make(textNode,()=>'<svg/>',{clipboard:{writeText:async()=>{throw Error('Denied')}}},value=>messages.push(value));
+  failure.appendRosterCopy(pane,children,[],[]);await pane.children[2].onclick();
+  assert.match(messages.at(-1),/Не удалось скопировать/);
+  assert.match(read('tutors/next-settings.css'),/\.medsi-roster-copy\{/);
 });

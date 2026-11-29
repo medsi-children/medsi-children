@@ -514,7 +514,7 @@
     // they are shown below linked children without suggesting report access.
     const unlinked=Array.isArray(data?.unlinked)?data.unlinked.filter(parent=>parent&&parent.phone10):[];
     const needsReview=Array.isArray(data?.review)?data.review:[];
-    if(!children.length&&!unlinked.length&&!needsReview.length){pane.append(textNode('p','medsi-reports-empty','В справочнике пока нет родительских профилей.'));return;}
+    if(!children.length&&!unlinked.length&&!needsReview.length){pane.append(textNode('p','medsi-reports-empty','В справочнике пока нет родительских профилей.'));appendRosterCopy(pane,children,unlinked,needsReview);return;}
     for(const child of children){
       const parents=Array.isArray(child.parents)?child.parents:[];
       const card=textNode('article','medsi-roster-line',''),info=textNode('div','medsi-roster-line-info','');
@@ -669,6 +669,64 @@
         card.append(info);pane.append(card);
       }
     }
+    appendRosterCopy(pane,children,unlinked,needsReview);
+  }
+  function rosterReportTemplate(children,unlinked,needsReview){
+    const clean=value=>String(value||'').normalize('NFC').trim().replace(/\s+/gu,' ');
+    const key=value=>clean(value).toLocaleLowerCase('ru').replace(/ё/g,'е');
+    const rows=[],seen=new Set();
+    function add(firstName,surname){
+      const first=clean(firstName);
+      if(!first||/^(?:без имени|реб[её]нок не указан|не указан|неизвестно|[-—])$/iu.test(first))return;
+      const initial=Array.from(clean(surname).replace(/^[^\p{L}]+/u,''))[0]||'';
+      rows.push({first,initial:initial.toLocaleUpperCase('ru')});
+    }
+    for(const child of children){
+      if(child.childId&&seen.has(child.childId))continue;
+      if(child.childId)seen.add(child.childId);
+      add(child.firstName,child.surname);
+    }
+    // Unverified rows have only the registered child label, conventionally
+    // first name followed by surname/initial. Never inspect parent names.
+    for(const profile of [...unlinked,...needsReview]){
+      const label=clean(profile?.childName);
+      if(!label||/^(?:без имени|реб[её]нок не указан|не указан|неизвестно|[-—])$/iu.test(label))continue;
+      const [first,surname]=label.split(' ');
+      add(first,surname);
+    }
+    const counts=new Map(),initialCounts=new Map(),indices=new Map();
+    for(const row of rows){
+      const k=key(row.first),ik=k+'|'+key(row.initial);
+      counts.set(k,(counts.get(k)||0)+1);
+      initialCounts.set(ik,(initialCounts.get(ik)||0)+1);
+    }
+    return rows.map(row=>{
+      const k=key(row.first),ik=k+'|'+key(row.initial);
+      let label=row.first;
+      if(counts.get(k)>1){
+        if(row.initial)label+=' '+row.initial+'.';
+        if(!row.initial||initialCounts.get(ik)>1){
+          const index=(indices.get(ik)||0)+1;indices.set(ik,index);
+          label+=' ('+index+')';
+        }
+      }
+      return label+' -';
+    }).join('\n\n');
+  }
+  function appendRosterCopy(pane,children,unlinked,needsReview){
+    const template=rosterReportTemplate(children,unlinked,needsReview);
+    const copy=textNode('button','medsi-roster-copy','');
+    copy.type='button';copy.disabled=!template;
+    copy.innerHTML=icon('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>');
+    copy.append(textNode('span','','Скопировать для отчёта'));
+    copy.onclick=async()=>{
+      try{
+        if(!template)return;
+        await navigator.clipboard.writeText(template);
+        notifyOperation('Список для отчёта скопирован.');
+      }catch(_){notifyOperation('Не удалось скопировать. Проверьте разрешение браузера.');}
+    };
+    pane.append(copy);
   }
   async function refreshRoster({silent=true,force=false,renderEvenIfEditing=false}={}){
     // One in-flight read at a time. After a write, force a fresh read so an

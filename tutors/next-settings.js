@@ -2,6 +2,8 @@
   'use strict';
 
   // Production educator settings. Existing full-web.js handles shared actions.
+  const staffRole=window.MedsiStaffRole||'educator',educator=staffRole==='educator';
+  const canEditReport=kind=>educator||(staffRole==='psychologist'&&kind==='psychology');
   const dialog = document.getElementById('tutorSettingsDialog');
   const settingsBody = dialog && dialog.querySelector('.tutor-settings-body');
   if (!dialog || !settingsBody || document.getElementById('medsiSettingsNext')) return;
@@ -171,6 +173,11 @@
         <div id="medsiRosterPane" role="tabpanel" aria-labelledby="medsiTabRoster" class="medsi-reports-content hidden"></div>
     </div>`;
   document.body.append(library);
+  if(!educator){
+    byId('medsiTabNames').classList.add('hidden');
+    for(const id of ['medsiPushCard','medsiParentPreviewCard','medsiDeleteParentCard','medsiBroadcastCard'])byId(id).classList.add('hidden');
+    const logout=document.createElement('button');logout.type='button';logout.className='medsi-setting-tile medsi-staff-logout';logout.textContent='Выйти из панели';logout.onclick=()=>window.medsiLogoutTutor?.();chooseCard.append(logout);
+  }
 
   let opened = false;
   let activeTab = 'raw';
@@ -286,6 +293,7 @@
     function display(){
       const body=textNode('div','medsi-report-body medsi-report-clickable',reportText(value));
       if(sourceKind==='morning'||sourceKind==='evening')renderSourceChildPreview(body,value);
+      if(typeof save!=='function'){body.classList.remove('medsi-report-clickable');wrap.replaceChildren(body);return;}
       body.tabIndex=0;body.setAttribute('role','button');body.setAttribute('aria-label','Редактировать: '+label);
       const open=()=>{
         const form=document.createElement('form');form.className='medsi-inline-form';
@@ -328,6 +336,7 @@
     });
   }
   async function showTab(kind){
+    if(!educator&&kind==='names')kind='raw';
     if(activeTab==='names'&&kind!=='names'&&!await leaveNames())return;
     activeTab=kind;
     for(const [name,id,pane] of [['raw','medsiTabRaw','medsiRawPane'],['children','medsiTabChildren','medsiChildrenPane'],['names','medsiTabNames','medsiNamesPane'],['roster','medsiTabRoster','medsiRosterPane']]){
@@ -375,7 +384,7 @@
         card.classList.add('medsi-raw-collapsed');
         card.append(inlineReport(
           kind==='psychology'?entry.rawText:(entry.displayText||entry.normalizedText||entry.rawText||''),
-          reportTypeLabel(kind),async text=>{
+          reportTypeLabel(kind),canEditReport(kind)?async text=>{
             const clarifier=window.MedsiReportClarifier;
             if(!clarifier?.prepare)throw new Error('Не загрузилось уточнение имён. Обновите страницу.');
             const decision=await clarifier.prepare({kind,text,publicationId:entry.publicationId});
@@ -386,7 +395,7 @@
             if(result.status!=='published'&&result.status!=='duplicate')
               throw new Error('Исходный отчёт изменился. Обновите его перед повторной правкой.');
             return result;
-          },kind,entry.rawText||entry.normalizedText||''));
+          }:null,kind,entry.rawText||entry.normalizedText||''));
         const toggle=textNode('button','medsi-raw-expand','');
         toggle.type='button';toggle.setAttribute('aria-label','Развернуть отчёт');toggle.setAttribute('aria-expanded','false');
         toggle.onclick=()=>{const open=card.classList.toggle('medsi-raw-expanded');toggle.setAttribute('aria-label',open?'Свернуть отчёт':'Развернуть отчёт');toggle.setAttribute('aria-expanded',String(open));};
@@ -452,9 +461,9 @@
           :icon('<path d="M20.5 15.5A9 9 0 0 1 8.5 3.5a9 9 0 1 0 12 12Z"/>');
         heading.append(symbol,document.createTextNode(reportTypeLabel(kind)));
         section.append(heading);
-        section.append(inlineReport(current,reportTypeLabel(kind),text=>request('/lab/admin/reports/edit','POST',{
+        section.append(inlineReport(current,reportTypeLabel(kind),canEditReport(kind)?text=>request('/lab/admin/reports/edit','POST',{
           phone10:view.phone10,childId:child.childId,kind,text,expectedText:current
-        })));
+        }):null));
         block.append(section);
       }
       pane.append(block);
@@ -490,6 +499,7 @@
     return form;
   }
   function renderRoster(data){
+    const editable=typeof window==='undefined'||(window.MedsiStaffRole||'educator')==='educator';
     const pane=byId('medsiRosterPane');pane.replaceChildren();
     rosterRenderedSignature=JSON.stringify(data);
     // All parent profiles share one directory. Unlinked and review-needed
@@ -508,26 +518,26 @@
     for(const child of children){
       const parents=Array.isArray(child.parents)?child.parents:[];
       const card=textNode('article','medsi-roster-line',''),info=textNode('div','medsi-roster-line-info','');
-      const name=textNode('button','medsi-roster-line-name',[child.firstName,child.surname].filter(Boolean).join(' ')||'Без имени');
-      name.type='button';name.title='Изменить имя ребёнка';name.onclick=()=>info.replaceChildren(rosterEdit([
+      const name=textNode(editable?'button':'div','medsi-roster-line-name',[child.firstName,child.surname].filter(Boolean).join(' ')||'Без имени');
+      if(editable){name.type='button';name.title='Изменить имя ребёнка';name.onclick=()=>info.replaceChildren(rosterEdit([
         {id:'firstName',label:'Имя ребёнка',value:child.firstName},
         {id:'surname',label:'Фамилия ребёнка',value:child.surname}
       ],values=>request('/lab/admin/roster/edit','POST',{
         kind:'child',childId:child.childId,
         ...values,expectedFirstName:child.firstName,expectedSurname:child.surname
-      })));
+      })));}
       info.append(name);
       const parentText=textNode('div','medsi-roster-line-parent','');
       for(const parent of parents){
-        const parentButton=textNode('button','',[(parent.relationship||'Родитель'),String(parent.parentName||'').trim().split(/\s+/u)[0]||'—'].join(' '));
-        parentButton.type='button';parentButton.title='Изменить данные родителя';
+        const parentButton=textNode(editable?'button':'div','',[(parent.relationship||'Родитель'),String(parent.parentName||'').trim().split(/\s+/u)[0]||'—'].join(' '));
+        if(editable){parentButton.type='button';parentButton.title='Изменить данные родителя';
         parentButton.onclick=()=>info.replaceChildren(rosterEdit([
           {id:'parentName',label:'Имя родителя',value:parent.parentName},
           {id:'relationship',label:'Кем приходится ребёнку',value:parent.relationship||'Родитель'}
         ],values=>request('/lab/admin/roster/edit','POST',{
           kind:'parent',phone10:parent.phone10,childId:child.childId,
           ...values,expectedParentName:parent.parentName,expectedRelationship:parent.relationship
-        })));
+        })));}
         parentText.append(parentButton);
       }
       if(!parents.length)parentText.textContent='Родитель не привязан';
@@ -588,7 +598,7 @@
               ' Проверьте оставшиеся профили перед повторной попыткой.');
         }
       };
-      actions.append(del);
+      if(editable)actions.append(del);
       card.append(info,actions);pane.append(card);
     }
     // Show unlinked parents after all linked children, in the same list.
@@ -642,7 +652,7 @@
             notifyOperation('Профиль удалён.');
           }catch(error){del.disabled=false;notifyOperation(error.message||'Не удалось удалить профиль.');}
         };
-        actions.append(del);
+        if(editable)actions.append(del);
         card.append(info,actions);
         pane.append(card);
       }
@@ -864,14 +874,17 @@
     }
   }
 
-  function openLibrary() {
+  function openLibrary(kind) {
     byId('tutorSettingsClose').click();
     opened = true;
     document.body.classList.add('medsi-report-library-open');
     library.classList.remove('hidden');
     startRosterPolling();
+    if(['morning','evening','psychology'].includes(kind))activeTab='raw';
     showTab(activeTab);
-    refreshLibrary();
+    refreshLibrary().then(()=>{
+      if(['morning','evening','psychology'].includes(kind))library.querySelector('.medsi-raw-'+kind)?.scrollIntoView({block:'start'});
+    });
   }
   async function closeLibrary() {
     if(!await leaveNames())return;
@@ -883,6 +896,7 @@
     // Return directly to the home menu.
     byId('medsiOpenReportLibrary').focus({preventScroll:true});
   }
+  window.MedsiReportLibrary=Object.freeze({open:openLibrary});
   byId('medsiOpenReportLibrary').addEventListener('click', openLibrary);
   byId('medsiReportsBack').addEventListener('click', closeLibrary);
   byId('medsiReportsRefresh').addEventListener('click', async()=>{if(!await leaveNames())return;namesLoaded=false;if(activeTab==='names')await refreshNames();if(activeTab==='roster')await refreshRoster({force:true,renderEvenIfEditing:true,silent:false});await refreshLibrary({silent:false});});

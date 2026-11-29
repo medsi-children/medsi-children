@@ -2,7 +2,7 @@
   'use strict';
 
   // Production educator settings. Existing full-web.js handles shared actions.
-  const staffRole=window.MedsiStaffRole||'educator',educator=staffRole==='educator';
+  const staffRole=window.MedsiStaffRole||'educator',educator=staffRole==='educator'||staffRole==='administrator';
   const canEditReport=kind=>educator||(staffRole==='psychologist'&&kind==='psychology');
   const dialog = document.getElementById('tutorSettingsDialog');
   const settingsBody = dialog && dialog.querySelector('.tutor-settings-body');
@@ -22,6 +22,16 @@
   root.className = 'medsi-settings-next';
   root.innerHTML = `
     <div class="medsi-setting-grid" role="group" aria-label="Настройки воспитателей">
+      <button type="button" id="medsiOpenReportLibrary" class="medsi-setting-tile medsi-tile-reports">
+        <span class="medsi-tile-icon">${bookIcon}</span>
+        <span class="medsi-tile-heading">Отчёты и имена</span>
+        <span class="medsi-tile-sub">История отчётов по детям</span>
+      </button>
+      <button type="button" id="medsiParentDirectoryCard" class="medsi-setting-tile medsi-tile-directory">
+        <span class="medsi-tile-icon">${archiveIcon}</span>
+        <span class="medsi-tile-heading">База родителей</span>
+        <span class="medsi-tile-sub">Регистрации и поиск</span>
+      </button>
       <button type="button" id="medsiPushCard" class="medsi-setting-tile medsi-tile-push" aria-pressed="false" disabled>
         <span class="medsi-tile-icon">${bellIcon}</span>
         <span id="medsiPushCardLabel" class="medsi-tile-heading">Проверяем уведомления…</span>
@@ -156,7 +166,7 @@
   library.innerHTML = `
     <div class="medsi-reports-shell">
       <header class="medsi-reports-header">
-        <button type="button" id="medsiReportsBack" class="medsi-reports-back">← <span>Меню</span></button>
+        <button type="button" id="medsiReportsBack" class="medsi-reports-back">← <span>Назад</span></button>
         <h2 id="medsiReportsTitle">Отчёты и имена</h2>
         <button type="button" id="medsiReportsRefresh" class="medsi-reports-refresh" aria-label="Обновить отчёты">↻</button>
       </header>
@@ -173,13 +183,16 @@
         <div id="medsiRosterPane" role="tabpanel" aria-labelledby="medsiTabRoster" class="medsi-reports-content hidden"></div>
     </div>`;
   document.body.append(library);
+  if(staffRole==='administrator')byId('medsiPushCard').classList.add('hidden');
   if(!educator){
     byId('medsiTabNames').classList.add('hidden');
     for(const id of ['medsiPushCard','medsiParentPreviewCard','medsiDeleteParentCard','medsiBroadcastCard'])byId(id).classList.add('hidden');
+  }
+  if(staffRole!=='educator'){
     const logout=document.createElement('button');logout.type='button';logout.className='medsi-setting-tile medsi-staff-logout';logout.textContent='Выйти из панели';logout.onclick=()=>window.medsiLogoutTutor?.();chooseCard.append(logout);
   }
 
-  let opened = false;
+  let opened = false,returnToSettings=false;
   let activeTab = 'raw';
   let reportData = null;
   let refreshController = null;
@@ -499,7 +512,7 @@
     return form;
   }
   function renderRoster(data){
-    const editable=typeof window==='undefined'||(window.MedsiStaffRole||'educator')==='educator';
+    const editable=typeof window==='undefined'||['educator','administrator'].includes(window.MedsiStaffRole||'educator');
     const pane=byId('medsiRosterPane');pane.replaceChildren();
     rosterRenderedSignature=JSON.stringify(data);
     // All parent profiles share one directory. Unlinked and review-needed
@@ -875,6 +888,7 @@
   }
 
   function openLibrary(kind) {
+    returnToSettings=!dialog.classList.contains('hidden');
     byId('tutorSettingsClose').click();
     opened = true;
     document.body.classList.add('medsi-report-library-open');
@@ -893,8 +907,8 @@
     library.classList.add('hidden');
     if (refreshController) { refreshController.abort(); refreshController = null; }
     stopRosterPolling();
-    // Return directly to the home menu.
-    byId('medsiOpenReportLibrary').focus({preventScroll:true});
+    if(returnToSettings){byId('tutorSettingsOpen').click();byId('medsiOpenReportLibrary').focus({preventScroll:true});}
+    else byId('tutorSettingsOpen').focus({preventScroll:true});
   }
   window.MedsiReportLibrary=Object.freeze({open:openLibrary});
   byId('medsiOpenReportLibrary').addEventListener('click', openLibrary);

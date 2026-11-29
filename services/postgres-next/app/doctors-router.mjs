@@ -142,7 +142,7 @@ export function createDoctorsRouter(services, env) {
     }catch{return fail(res,503,'Не удалось подтвердить сохранение даты.');}
   });
   router.post('/psychology',run(async (req,res)=>{
-    if(req.staffRole!=='psychologist'&&configuredStaffRoles(env).doctor)return fail(res,403,'Недостаточно прав.');
+    if(req.staffRole!=='psychologist'&&req.staffRole!=='administrator'&&configuredStaffRoles(env).doctor)return fail(res,403,'Недостаточно прав.');
     const {text,submissionId}=req.body || {};
     await services.reports.submit({kind:'psychology',rawText:text,submissionId,authorId:req.staffRole});
     return {ok:true,accepted:true,submissionId};

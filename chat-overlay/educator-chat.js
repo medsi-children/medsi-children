@@ -1,5 +1,6 @@
 (function(){
   const staffRole=window.MedsiStaffRole||'educator';
+  const manage=['educator','administrator'].includes(staffRole);
   const messageRole=m=>m?.senderRole||m?.side||'educator';
   const authorLabel=m=>messageRole(m)==='doctor'?'Ваш лечащий врач':messageRole(m)==='psychologist'?'Ваш психолог':'Детское Отделение Медси';
   const THREAD_LOAD_TIMEOUT_MS=8000;
@@ -158,7 +159,7 @@
       };
       return toggle;
     }
-    function requestChildDeletion(chat){if(staffRole!=='educator')return;deleteTarget=chat;childDeleteModal.querySelector('#childDeleteText').textContent='Вы хотите удалить ребёнка '+(chat.childName||'Без имени ребёнка')+'. Вся история сообщений будет удалена!';childDeleteModal.classList.remove('hidden')}
+    function requestChildDeletion(chat){if(!manage)return;deleteTarget=chat;childDeleteModal.querySelector('#childDeleteText').textContent='Вы хотите удалить ребёнка '+(chat.childName||'Без имени ребёнка')+'. Вся история сообщений будет удалена!';childDeleteModal.classList.remove('hidden')}
     function makeDeleteToggle(chat){const toggle=document.createElement('span');toggle.className='chat-delete-toggle';toggle.setAttribute('role','button');toggle.setAttribute('tabindex','0');toggle.title='Удалить ребёнка';toggle.innerHTML=getDeleteIconSvg();toggle.onclick=e=>{e.preventDefault();e.stopPropagation();requestChildDeletion(chat)};return toggle}
     function closeControls(controls){clearTimeout(controls._menuCloseTimer);controls.classList.remove('is-menu-open');controls.closest('.chat-card')?.classList.remove('chat-controls-expanded');const menuToggle=controls.querySelector('.chat-menu-toggle');if(menuToggle){menuToggle.setAttribute('aria-expanded','false');menuToggle.setAttribute('aria-label','Показать действия чата')}}
     function makeMenuToggle(controls){const toggle=document.createElement('button');toggle.type='button';toggle.className='chat-menu-toggle';toggle.setAttribute('aria-label','Показать действия чата');toggle.setAttribute('aria-expanded','false');toggle.title='Действия чата';toggle.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>';toggle.onclick=e=>{e.preventDefault();e.stopPropagation();if(controls.classList.contains('is-menu-open')){closeControls(controls);return}openControls(controls)};return toggle}
@@ -170,7 +171,7 @@
       const menu=document.createElement('div');menu.className='chat-controls-menu';
       const pinned=chat&&chat.pinnedBucket===bucket;
       menu.appendChild(makeCloseToggle(controls));
-      menu.append(makeReadToggle(chat,isRead));if(staffRole==='educator')menu.append(makeDeleteToggle(chat));menu.append(makePinToggle(chat,pinned));
+      menu.append(makeReadToggle(chat,isRead));if(manage)menu.append(makeDeleteToggle(chat));menu.append(makePinToggle(chat,pinned));
       controls.append(makeMenuToggle(controls),menu);
       controls.addEventListener('mouseleave',()=>{if(matchMedia('(hover: hover)').matches&&controls.classList.contains('is-menu-open'))closeControls(controls)});
       ['pointerdown','pointermove','touchstart','focusin'].forEach(type=>controls.addEventListener(type,()=>resetControlsTimer(controls),{passive:true}));
@@ -361,7 +362,7 @@
     function openMessageMenu(m,el,e){
       if(!m||!m.messageKey||String(m.messageKey).startsWith('pending-'))return;e.preventDefault();e.stopPropagation();closeMessageMenu();
       const rs=contextMenu.querySelector('.chat-context-reactions');REACTIONS.forEach(r=>{const b=document.createElement('button');b.className='msg-reaction-btn';b.type='button';b.textContent=r;b.onclick=async()=>{closeMessageMenu();try{await transport.react(session,m.messageKey,r);refreshThread(true)}catch(err){overlay.showError(err.message)}};rs.appendChild(b)});
-      const acts=contextMenu.querySelector('.chat-context-actions');acts.appendChild(contextAction('↩','Ответить',()=>setReply(m)));const own=m.side==='educator'&&messageRole(m)===staffRole;if(own&&['text','image','video'].includes(m.type))acts.appendChild(contextAction('✎','Редактировать',()=>setEdit(m)));if(own||(staffRole==='educator'&&m.side==='parent'))acts.appendChild(contextAction('⌫','Удалить',async()=>{if(!confirm('Удалить это сообщение?'))return;try{await transport.remove(session,'educator',m.messageKey);refreshThread(false)}catch(err){overlay.showError(err.message)}},true));
+      const acts=contextMenu.querySelector('.chat-context-actions');acts.appendChild(contextAction('↩','Ответить',()=>setReply(m)));const own=m.side==='educator'&&(staffRole==='administrator'||messageRole(m)===staffRole);if(own&&['text','image','video'].includes(m.type))acts.appendChild(contextAction('✎','Редактировать',()=>setEdit(m)));if(own||(manage&&m.side==='parent'))acts.appendChild(contextAction('⌫','Удалить',async()=>{if(!confirm('Удалить это сообщение?'))return;try{await transport.remove(session,'educator',m.messageKey);refreshThread(false)}catch(err){overlay.showError(err.message)}},true));
       contextMenu.classList.remove('hidden');const r=el.getBoundingClientRect(),w=310;contextMenu.style.left=Math.min(innerWidth-w-12,Math.max(12,r.left+(r.width-w)/2))+'px';let top=r.bottom+8;if(top+220>innerHeight)top=Math.max(12,r.top-220);contextMenu.style.top=top+'px';
     }
 
@@ -458,7 +459,7 @@
     chatReplyPreview.querySelector('#chatReplyCancel').onclick=()=>setReply(null);
     childDeleteModal.querySelector('#childDeleteCancel').onclick=()=>{deleteTarget=null;childDeleteModal.classList.add('hidden')};
     async function confirmChildDeletion(){
-      if(staffRole!=='educator')return;
+      if(!manage)return;
       const confirmButton=childDeleteModal.querySelector('#childDeleteConfirm');
       const cancelButton=childDeleteModal.querySelector('#childDeleteCancel');
       if(!deleteTarget||confirmButton.disabled)return;

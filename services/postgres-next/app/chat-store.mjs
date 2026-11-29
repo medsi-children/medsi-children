@@ -9,7 +9,7 @@ const SIDES = new Set(['parent', 'educator']);
 // specialist message is encoded only by the server in its immutable key.
 export function chatSenderRole(side,key){
   if(side!=='educator')return side;
-  return /^\d+-educator-(doctor|psychologist)-[a-f0-9-]{36}$/.exec(String(key||''))?.[1]||'educator';
+  return /^\d+-educator-(doctor|psychologist|administrator)-[a-f0-9-]{36}$/.exec(String(key||''))?.[1]||'educator';
 }
 export const senderLabel=role=>role==='doctor'?'Ваш лечащий врач':role==='psychologist'?'Ваш психолог':'Детское Отделение Медси';
 

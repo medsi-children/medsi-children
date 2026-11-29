@@ -156,7 +156,7 @@
   window.MedsiLoadParentChat=function(){
     if(window.MedsiParentChatScreen)return Promise.resolve();
     if(chatPending)return chatPending;
-    chatPending=series(['/chat-overlay/transport.js?v=20261129-video-parts-1','/chat-overlay/gallery-ui.js?v=20261125-spinner-1','/parents/smart-bot.js?v=20261127-shared-replies-1','/parents/prewarm.js?v=20261022-preview-isolation','/parents/chat-screen.js?v=20261129-staff-roles-1']).finally(function(){chatPending=null;});
+    chatPending=series(['/chat-overlay/transport.js?v=20261129-video-parts-1','/chat-overlay/gallery-ui.js?v=20261125-spinner-1','/parents/smart-bot.js?v=20261127-shared-replies-1','/parents/prewarm.js?v=20261022-preview-isolation','/parents/chat-screen.js?v=20261129-admin-1']).finally(function(){chatPending=null;});
     return chatPending;
   };
   var status=document.getElementById('parentBootStatus');

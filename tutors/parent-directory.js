@@ -1,7 +1,7 @@
 (function(){
   'use strict';
   if(document.getElementById('medsiParentDirectoryDialog'))return;
-  const doctor=Boolean(window.MedsiDoctors)||(window.MedsiStaffRole||'educator')!=='educator';
+  const doctor=Boolean(window.MedsiDoctors)||!['educator','administrator'].includes(window.MedsiStaffRole||'educator');
   const overlay=document.createElement('div');
   overlay.id='medsiParentDirectoryDialog';
   overlay.className='medsi-directory-overlay hidden';
@@ -133,7 +133,8 @@
       sourceRow:i+2
     }));
   }
-  const shut=()=>{if(busy&&!doctor)return;if(doctor&&overlay.contains(document.activeElement))document.activeElement.blur();overlay.classList.add('hidden');if(doctor)id('medsiParentDirectoryCard')?.focus({preventScroll:true})};
+  let returnToSettings=false;
+  const shut=()=>{if(busy&&!doctor)return;if(doctor&&overlay.contains(document.activeElement))document.activeElement.blur();overlay.classList.add('hidden');if(returnToSettings){id('tutorSettingsOpen')?.click();id('medsiParentDirectoryCard')?.focus({preventScroll:true})}else if(doctor)id('medsiParentDirectoryCard')?.focus({preventScroll:true})};
   close.onclick=shut;
   overlay.addEventListener('click',event=>{if(event.target===overlay)shut()});
   overlay.addEventListener('keydown',event=>{if(event.key==='Escape')shut()});
@@ -157,6 +158,7 @@
   document.addEventListener('click',event=>{
     const tile=event.target.closest('#medsiParentDirectoryCard');
     if(!tile)return;
+    returnToSettings=Boolean(id('tutorSettingsDialog')&&!id('tutorSettingsDialog').classList.contains('hidden'));
     id('tutorSettingsClose')?.click();
     overlay.classList.remove('hidden');
     search.value='';records=[];list.replaceChildren();load();if(!doctor)search.focus();else close.focus({preventScroll:true});

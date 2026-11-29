@@ -2,7 +2,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 const ONE_DAY = 86400000;
 const PHONE = /^\d{10}$/;
-export const isSpecialist=role=>role==='doctor'||role==='psychologist';
+export const isSpecialist=role=>role==='doctor'||role==='psychologist'||role==='administrator';
+export const canManage=role=>role==='educator'||role==='administrator';
 export const isStaff=role=>role==='educator'||isSpecialist(role);
 // Distinct explicit credential pairs are essential: the URL is not an authorization boundary.
 export function configuredStaffRoles(env){
@@ -13,9 +14,11 @@ export function configuredStaffRoles(env){
   const doctor={login:env.DOCTORS_LOGIN,password:env.DOCTORS_PASSWORD};
   const psychologist={login:env.PSYCHOLOGY_LOGIN,password:env.PSYCHOLOGY_PASSWORD};
   const valid=v=>typeof v.login==='string'&&!!v.login.trim()&&typeof v.password==='string'&&!!v.password;
+  const administrator={login:env.ADMINISTRATOR_LOGIN,password:env.ADMINISTRATOR_PASSWORD};
   const result={};
   if(valid(doctor)&&!same(doctor,educator)&&!same(doctor,legacy)&&!same(doctor,psychologist))result.doctor=doctor;
   if(valid(psychologist)&&!same(psychologist,educator)&&!same(psychologist,legacy)&&!same(psychologist,doctor))result.psychologist=psychologist;
+  if(valid(administrator)&&administrator.password.length>=12&&[educator,legacy,doctor,psychologist].every(other=>!same(administrator,other)&&administrator.password!==other.password))result.administrator=administrator;
   return result;
 }
 function hmac(secret, value) {
@@ -172,7 +175,7 @@ export function createSessionService({
     if(!version)return {ok:false,message:'Доступ для этой роли пока не настроен.'};
     if(!secureEqual(enteredLogin,entry.login)||!secureEqual(enteredPassword,entry.password))
       return {ok:false,message:'Неверный логин или пароль.'};
-    const expiresAt=now()+30*ONE_DAY;
+    const expiresAt=now()+(role==='administrator'?ONE_DAY:30*ONE_DAY);
     const token=signCompatibleWorkerSession({role,phone10:'',exp:expiresAt,staffVersion:version},secret);
     return {ok:true,token,d1Session:{token,expiresAt,staffRole:role}};
   };

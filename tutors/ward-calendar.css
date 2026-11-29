@@ -28,3 +28,13 @@ body[data-screen="screenCalendar"]{overflow:hidden}.ward-calendar-screen:focus{o
 .ward-calendar-icon-choice:focus-visible{outline:2px solid #259ca9;outline-offset:2px}
 .ward-calendar-icon-auto{grid-column:span 2;grid-auto-flow:column;justify-content:center;gap:5px;font:inherit;font-size:12px;color:#427581}
 .ward-calendar-icon-auto svg{color:var(--event-color)}
+
+/* Compact approved home card; month and editor screens keep their existing styles. */
+.ward-calendar-card{padding:12px;gap:10px;border-radius:16px}
+.ward-calendar-card .ward-calendar-emblem{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;width:44px;height:44px;border-radius:10px;color:#209ba9;background:#e4f3f5}
+.ward-calendar-date-number{font-size:23px;line-height:1;font-weight:760;font-variant-numeric:tabular-nums}
+.ward-calendar-date-month{font-size:11px;line-height:1.15;font-weight:600;color:#479fa9}
+.ward-calendar-card-title{min-width:0;gap:3px}.ward-calendar-card-title strong{font-size:15px;line-height:1.2}.ward-calendar-card-title small{font-size:12px;line-height:1.25}
+.ward-calendar-summary{border-top:1px solid #e0ebef;padding-top:10px;gap:8px}.ward-calendar-summary[hidden]{display:none!important}
+.ward-calendar-mini-event .ward-calendar-event-icon{width:26px;height:26px;border-radius:7px;background:color-mix(in srgb,var(--event-color) 15%,white)}
+.ward-calendar-mini-event svg{width:17px;height:17px}

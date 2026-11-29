@@ -38,9 +38,12 @@
     const card=button('ward-calendar-card','',open);
     card.setAttribute('aria-label','Календарь отделения');
     const head=node('div','ward-calendar-card-head');
-    const emblem=node('span','ward-calendar-emblem');emblem.innerHTML=svg(calendarIcon);
+    const emblem=node('span','ward-calendar-emblem');
+    const dateNumber=node('strong','ward-calendar-date-number',''),dateMonth=node('small','ward-calendar-date-month','');
+    emblem.append(dateNumber,dateMonth);emblem.setAttribute('aria-hidden','true');
     const label=node('div','ward-calendar-card-title');
-    label.append(node('strong','','Календарь'),node('small','ward-calendar-date',''));
+    const weekday=node('strong','',''),status=node('small','ward-calendar-date','');
+    label.append(weekday,status);
     head.append(emblem,label,node('span','ward-calendar-chevron','›'));
     const summary=node('div','ward-calendar-summary');
     card.append(head,summary);host.prepend(card);
@@ -92,10 +95,17 @@
     }
     function renderCard(){
       const day=today(),items=eventsFor(day);
-      label.querySelector('small').textContent='Сегодня, '+dateLabel(day);
+      const date=new Date(day+'T00:00:00Z');
+      dateNumber.textContent=String(date.getUTCDate());
+      dateMonth.textContent=['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'][date.getUTCMonth()];
+      const name=new Intl.DateTimeFormat('ru',{weekday:'long',timeZone:'UTC'}).format(date);
+      weekday.textContent=name.charAt(0).toUpperCase()+name.slice(1);
+      const error=failed.has(day.slice(0,7)),ready=cache.has(day.slice(0,7))&&patientsReady();
+      status.textContent=error?'Не удалось обновить события':items.length?'Сегодня есть события':ready?'Сегодня нет событий':'Загружаем события…';
+      card.setAttribute('aria-label','Календарь отделения, '+dateLabel(day)+', '+status.textContent);
       summary.replaceChildren(...items.slice(0,3).map(e=>eventRow(e,true)));
       if(items.length>3)summary.append(node('small','ward-calendar-more','Ещё '+(items.length-3)));
-      if(!items.length)summary.append(node('small','ward-calendar-empty',failed.has(day.slice(0,7))?'Не удалось обновить события':cache.has(day.slice(0,7))&&patientsReady()?'Сегодня событий нет':'События сегодняшнего дня'));
+      summary.hidden=!items.length;
     }
     function render(){
       if(!opened)return;

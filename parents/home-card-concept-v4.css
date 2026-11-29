@@ -44,3 +44,11 @@ body[data-screen="screenChoose"] #screenChoose .menu-card-schedule{
   --medsi-home-wave:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20560%20190%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20fill%3D%22%23f3c8fc%22%20fill-opacity%3D%220.32%22%20d%3D%22M0%20190%20C110%20189%20167%20176%20227%20172%20C342%20164%20398%20114%20470%20112%20C506%20110%20535%20117%20560%20103%20L560%20190Z%22%2F%3E%3Cpath%20fill%3D%22%23fff%22%20fill-opacity%3D%220.23%22%20d%3D%22M0%20190%20C128%20190%20200%20187%20276%20182%20C365%20177%20447%20158%20560%20145%20L560%20190Z%22%2F%3E%3Cpath%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-opacity%3D%220.22%22%20stroke-width%3D%221.2%22%20d%3D%22M0%20190%20C110%20189%20167%20176%20227%20172%20C342%20164%20398%20114%20470%20112%20C506%20110%20535%20117%20560%20103%22%2F%3E%3C%2Fsvg%3E");
 }
 /* Card titles, descriptions, emoji glyphs, grid sizing and QR remain owned by existing styles. */
+
+/* Parent home titles: same outline icon language as the staff dashboard. */
+#screenChoose .menu-actions .menu-card-title:has(.parent-card-icon){gap:4px;min-width:0}
+#screenChoose .menu-actions .parent-card-icon{display:inline-block;flex:none;width:18px;height:18px;pointer-events:none}
+#screenChoose .menu-actions .menu-card-primary .menu-card-title{gap:8px}
+#screenChoose .menu-actions .menu-card-primary .parent-card-icon{width:24px;height:24px}
+@media(min-width:561px){#screenChoose .menu-actions .parent-card-icon{width:22px;height:22px}}
+@media(max-width:360px){#screenChoose .menu-actions .parent-card-icon{width:15px;height:15px}}

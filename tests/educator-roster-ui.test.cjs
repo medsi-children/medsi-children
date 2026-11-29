@@ -29,7 +29,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.doesNotMatch(css,/dark layered Settings tiles/);
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
-  assert.match(html,/next-settings\.css\?v=20261129-admin-layout-1/);
+  assert.match(html,/next-settings\.css\?v=20261129-calendar-editor-2/);
   assert.match(html,/next-settings\.js\?v=20261129-calendar-editor-2/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
@@ -531,14 +531,14 @@ test('staff cards use balanced responsive typography with a modest full-width hi
   assert.doesNotMatch(wide,/\.grid2/);
   assert.match(css,/\.grid2 \.menu-card-title\{\s*font-size:clamp\(12px,3\.55vw,17px\)!important/);
   assert.match(css,/\.menu-card-text\{font-size:clamp\(12\.5px,3\.4vw,15\.5px\)!important/);
-  for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/home-card-concept-v4\.css\?v=20261129-tangerine-align-1/);
+  for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/home-card-concept-v4\.css\?v=20261129-coral-align-2/);
 });
 
 test('classic card waves have distinct tints and near discharge uses coral',()=>{
  const css=read('tutors/home-card-concept-v4.css');
  const polish=css.slice(css.indexOf('/* Final shared staff dashboard geometry'),css.indexOf('/* Full-width cards keep'));
  assert.doesNotMatch(polish,/--medsi-home-wave:url/);
- for(const [name,color] of [['morning','ffef9e'],['evening','c7e5ff'],['therapy','ffe0ee'],['phones','f3c8fc'],['reports','ffe0d3'],['directory','d8f3ff'],['patients','ffe6b9'],['chat','ccfff0']]){
+ for(const [name,color] of [['morning','ffef9e'],['evening','c7e5ff'],['therapy','ffe0ee'],['phones','f3c8fc'],['reports','ffe0d3'],['directory','d8f3ff'],['patients','ffdfce'],['chat','ccfff0']]){
    assert.match(css,new RegExp('\\.menu-card-'+name+'\\{[^}]*--medsi-home-wave:url\\("[^"]*%23'+color));
  }
  assert.match(css,/\.menu-card-chat::after\{height:61%;opacity:\.9\}/);
@@ -555,15 +555,15 @@ test('staff home places primary role action first and secondary action below rep
  assert.match(settings,/id="medsiOpenReportLibrary" class="medsi-setting-tile/);
  assert.match(settings,/id="medsiParentDirectoryCard" class="medsi-setting-tile/);
  assert.match(read('tutors/ward-calendar.css'),/\.ward-calendar-annual input\[type="checkbox"\]\{[^}]*flex:0 0 19px/);
- assert.match(html,/route==='\/administrator'\?'administrator'/);
+ assert.match(html,/route==='\/admin'\|\|route==='\/administrator'/);
 });
 
-test('staff card content starts at a common top inset and patient card has a tangerine gradient',()=>{
+test('staff card content starts at a common top inset and patient card has a coral gradient',()=>{
  const css=read('tutors/home-card-concept-v4.css');
  const polish=css.slice(css.indexOf('/* Final shared staff dashboard geometry'),css.indexOf('/* Full-width cards keep'));
  assert.match(polish,/justify-content:flex-start!important;align-items:flex-start!important;text-align:left;gap:8px!important;padding:18px 12px 12px!important/);
  assert.doesNotMatch(polish,/justify-content:center!important/);
- assert.match(css,/\.menu-card-patients\{background-image:linear-gradient\(128deg,#ffd099,#f2a04f\)/);
+ assert.match(css,/\.menu-card-patients\{background-image:linear-gradient\(128deg,#ffb99d,#ef8b78\)/);
  assert.match(css,/padding:18px 15px 15px!important;\s*height:auto!important/);
 });
 
@@ -587,4 +587,16 @@ test('calendar manual event titles and custom icon precedence',()=>{
  assert.match(source,/icon:chosenIcon/);
  assert.match(source,/kind.onchange=\(\)=>\{sync\(\);updateIcons\(\)\}/);
  assert.match(read('tutors/ward-calendar.css'),/input\[type="date"\].*min-width:0/);
+});
+
+test('staff home uses the approved calendar summary and universal subtitle for each role',()=>{
+ const html=read('tutors.html'),main=read('tutors/full-web.js'),calendar=read('tutors/ward-calendar.js'),css=read('tutors/ward-calendar.css');
+ const script=html.match(/<script>\s*\(function\(\)\{\s*var route=[\s\S]*?<\/script>/)[0].replace(/^<script>|<\/script>$/g,'');
+ for(const [pathname,role] of [['/tutors','educator'],['/doctors','doctor'],['/psychology','psychologist'],['/admin','administrator'],['/administrator','administrator'],['/admin/','administrator']]){
+   const window={},document={documentElement:{dataset:{}}};new Function('window','document','location',script)(window,document,{pathname});assert.equal(window.MedsiStaffRole,role);
+ }
+ for(const file of ['tutors.html','doctors.html'])assert.ok(read(file).includes('Панель воспитателей, психологов и врачей для связи с родителями, отправки отчетов и списка пациентов'));
+ assert.doesNotMatch(main,/subtitle\.textContent=/);
+ assert.match(calendar,/Сегодня есть события/);assert.match(calendar,/Сегодня нет событий/);assert.match(calendar,/summary\.hidden=!items\.length/);
+ assert.match(css,/\.ward-calendar-summary\[hidden\]\{display:none!important/);
 });

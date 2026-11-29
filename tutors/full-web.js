@@ -410,8 +410,6 @@
       host.insertBefore(patients,chat);host.append(chat);
     }
     if(educator)return;
-    const subtitle=document.querySelector('.educator-start-subtitle');
-    if(subtitle)subtitle.textContent=administrator?'Панель администратора':staffRole==='doctor'?'Панель врачей':'Панель психологов';
     for(const [id,kind] of [['btnMorning','morning'],['btnEvening','evening'],['btnPsychology','psychology']]){
       if(!canWriteReport(kind))$(id).querySelector('.menu-card-text').textContent='Посмотреть отчёт.';
     }

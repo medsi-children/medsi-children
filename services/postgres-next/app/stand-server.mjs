@@ -335,22 +335,22 @@ export function createNextStandApp(services,{env=process.env,root=ROOT}={}) {
     const base=JSON.parse(await readFile(path.join(root,'tutors-manifest.json'),'utf8'));
     const url=role==='doctor'?'/doctors':role==='administrator'?'/administrator':'/psychology';
     const name=role==='doctor'?'Врачи':role==='administrator'?'Администратор':'Психологи';
-    return res.type('application/manifest+json').send({...base,id:url,start_url:url,name:'Медси Бот · '+name,short_name:'Медси · '+name});
+    return res.type('application/manifest+json').send({...base,id:url,start_url:role==='administrator'?'/admin':url,name:'Медси Бот · '+name,short_name:'Медси · '+name});
   }));
   const send=(file)=> (_req,res)=>res.sendFile(path.join(root,file));
   app.get(['/','/index.html'],send('index.html'));
   app.get(['/tutors','/tutors/','/tutors.html'],send('tutors.html'));
-  app.get(['/administrator','/administrator/','/administrator.html'],send('tutors.html'));
+  app.get(['/admin','/admin/','/admin.html','/administrator','/administrator/','/administrator.html'],send('tutors.html'));
   if(env.DOCTORS_ENABLED==='1'){
     app.use('/doctors/api',createDoctorsRouter(services,env));
     app.get(['/doctors','/doctors/','/doctors.html'],(req,res)=>{
-      if(configuredStaffRoles(env).doctor&&!(req.query.view==='patients'&&req.query.from==='tutors'))
+      if(!(req.query.view==='patients'&&req.query.from==='tutors'))
         return res.sendFile('tutors.html',{root});
       return res.sendFile('doctors.html',{root});
     });
     app.use('/doctors',express.static(path.join(root,'doctors'),{index:false}));
   }
-  app.get(['/psychology','/psychology/','/psychology.html'],send(configuredStaffRoles(env).psychologist?'tutors.html':'psychology.html'));
+  app.get(['/psychology','/psychology/','/psychology.html'],send('tutors.html'));
   const opt={dotfiles:'ignore',index:false,etag:true,maxAge:0};
   for(const dir of ['parents','chat-overlay','tutors','psychology']){
     app.use('/'+dir,express.static(path.join(root,dir),opt));

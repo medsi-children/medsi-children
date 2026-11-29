@@ -94,6 +94,7 @@
     if(visibleModal())return null;
     const screen=String(document.body.dataset.screen||'');
 
+    if(screen==='screenCalendar')return()=>click(document.getElementById('wardCalendarBack'));
     if(document.getElementById('doctorWorkspace')){
       const modalBack=[
         ['dialog.doctor-date-editor[open]',null],

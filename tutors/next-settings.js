@@ -188,6 +188,8 @@
     for(const id of ['medsiParentPreviewCard','medsiDeleteParentCard','medsiBroadcastCard'])byId(id).classList.add('hidden');
   }
 
+  if(staffRole==='doctor')byId('medsiTabRoster').classList.add('hidden');
+
   let opened = false,returnToSettings=false;
   let activeTab = 'raw';
   let reportData = null;
@@ -345,7 +347,7 @@
     });
   }
   async function showTab(kind){
-    if(!educator&&kind==='names')kind='raw';
+    if((!educator&&kind==='names')||(staffRole==='doctor'&&kind==='roster'))kind='raw';
     if(activeTab==='names'&&kind!=='names'&&!await leaveNames())return;
     activeTab=kind;
     for(const [name,id,pane] of [['raw','medsiTabRaw','medsiRawPane'],['children','medsiTabChildren','medsiChildrenPane'],['names','medsiTabNames','medsiNamesPane'],['roster','medsiTabRoster','medsiRosterPane']]){
@@ -770,6 +772,7 @@
   }
   function startRosterPolling(){
     stopRosterPolling();
+    if(staffRole==='doctor')return;
     void refreshRoster({silent:true});
     rosterPollTimer=setInterval(()=>{
       if(opened&&!document.hidden)void refreshRoster({silent:true});
@@ -779,7 +782,7 @@
     if(rosterPollTimer){clearInterval(rosterPollTimer);rosterPollTimer=null;}
   }
   document.addEventListener('visibilitychange',()=>{
-    if(opened&&!document.hidden)void refreshRoster({silent:true});
+    if(staffRole!=='doctor'&&opened&&!document.hidden)void refreshRoster({silent:true});
   });
   function nameToken(row,name,canonical){
     const token=textNode('span','medsi-name-token'+(canonical?' medsi-name-canonical':''),'');token.dataset.tone=String(Math.max(0,row.variants.indexOf(name)-1)%4);

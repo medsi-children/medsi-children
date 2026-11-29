@@ -34,6 +34,10 @@
   function mount({request,loadPatients,patientsReady}){
     const host=document.querySelector('#screenChoose .educator-actions');
     if(!host)return null;
+    if(['doctor','psychologist'].includes(window.MedsiStaffRole)){
+      const patientsCard=host.querySelector('#tutorPatientsOpen'),chatCard=host.querySelector('#btnParentChats');
+      if(patientsCard&&chatCard)host.insertBefore(patientsCard,chatCard);
+    }
     let selected=today(),month=selected.slice(0,7),patients=[],opened=false,activated=false,manualBusy=false,form=null;
     const cache=new Map(),pending=new Map(),failed=new Set();
     let lastDay=today();
@@ -50,18 +54,9 @@
     const summary=node('div','ward-calendar-summary');
     const home=node('div','ward-calendar-home');
     const roles=[['nurse','Медсестра'],['psychologist','Психологи'],['educator','Воспитатели'],['doctor','Врачи']];
-    const shiftToggle=button('ward-shift-toggle','',()=>{shiftPanel.hidden=!shiftPanel.hidden;shiftToggle.setAttribute('aria-expanded',String(!shiftPanel.hidden));if(!shiftPanel.hidden)void refreshShift()});
-    shiftToggle.setAttribute('aria-expanded','false');shiftToggle.setAttribute('aria-controls','wardShiftPanel');
-    const shiftIcon=node('span','ward-shift-icon');shiftIcon.innerHTML=svg(icons.people[2]);
-    const shiftDots=node('span','ward-shift-dots');shiftDots.setAttribute('aria-hidden','true');
-    for(const [role] of roles)shiftDots.append(node('i','ward-shift-dot ward-shift-'+role));
-    shiftToggle.append(shiftIcon,node('span','','Сегодня на смене'),shiftDots,node('span','ward-shift-chevron','›'));
-    const shiftPanel=node('div','ward-shift-panel');shiftPanel.id='wardShiftPanel';shiftPanel.hidden=true;
-    const shiftRows=node('div','ward-shift-rows');
-    const shiftEdit=button('ward-shift-edit','Заполнить список',()=>void editShift(today()));
-    shiftPanel.append(shiftRows,shiftEdit);
-    let shiftData=null,shiftFailed=false,shiftJob=null,shiftTarget='',shiftDialog=null;
-    card.append(head,summary);home.append(card,shiftToggle,shiftPanel);host.prepend(home);
+    let shiftDialog=null;
+    const homeShift=createShiftView('Сегодня на смене',today,'wardShiftPanel');
+    card.append(head,summary);home.append(card,homeShift.root);host.prepend(home);
     const screen=node('section','medsi-tutor-reports ward-calendar-screen hidden');screen.id='screenCalendar';screen.tabIndex=-1;
     screen.setAttribute('aria-labelledby','wardCalendarTitle');
     const shell=node('div','medsi-reports-shell ward-calendar-shell');
@@ -85,8 +80,8 @@
     const entries=node('div','ward-calendar-events');
     const feedback=node('p','medsi-reports-feedback');feedback.setAttribute('role','status');
     const addBottom=button('ward-calendar-add','Добавить событие',()=>edit(null));
-    const dayShiftEdit=button('ward-calendar-add ward-shift-day-edit','Состав смены на эту дату',()=>void editShift(selected));
-    shell.append(header,calendar,dayHeader,feedback,entries,addBottom,dayShiftEdit);screen.append(shell);document.body.append(screen);
+    const dayShift=createShiftView('На смене',()=>selected,'wardDayShiftPanel');
+    shell.append(header,calendar,dayHeader,feedback,entries,addBottom,dayShift.root);screen.append(shell);document.body.append(screen);
     function eventsFor(day){
       const manual=(cache.get(day.slice(0,7))||[]).filter(event=>event.occurrenceStart<=day&&event.occurrenceEnd>=day);
       const discharges=patients.filter(p=>!p.hidden&&p.discharge===day).map(p=>({id:p.id,category:'discharge',title:'Выписка: '+calendarChildName(p.childName),occurrenceStart:day,occurrenceEnd:day}));
@@ -112,72 +107,104 @@
       }
       return row;
     }
-    function renderShift(){
-      const data=shiftData?.day===today()?shiftData:null;
-      shiftRows.replaceChildren();
-      shiftEdit.disabled=!data;
-      shiftEdit.textContent=data?.revision?'Изменить список':'Заполнить список';
-      if(!data){shiftRows.append(node('p','ward-shift-empty',shiftFailed?'Не удалось загрузить смену. Сверните и откройте снова.':'Загружаем список смены…'));return}
-      if(!data.revision)shiftRows.append(node('p','ward-shift-empty','Список на сегодня ещё не заполнен.'));
-      for(const [role,label] of roles){
-        const row=node('div','ward-shift-row ward-shift-'+role),tags=node('div','ward-shift-tags');
-        row.append(node('span','ward-shift-role',label+':'),tags);
-        const names=data.names[role]||[];
-        for(const name of names)tags.append(node('span','ward-shift-tag',name));
-        if(!names.length)tags.append(node('span','ward-shift-empty','Не указано'));
-        shiftRows.append(row);
-      }
-    }
-    async function refreshShift(){
-      const day=today();
-      if(shiftJob&&shiftTarget===day)return shiftJob;
-      shiftTarget=day;shiftFailed=false;renderShift();
-      const job=(async()=>{
-        try{
-          const data=await request('/calendar/shift?day='+encodeURIComponent(day));
-          if(!data.names||data.day!==day)throw Error('Shift unavailable');
-          if(today()===day){shiftData=data;shiftFailed=false}
-        }catch{if(today()===day){shiftFailed=true;shiftData=null}}
-        finally{if(shiftJob===job)shiftJob=null;renderShift()}
-      })();
-      shiftJob=job;return job;
-    }
-    async function editShift(day){
-      if(shiftDialog||form||manualBusy)return;
-      const dialog=node('dialog','ward-calendar-editor ward-shift-editor');shiftDialog=dialog;
-      const editor=node('form'),heading=node('h3','','Смена • '+dateLabel(day));
-      const error=node('p','medsi-reports-feedback','Загружаем список…');error.setAttribute('role','status');
-      const cancel=button('btn soft-back-btn','Отмена',()=>dialog.close());
-      const save=node('button','btn btn-teal','Сохранить');save.type='submit';save.disabled=true;
-      const fields=node('div','ward-shift-fields'),inputs={};
-      for(const [role,label] of roles){
-        const field=node('label','ward-shift-'+role,label),input=node('textarea');input.rows=2;input.maxLength=2100;input.placeholder='Имена через запятую или с новой строки';input.disabled=true;
-        field.append(input);fields.append(field);inputs[role]=input;
-      }
-      const actions=node('div','ward-calendar-editor-actions');actions.append(cancel,save);
-      editor.append(heading,fields,error,actions);dialog.append(editor);document.body.append(dialog);
-      let data=null,busy=false;
-      dialog.onclose=()=>{dialog.remove();shiftDialog=null};
-      dialog.oncancel=e=>{if(busy)e.preventDefault()};
-      dialog.showModal();
-      try{
-        data=await request('/calendar/shift?day='+encodeURIComponent(day));
-        if(!data.names||data.day!==day)throw Error('Не удалось загрузить смену.');
-        for(const [role] of roles){inputs[role].value=(data.names[role]||[]).join(', ');inputs[role].disabled=false}
-        error.textContent='';save.disabled=false;
-      }catch(e){error.textContent=e.message||'Не удалось загрузить смену.'}
-      editor.onsubmit=async e=>{
-        e.preventDefault();if(busy||!data)return;
-        busy=true;save.disabled=true;cancel.disabled=true;error.textContent='';
-        const names=Object.fromEntries(roles.map(([role])=>[role,inputs[role].value.split(/[,;\n]+/u).map(v=>v.trim()).filter(Boolean)]));
-        try{
-          if(shiftJob)await shiftJob;
-          const saved=await request('/calendar/shift',{body:{day,revision:data.revision,names}});
-          if(saved.day===today()){shiftData=saved;shiftFailed=false;renderShift()}
-          busy=false;dialog.close();
-        }catch(e){error.textContent=e.message||'Не удалось сохранить смену.'}
-        finally{busy=false;save.disabled=false;cancel.disabled=false}
+    function createShiftView(label,getDay,id){
+      const root=node('div','ward-shift-section'),panel=node('div','ward-shift-panel'),rows=node('div','ward-shift-rows');
+      panel.id=id;panel.hidden=true;panel.append(rows);
+      let data=null,editing=false,chosen=null,job=null,target='',busy=false,error='';
+      const toggle=button('ward-shift-toggle','',()=>{
+        panel.hidden=!panel.hidden;toggle.setAttribute('aria-expanded',String(!panel.hidden));
+        editing=false;chosen=null;render();if(!panel.hidden)void refresh();
+      });
+      toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-controls',id);
+      const icon=node('span','ward-shift-icon');icon.innerHTML=svg(icons.people[2]);
+      const dots=node('span','ward-shift-dots');dots.setAttribute('aria-hidden','true');
+      for(const [role] of roles)dots.append(node('i','ward-shift-dot ward-shift-'+role));
+      toggle.append(icon,node('span','',label),dots,node('span','ward-shift-chevron','›'));root.append(toggle,panel);
+      const actionIcons={
+        add:'<path d="M12 5v14M5 12h14"/>',
+        edit:'<path d="m14 5 5 5M4 20l4-1 12-12-4-4L4 16Z"/>',
+        remove:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v6m4-6v6"/>',
+        cancel:'<path d="m6 6 12 12M18 6 6 18"/>',
+        save:'<path d="m5 12 4 4L19 6"/>'
       };
+      function action(kind,title,click){
+        const el=button('ward-shift-action ward-shift-action-'+kind,'',e=>{e.stopPropagation();click()});
+        el.innerHTML=svg(actionIcons[kind]);el.setAttribute('aria-label',title);el.title=title;el.disabled=busy;return el;
+      }
+      function render(){
+        const current=data?.day===getDay()?data:null;
+        rows.replaceChildren();
+        if(!current){if(error)rows.append(node('p','ward-shift-empty',error));else if(job)rows.append(node('p','ward-shift-empty','Загрузка…'));return}
+        for(const [role,title] of roles){
+          const row=node('div','ward-shift-row ward-shift-'+role),tags=node('div','ward-shift-tags');
+          row.append(node('span','ward-shift-role',title+':'),tags);
+          for(const name of current.names[role]||[]){
+            const group=node('span','ward-shift-tag-group'),active=chosen?.role===role&&chosen?.name===name;
+            const tag=button('ward-shift-tag',name,e=>{e.stopPropagation();editing=true;chosen=active?null:{role,name};render()});
+            tag.setAttribute('aria-pressed',String(active));tag.disabled=busy;group.append(tag);
+            if(active){
+              group.append(action('edit','Редактировать '+name,()=>editName(role,name)),action('remove','Удалить '+name,()=>void mutate(current,role,name,null)));
+            }
+            tags.append(group);
+          }
+          if(!(current.names[role]||[]).length)tags.append(node('span','ward-shift-empty','—'));
+          if(editing)row.append(action('add','Добавить: '+title,()=>editName(role,null)));
+          rows.append(row);
+        }
+        if(error)rows.append(node('p','ward-shift-empty',error));
+      }
+      panel.addEventListener('click',e=>{if(e.target.closest('button')||busy||!data||data.day!==getDay())return;editing=true;chosen=null;render()});
+      document.addEventListener('click',e=>{if(!root.contains(e.target)&&!shiftDialog&&(editing||chosen)){editing=false;chosen=null;render()}});
+      async function refresh(){
+        const day=getDay();
+        if(busy||shiftDialog)return;
+        if(job&&target===day)return job;
+        target=day;error='';
+        if(data?.day!==day){data=null;chosen=null;editing=false}
+        const task=Promise.resolve().then(()=>request('/calendar/shift?day='+encodeURIComponent(day))).then(result=>{
+          if(target!==day||getDay()!==day)return;
+          if(!result.names||result.day!==day)throw Error('Shift unavailable');
+          data=result;
+          if(chosen&&!(data.names[chosen.role]||[]).includes(chosen.name))chosen=null;
+        }).catch(()=>{if(target===day&&getDay()===day){data=null;error='Не удалось загрузить смену.'}}).finally(()=>{if(job===task)job=null;if(target===day)render()});
+        job=task;render();return task;
+      }
+      async function mutate(snapshot,role,oldName,newName){
+        if(busy||!snapshot||snapshot.day!==getDay())return false;
+        busy=true;error='';render();
+        try{
+          if(job)await job;
+          if(data?.revision!==snapshot.revision||data?.day!==snapshot.day)throw Error('Список изменился. Повторите действие.');
+          const names=Object.fromEntries(roles.map(([key])=>[key,[...(snapshot.names[key]||[])]]));
+          if(oldName===null){if(!names[role].includes(newName))names[role].push(newName)}
+          else {const index=names[role].indexOf(oldName);if(index<0)throw Error('Сотрудник уже удалён.');if(newName===null)names[role].splice(index,1);else names[role][index]=newName}
+          const saved=await request('/calendar/shift',{body:{day:snapshot.day,revision:snapshot.revision,names}});
+          if(saved.day!==snapshot.day||!saved.names)throw Error('Не удалось сохранить.');
+          if(getDay()===saved.day){data=saved;chosen=null}
+          return true;
+        }catch(e){error=e.message||'Не удалось сохранить.';return false}
+        finally{busy=false;render()}
+      }
+      function editName(role,oldName){
+        if(shiftDialog||form||manualBusy||busy||!data)return;
+        const snapshot=data,dialog=node('dialog','ward-calendar-editor ward-shift-name-editor ward-shift-'+role);shiftDialog=dialog;
+        const editor=node('form','ward-shift-name-form'),input=node('input');input.type='text';input.required=true;input.maxLength=100;input.value=oldName||'';input.placeholder='Имя сотрудника';input.setAttribute('aria-label','Имя сотрудника');input.autocomplete='off';
+        const message=node('p','ward-shift-empty');message.hidden=true;message.setAttribute('role','alert');
+        const cancel=action('cancel','Отмена',()=>dialog.close()),save=action('save','Сохранить',()=>{});
+        save.type='submit';save.onclick=null;
+        const controls=node('div','ward-shift-name-controls');controls.append(input,cancel,save);
+        editor.append(controls,message);dialog.append(editor);document.body.append(dialog);
+        dialog.onclose=()=>{dialog.remove();shiftDialog=null;void refresh()};
+        dialog.oncancel=e=>{if(busy)e.preventDefault()};
+        editor.onsubmit=async e=>{
+          e.preventDefault();const value=input.value.trim();if(!value||busy)return;
+          input.disabled=true;cancel.disabled=true;save.disabled=true;
+          if(await mutate(snapshot,role,oldName,value)){dialog.close();return}
+          input.disabled=false;cancel.disabled=false;save.disabled=false;message.hidden=false;message.textContent=error;
+        };
+        dialog.showModal();input.focus();
+      }
+      return {root,refresh,reset:()=>{data=null;editing=false;chosen=null;render();if(!panel.hidden)void refresh()},refreshIfOpen:()=>{if(!panel.hidden&&!editing)void refresh()},syncDay:()=>{if(!panel.hidden&&data?.day!==getDay()&&target!==getDay())void refresh()}};
     }
     function renderCard(){
       const day=today(),items=eventsFor(day);
@@ -194,6 +221,7 @@
     }
     function render(){
       if(!opened)return;
+      dayShift.syncDay();
       caption.textContent=monthLabel(month);
       grid.replaceChildren();
       for(const day of ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'])grid.append(node('span','ward-calendar-weekday',day));
@@ -245,6 +273,7 @@
       void refresh(month);void loadPatients();
     }
     function close(){
+      if(shiftDialog)return;
       if(manualBusy)return;
       if(form){form.close();return}
       opened=false;screen.classList.add('hidden');document.getElementById('frame').inert=false;
@@ -319,12 +348,12 @@
       dialog.onclose=()=>{dialog.remove();form=null};
       dialog.showModal();
     }
-    renderCard();renderShift();
+    renderCard();
     setInterval(()=>{
       if(!activated||document.hidden)return;
-      if(today()!==lastDay){lastDay=today();shiftData=null;renderShift();renderCard();void refresh(lastDay.slice(0,7))}
+      if(today()!==lastDay){lastDay=today();homeShift.reset();renderCard();void refresh(lastDay.slice(0,7))}
       if(opened||document.body.dataset.screen==='screenChoose'){
-        void refresh(opened?month:today().slice(0,7));void loadPatients();if(!shiftPanel.hidden&&!shiftDialog)void refreshShift();
+        void refresh(opened?month:today().slice(0,7));void loadPatients();if(opened)dayShift.refreshIfOpen();else homeShift.refreshIfOpen();
       }
     },60000);
     return Object.freeze({warm:()=>{activated=true;return refresh(today().slice(0,7))},setPatients:rows=>{patients=Array.isArray(rows)?rows:[];renderCard();render()}});

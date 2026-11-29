@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareChatMessage, createChatStore } from '../app/chat-store.mjs';
+import { prepareChatMessage, createChatStore, chatSenderRole } from '../app/chat-store.mjs';
 import {createChatGallery} from '../app/chat-gallery.mjs';
 
 const payload = (more={}) => ({
@@ -180,4 +180,20 @@ test('an unfinished media reservation cannot create a message or notification',a
   const store=createChatStore(sql);
   await assert.rejects(()=>store.send(payload({type:'video',text:'',fileId:'s3:chat/synthetic-video.mp4'})),/Media upload/);
   assert.equal(state.messages.size,0);assert.equal(state.push.size,0);
+});
+
+test('specialist roles persist in keys and notification titles without clinical previews',async()=>{
+ const {state,sql}=fakeSql(),store=createChatStore(sql);
+ for(const [role,title] of [['doctor','Ваш лечащий врач'],['psychologist','Ваш психолог']]){
+  const msg=payload({side:'educator',senderRole:role,clientMessageId:'synthetic_'+role});
+  const sent=await store.send(msg);
+  assert.equal(chatSenderRole('educator',sent.messageKey),role);
+  assert.equal((await store.send(msg)).messageKey,sent.messageKey);
+  await assert.rejects(()=>store.send({...msg,senderRole:'educator'}),/reused/);
+  const notice=[...state.push.values()].at(-1);
+  assert.equal(notice.title,title);
+  assert.equal(notice.body,'Новое сообщение');
+ }
+ assert.equal(chatSenderRole('educator','old-message'),'educator');
+ assert.throws(()=>prepareChatMessage(payload({senderRole:'doctor'})),/sender/);
 });

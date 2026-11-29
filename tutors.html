@@ -69,27 +69,6 @@
           has(window.MedsiChatGallery,'render')&&has(window.MedsiChatListUI,'install')&&
           has(window.MedsiComposerUI,'install')&&!!window.MedsiQuickReplies;
       }
-      function loadOptional(src,next,attempt){
-        var script=document.createElement('script');
-        script.async=true;
-        script.onload=function(){if(next)next()};
-        script.onerror=function(){
-          script.remove();
-          if(!attempt)setTimeout(function(){loadOptional(src,next,1)},2000);
-        };
-        script.src=src;
-        document.head.appendChild(script);
-      }
-      var assistantStarted=false;
-      function startAssistant(){
-        if(assistantStarted)return;
-        assistantStarted=true;
-        // Start as soon as the menu DOM exists, alongside the deferred core
-        // scripts. Neither the assistant nor its retry can block core startup.
-        loadOptional('/tutors/assistant.js?v=20261105-interface-2',function(){
-          if(window.MedsiTutorAssistant)loadOptional('/parents/smart-bot-widget.js?v=20261128-therapy-report-kind-1');
-        });
-      }
       function finish(){
         if(!domReady||started())return;
         if(!launch||failed||!coreAvailable()){recover();return}
@@ -99,7 +78,7 @@
         ready=true;resetAttempts();
         launch();
       }
-      window.MedsiTutorBoot={start:function(callback){launch=callback;finish()},startAssistant:startAssistant};
+      window.MedsiTutorBoot={start:function(callback){launch=callback;finish()}};
       window.addEventListener('error',function(event){
         var node=event.target;
         if(started()||!node)return;
@@ -138,15 +117,15 @@
   <link rel="stylesheet" href="/chat-overlay/chat-peek.css?v=20261020-3">
   <link rel="stylesheet" href="/tutors/phone-cards-ui.css?v=20261105-no-delete-2">
   <link rel="stylesheet" href="/parents/bot-character.css?v=20261003-2">
-  <link rel="stylesheet" href="/parents/smart-bot-widget.css?v=20261005-1">
+  <link rel="stylesheet" href="/parents/mascot.css?v=20261129-staff-1">
+  <script defer src="/parents/mascot.js?v=20261129-staff-1"></script>
   <link rel="stylesheet" href="/tutors/assistant.css?v=20261015-no-context-assistant-1">
   <link rel="stylesheet" href="/tutors/qr-code.css?v=20261005-3">
   <link rel="stylesheet" href="/tutors/next-settings.css?v=20261129-copy-roster-template-1">
   <link rel="stylesheet" href="/tutors/parent-directory.css?v=20261117-clean-cards-1">
   <link rel="stylesheet" href="/tutors/report-clarify.css?v=20261110-single-question-2">
-  <link rel="stylesheet" href="/tutors/home-card-concept-v4.css?v=20261105-concept-cards-1">
-  <link rel="preload" as="script" href="/tutors/assistant.js?v=20261105-interface-2">
-  <link rel="preload" as="script" href="/parents/smart-bot-widget.js?v=20261128-therapy-report-kind-1">
+  <link rel="stylesheet" href="/tutors/home-card-concept-v4.css?v=20261129-staff-1">
+  <link rel="stylesheet" href="/tutors/shared-patients.css?v=20261129-staff-1">
   <link rel="preload" as="image" href="/parents/blob.webp" fetchpriority="high">
   <link rel="preload" as="image" href="/tutors/medsi-bot-qr.svg" fetchpriority="high">
   <style>
@@ -161,6 +140,7 @@
     .auth-checking p{margin:14px 0 0}
   </style>
   <script defer src="/notify-client.js?v=20261124-chat-order-1"></script>
+  <script defer src="/tutors/shared-patients.js?v=20261129-staff-1"></script>
   <script defer src="/tutors/push-auth.js?v=20261117-device-test-1"></script>
   <script defer src="/chat-overlay/transport.js?v=20261129-video-parts-1"></script>
   <script defer src="/chat-overlay/media-preload.js?v=20260907-1"></script>
@@ -214,40 +194,44 @@
         <p id="meta" class="meta">Что хотите сделать?</p>
 
           <button id="tutorSettingsOpen" class="tutor-settings-open" type="button" aria-label="Параметры" title="Параметры"><img src="/tutors/icons/settings.svg" width="32" height="32" alt=""></button>
-          <a id="tutorPatientsOpen" class="tutor-settings-open tutor-patients-open" href="/doctors?view=patients&amp;from=tutors" aria-label="Список пациентов" title="Список пациентов"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#67a6ae" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2.5" width="16" height="19" rx="2"/><circle cx="12" cy="8" r="2.5"/><path d="M8 15v-1a2.5 2.5 0 0 1 2.5-2.5h3A2.5 2.5 0 0 1 16 14v1M4 15.5h16M8 18.5h8"/></svg></a>
         <section id="screenChoose">
 
           <div class="educator-start-brand">
-            <div id="medsiAssistantLogo" class="medsi-assistant-logo" aria-label="Медси Бот"></div>
+            <div id="medsiAssistantLogo" class="medsi-assistant-logo" aria-hidden="true"><div class="medsi-bot-dock medsi-bot-dock--brand"><div class="medsi-bot-launcher"><span class="medsi-bot-scale"><span class="medsi-character"><span class="medsi-character-glow"></span><img class="medsi-character-body" src="/parents/blob.webp" fetchpriority="high" alt=""><span class="medsi-character-eyes"><i class="medsi-character-eye"></i><i class="medsi-character-eye"></i></span></span></span></div></div></div>
             <h1 class="educator-start-title">Медси Бот</h1>
             <p class="educator-start-subtitle">Панель воспитателей для отчётов, телефонов родителей и чатов</p>
           </div>
           <div class="educator-dashboard">
             <div class="educator-actions">
               <button id="btnParentChats" class="btn menu-card menu-card-chat block start-cascade start-cascade-1">
-                <span class="menu-card-title">💬 Чат с родителями</span>
+                <span class="menu-card-title"><svg class="staff-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l2-4a8.5 8.5 0 1 1 15-4.5Z"/></svg>Чат с родителями</span>
                 <span class="menu-card-text">Написать родителю и ответить на вопросы.</span>
                 <span id="newParentMsgBanner" class="chat-newmsg hidden">✦ Новое сообщение</span>
               </button>
+              <button id="tutorPatientsOpen" class="btn menu-card menu-card-patients block" type="button"><span class="menu-card-title"><svg class="staff-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h6"/></svg>Список пациентов</span><span class="menu-card-text">Сроки госпитализации и выписки.</span></button>
               <div class="grid2 educator-report-grid">
                 <button id="btnMorning" class="btn menu-card menu-card-morning block start-cascade start-cascade-2">
-                  <span class="menu-card-title">☀️ Утренний отчёт</span>
+                  <span class="menu-card-title"><svg class="staff-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/></svg>Утренний отчёт</span>
                   <span class="menu-card-text">Отправить утренний отчёт.</span>
                 </button>
                 <button id="btnEvening" class="btn menu-card menu-card-evening block start-cascade start-cascade-2">
-                  <span class="menu-card-title">🌙 Вечерний отчёт</span>
+                  <span class="menu-card-title"><svg class="staff-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 15.5A9 9 0 0 1 8.5 3.5a9 9 0 1 0 12 12Z"/></svg>Вечерний отчёт</span>
                   <span class="menu-card-text">Отправить вечерний отчёт.</span>
                 </button>
               </div>
               <div class="grid2 educator-secondary-grid">
                 <button id="btnPsychology" class="btn menu-card menu-card-therapy block start-cascade start-cascade-3">
-                  <span class="menu-card-title">🧠 Психотерапия</span>
+                  <span class="menu-card-title"><svg class="staff-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5a3 3 0 0 0-5.5-1.5A4 4 0 0 0 4 10a4 4 0 0 0 2 7 3.5 3.5 0 0 0 6 2.5m0-14.5a3 3 0 0 1 5.5-1.5A4 4 0 0 1 20 10a4 4 0 0 1-2 7 3.5 3.5 0 0 1-6 2.5M12 5v14.5M7 8c2 0 3 1 3 3m7-3c-2 0-3 1-3 3"/></svg>Психотерапия</span>
                   <span class="menu-card-text">Отправить отчёт по групповой терапии.</span>
                 </button>
                 <button id="btnParentPhones" class="btn menu-card menu-card-phones block start-cascade start-cascade-3">
-                  <span class="menu-card-title">📞 Телефоны</span>
+                  <span class="menu-card-title"><svg class="staff-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 3 3 5-2.5 2.5a12 12 0 0 0 5 5L16 13l5 3-1 4a2 2 0 0 1-2 1C10 20 4 14 3 6a2 2 0 0 1 1-2Z"/></svg>Телефоны</span>
                   <span class="menu-card-text">Дать ребёнку позвонить родителю.</span>
                 </button>
+              </div>
+              <div class="grid2 educator-secondary-grid">
+                <button id="medsiOpenReportLibrary" class="btn menu-card menu-card-reports block" type="button"><span class="menu-card-title"><svg class="staff-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="3" width="14" height="17" rx="2"/><path d="M3 7v14a1 1 0 0 0 1 1h12M10 8h6m-6 4h6m-6 4h4"/></svg>Отчёты и имена</span><span class="menu-card-text">История отчётов по детям.</span></button>
+                <button id="medsiParentDirectoryCard" class="btn menu-card menu-card-directory block" type="button"><span class="menu-card-title"><svg class="staff-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="9" r="2.5"/><path d="M8 16c0-3 8-3 8 0M2 7h2M2 12h2M2 17h2"/></svg>База родителей</span><span class="menu-card-text">История регистраций и поиск.</span></button>
               </div>
             </div>
           </div>
@@ -316,87 +300,27 @@
     <img src="/tutors/medsi-bot-qr.svg" alt="QR-код для подключения Медси Бота родителями">
   </div>
 
-  <script>window.MedsiTutorBoot.startAssistant();</script>
   <script defer src="/tutors/report-validation.js?v=20261125-age-heading-1"></script>
   <script defer src="/tutors/qr-code.js?v=20261005-1"></script>
   <script defer src="/tutors/report-clarify.js?v=20261110-single-question-2"></script>
-  <script defer src="/tutors/full-web.js?v=20261128-critical-startup-1"></script>
+  <script defer src="/tutors/full-web.js?v=20261129-staff-1"></script>
   <script defer src="/tutors/page-scroll.js?v=20260907-1"></script>
   <script defer src="/tutors/report-ui.js?v=20260907-1"></script>
   <script defer src="/tutors/chat-opening.js?v=20260907-1"></script>
   <script defer src="/tutors/tutor-push-panel.js?v=20260907-1"></script>
-  <script defer src="/tutors/next-settings.js?v=20261129-copy-roster-template-1"></script>
+  <script defer src="/tutors/next-settings.js?v=20261129-staff-1"></script>
   <script defer src="/tutors/broadcast.js?v=20261118-compact-1"></script>
   <script defer src="/tutors/parent-directory.js?v=20261117-clean-cards-1"></script>
   <script defer src="/tutors/chat-context-menu.js?v=20260907-1"></script>
   <script defer src="/chat-overlay/message-long-press.js?v=20261007-2"></script>
   <script defer src="/chat-overlay/video-link.js?v=1"></script>
   <script defer src="/chat-overlay/video-link-preview.js?v=1"></script>
-  <script defer src="/chat-overlay/gesture-navigation.js?v=20260907-hint-1"></script>
+  <script defer src="/chat-overlay/gesture-navigation.js?v=20261129-staff-1"></script>
   <script defer src="/chat-overlay/message-enhancements.js?v=20260907-recovery-1"></script>
   <script defer src="/chat-overlay/chat-motion.js?v=20260911-first-open-only-1"></script>
   <script defer src="/chat-overlay/bottom-lock.js?v=20260906-1"></script>
   <script defer src="/tutors/live-chat-refresh.js?v=20260908-incremental-1"></script>
   <script defer src="/chat-overlay/reaction-icons.js?v=20260907-twemoji-2"></script>
-  <script>
-    (function(){
-      // Keep the working menu visible until the same-origin patient screen
-      // has actually finished its authorized initial read and rendering.
-      var link=document.getElementById('tutorPatientsOpen'),active=null;
-      if(!link||typeof HTMLDialogElement==='undefined'||typeof HTMLDialogElement.prototype.showModal!=='function')return;
-      function close(){
-        if(!active)return;
-        var entry=active;active=null;
-        clearTimeout(entry.timer);
-        if(entry.dialog.open)entry.dialog.close();
-        entry.dialog.remove();
-        link.removeAttribute('aria-busy');
-      }
-      function stillOnMenu(){
-        return document.body.dataset.screen==='screenChoose'&&link.getClientRects().length>0;
-      }
-      function fallback(){
-        if(!active)return;
-        var navigate=stillOnMenu();
-        close();
-        if(navigate)location.assign(link.href);
-      }
-      link.addEventListener('click',function(event){
-        if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
-        event.preventDefault();
-        if(active)return;
-        var dialog=document.createElement('dialog');
-        dialog.setAttribute('aria-label','Список пациентов');
-        dialog.style.cssText='position:fixed;inset:0;margin:0;border:0;padding:0;width:100%;height:100%;max-width:none;max-height:none;overflow:hidden;background:#f4f7f9';
-        var frame=document.createElement('iframe');
-        frame.title='Список пациентов';
-        frame.style.cssText='display:block;width:100%;height:100%;border:0';
-        frame.src=link.href+'&embedded=1';
-        dialog.appendChild(frame);
-        active={dialog:dialog,frame:frame,timer:0};
-        dialog.addEventListener('close',function(){if(active&&active.dialog===dialog)close()});
-        dialog.addEventListener('cancel',function(event){event.preventDefault();close()});
-        link.setAttribute('aria-busy','true');
-        document.body.appendChild(dialog);
-        active.timer=setTimeout(fallback,90000);
-      });
-      // A different action taken while loading cancels the pending opening.
-      document.addEventListener('click',function(event){
-        if(active&&!active.dialog.open&&!link.contains(event.target))close();
-      },true);
-      window.addEventListener('message',function(event){
-        if(!active||event.origin!==location.origin||event.source!==active.frame.contentWindow)return;
-        if(event.data==='medsi-patients-close'){close();return}
-        if(event.data!=='medsi-patients-ready'||active.dialog.open)return;
-        if(!stillOnMenu()){close();return}
-        clearTimeout(active.timer);
-        try{
-          active.dialog.showModal();
-          link.removeAttribute('aria-busy');
-        }catch(_){fallback()}
-      });
-      window.addEventListener('pagehide',close);
-    })();
-  </script>
+
 </body>
 </html>

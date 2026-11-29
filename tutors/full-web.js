@@ -161,7 +161,7 @@
     document.body.dataset.screen=name==='screenForm'?'report-'+($('btnSend').dataset.type||''):name;
     $('title').textContent=title||'Медси Бот';$('meta').textContent=meta||'Что хотите сделать?';animateScreen($(name));window.scrollTo(0,0)
   }
-  function showMenu(){if(deletionStatusTimer){clearTimeout(deletionStatusTimer);deletionStatusTimer=null}setScreen('screenChoose','Медси Бот','Что хотите сделать?');refreshUnreadBadge();refreshDeletionJobs();scheduleD1Warm()}
+  function showMenu(){if(deletionStatusTimer){clearTimeout(deletionStatusTimer);deletionStatusTimer=null}setScreen('screenChoose','Медси Бот','Что хотите сделать?');refreshUnreadBadge();refreshDeletionJobs();scheduleD1Warm();warmPatientPanel()}
   function openReport(type){scheduleD1Warm();$('btnSend').dataset.type=type;$('reportError').classList.add('hidden');$('reportError').classList.remove('report-validation-warning');$('text').value='';const spec=type==='morning'?['Утренний отчёт','Вставьте текст утреннего отчёта.']:type==='evening'?['Вечерний отчёт','Вставьте текст вечернего отчёта.']:['Психотерапия','Вставьте отчёт по групповой терапии.'];setScreen('screenForm',spec[0],spec[1])}
   async function submitReportPayload(type,text,submissionId) {
     if (!tutorToken || !['morning','evening','psychology'].includes(type) || !String(text).trim()) throw new Error('Некорректный отчёт.');
@@ -344,6 +344,44 @@
       return requestFreshD1();
     }
   });
+  // One in-page patient view, using the existing educator session.
+  let patientPanel=null,patientWarmTimer=null;
+  function getPatientPanel(){
+    if(!patientPanel&&window.MedsiPatients){
+      patientPanel=window.MedsiPatients.mount({
+        canEdit:false,
+        request:async(path,{body}={})=>{
+          if(body||!path.startsWith('/patients?'))throw Error('Действие недоступно.');
+          return MedsiOverlayTransport.request(await ensureD1Fresh(),'/doctors/api/educator-patients'+path.slice('/patients'.length));
+        },
+        onBack:()=>{
+          $('screenPatients').classList.add('hidden');$('frame').inert=false;
+          if(patientPoll){clearInterval(patientPoll);patientPoll=null;}
+          showMenu();$('tutorPatientsOpen').focus({preventScroll:true});
+        }
+      });
+    }
+    return patientPanel;
+  }
+  function warmPatientPanel(){
+    if(patientWarmTimer||!tutorToken)return;
+    patientWarmTimer=setTimeout(()=>{
+      patientWarmTimer=null;
+      if(document.body.dataset.screen==='screenChoose')getPatientPanel()?.loadPatients(true);
+    },500);
+  }
+  let patientPoll=null;
+  function openPatientPanel(){
+    const panel=getPatientPanel();if(!panel)return;
+    if(patientWarmTimer){clearTimeout(patientWarmTimer);patientWarmTimer=null;}
+    $('frame').inert=true;
+    $('screenPatients').classList.remove('hidden');
+    document.body.dataset.screen='screenPatients';
+    $('screenPatients').focus({preventScroll:true});
+    panel.loadPatients(panel.hasData());
+    if(!patientPoll)patientPoll=setInterval(()=>{if(document.body.dataset.screen==='screenPatients'&&!document.hidden)panel.loadPatients(true)},30000);
+  }
+  $('tutorPatientsOpen').addEventListener('click',openPatientPanel);
   async function openChat(){try{const s=await ensureD1Fresh();overlay.open({type:'medsi:chat-overlay',action:'open',role:'educator',session:s})}catch(e){alert(String(e&&e.message||e))}}
   async function refreshUnreadBadge(){const badge=$('newParentMsgBanner');if(!d1Session||!window.MedsiOverlayTransport){badge.classList.add('hidden');return}try{const res=await MedsiOverlayTransport.chats(d1Session,'unread');const chats=Array.isArray(res&&res.chats)?res.chats:[];badge.classList.toggle('hidden',!chats.some(x=>!!x.hasUnread))}catch(_){badge.classList.add('hidden')}}
 
@@ -402,7 +440,7 @@
     navigate(kind) {
       const actions = { chats: openChat, phones: openPhones, morning: () => openReport('morning'), evening: () => openReport('evening'), psychology: () => openReport('psychology') };
       if (!tutorToken || !actions[kind]) return;
-      MedsiSmartBotWidget.navigate(actions[kind]);
+      actions[kind]();
     }
   });
   window.medsiForgetCachedChatToken=()=>{safeRemove(D1_KEY);d1Session=null;return true};window.medsiLogoutTutor=()=>{clearAuth();location.reload()};const launch=()=>{window.medsiTutorBootReady=true;verifySaved()};if(window.MedsiTutorBoot)window.MedsiTutorBoot.start(launch);else launch();

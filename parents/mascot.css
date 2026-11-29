@@ -1,0 +1,9 @@
+/* Passive brand mascot, same original image, gaze and proportions. */
+.medsi-assistant-logo{position:relative;flex:none;width:112px;height:86px}
+.medsi-bot-dock--brand{position:absolute;z-index:2;inset:-9px 0 auto;width:112px;display:grid;justify-items:center;pointer-events:none}
+.medsi-bot-launcher{position:relative;display:grid;place-items:center;width:112px;height:112px;padding:0;border:0;background:transparent;cursor:default;pointer-events:auto}
+.medsi-bot-scale{position:absolute;width:238px;height:238px;transform:scale(.470588);pointer-events:none}
+.medsi-bot-scale .medsi-character{width:238px;height:238px;--eye-width:17px;--eye-height:43px;--eye-gap:35px}
+.medsi-bot-dock--brand .medsi-character .medsi-character-body{filter:none}
+.medsi-bot-dock--brand .medsi-character-glow{display:none}
+@media(min-width:821px){.medsi-assistant-logo{width:152px;height:114px}.medsi-bot-dock--brand,.medsi-bot-dock--brand .medsi-bot-launcher{width:152px}.medsi-bot-dock--brand .medsi-bot-launcher{height:152px}.medsi-bot-dock--brand .medsi-bot-scale{transform:scale(.638655)}}

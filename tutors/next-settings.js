@@ -20,11 +20,6 @@
   root.className = 'medsi-settings-next';
   root.innerHTML = `
     <div class="medsi-setting-grid" role="group" aria-label="Настройки воспитателей">
-      <button type="button" id="medsiOpenReportLibrary" class="medsi-setting-tile medsi-tile-reports">
-        <span class="medsi-tile-icon">${bookIcon}</span>
-        <span class="medsi-tile-heading">Отчёты и имена</span>
-        <span class="medsi-tile-sub">Общие тексты и отчёты по детям</span>
-      </button>
       <button type="button" id="medsiPushCard" class="medsi-setting-tile medsi-tile-push" aria-pressed="false" disabled>
         <span class="medsi-tile-icon">${bellIcon}</span>
         <span id="medsiPushCardLabel" class="medsi-tile-heading">Проверяем уведомления…</span>
@@ -44,11 +39,6 @@
         <span class="medsi-tile-icon">${broadcastIcon}</span>
         <span class="medsi-tile-heading">Отправить рассылку</span>
         <span class="medsi-tile-sub">Сообщение всем действующим родителям</span>
-      </button>
-      <button type="button" id="medsiParentDirectoryCard" class="medsi-setting-tile medsi-tile-directory">
-        <span class="medsi-tile-icon">${archiveIcon}</span>
-        <span class="medsi-tile-heading">База родителей</span>
-        <span class="medsi-tile-sub">История регистраций и поиск</span>
       </button>
     </div>
     <p id="medsiSettingFeedback" class="medsi-setting-feedback" role="status"></p>
@@ -164,7 +154,7 @@
   library.innerHTML = `
     <div class="medsi-reports-shell">
       <header class="medsi-reports-header">
-        <button type="button" id="medsiReportsBack" class="medsi-reports-back">← <span>Параметры</span></button>
+        <button type="button" id="medsiReportsBack" class="medsi-reports-back">← <span>Меню</span></button>
         <h2 id="medsiReportsTitle">Отчёты и имена</h2>
         <button type="button" id="medsiReportsRefresh" class="medsi-reports-refresh" aria-label="Обновить отчёты">↻</button>
       </header>
@@ -890,8 +880,8 @@
     library.classList.add('hidden');
     if (refreshController) { refreshController.abort(); refreshController = null; }
     stopRosterPolling();
-    // Return to the settings cards, preserving the original parent menu.
-    byId('tutorSettingsOpen').click();
+    // Return directly to the home menu.
+    byId('medsiOpenReportLibrary').focus({preventScroll:true});
   }
   byId('medsiOpenReportLibrary').addEventListener('click', openLibrary);
   byId('medsiReportsBack').addEventListener('click', closeLibrary);

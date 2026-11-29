@@ -454,16 +454,16 @@ test('production write requires a newly confirmed operation and saves a recovery
   assert.equal(writes,1);
 });
 
-test('doctors share the exact educator QR card and modal, therapy hint and local child icon',()=>{
+test('doctors share the exact educator QR card and modal, therapy hint and shared outline icons',()=>{
   const file=path=>readFileSync(new URL('../../../'+path,import.meta.url),'utf8');
   const doctors=file('doctors.html'),tutors=file('tutors.html');
   for(const selector of [/<section id="tutorQrCard"[\s\S]*?<\/section>/,/<div id="tutorQrModal"[\s\S]*?<\/div>/])
     assert.equal(doctors.match(selector)?.[0],tutors.match(selector)?.[0]);
   assert.match(doctors,/tutors\/qr-code\.js/);
   assert.match(doctors,/tutors\/qr-code\.css/);
-  assert.match(doctors,/🧒 Отчёты и дети/);
-  assert.match(file('chat-overlay/menu-twemoji.js'),/doctorReports[^\n]*1f9d2\.svg/);
-  assert.match(file('chat-overlay/assets/twemoji/1f9d2.svg'),/<svg/);
+  assert.match(doctors,/id="doctorReports"[^>]*menu-card-reports/);
+  assert.match(doctors,/staff-card-icon/);
+  assert.doesNotMatch(doctors,/menu-twemoji\.js/);
   const panel=file('doctors/panel.js'),educator=file('tutors/full-web.js');
   for(const copy of ['Вставьте отчёт по групповой терапии.','Отчёт сохранён. Можно закрыть приложение.']){
     assert.ok(panel.includes(copy));assert.ok(educator.includes(copy));

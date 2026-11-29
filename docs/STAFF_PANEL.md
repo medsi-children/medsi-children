@@ -1,0 +1,27 @@
+# Unified staff panels
+
+The educator entry point remains /tutors. With explicitly configured role credentials, /doctors and /psychology serve the same staff shell. The server verifies the role on every protected request. Browser storage is separate per role.
+
+## Timeweb environment
+
+Keep existing educator credentials and all database, S3 and Disk settings unchanged. Set:
+
+- DOCTORS_ENABLED=1
+- DOCTORS_LOGIN and DOCTORS_PASSWORD
+- PSYCHOLOGY_LOGIN and PSYCHOLOGY_PASSWORD
+
+The two specialist credential pairs must be distinct from one another and from current and legacy educator credentials. Use strong, unique passwords. Never commit or send real credentials in chat. Existing legacy entry points stay available if the corresponding new role is not configured. Do not use the legacy credential fallback as an access boundary.
+
+The specialist worker token is valid for up to 30 days, tied to the role and current credentials, and rejected if the credentials are changed. Educator and parent session formats are unchanged.
+
+## Permissions
+
+All staff can view the shared patient list, directory, reports and chats and edit manual calendar events. Only doctors and psychologists can edit clinical discharge dates. Only educators can manage parent profiles, identity variants, daily reports, and broadcasts. Psychologists can submit and correct psychology reports. Doctors have read-only report access. A staff member can edit or delete messages from their own role; educators retain their previous moderation rights for parent messages.
+
+Doctor and psychologist chat messages have distinct labels and colors on both staff and parent screens. Their notification previews omit clinical message text. The existing educator notification subscription flow remains intact; separate specialist device push subscriptions are not part of this rollout.
+
+## Deployment smoke test
+
+Use authorized staff accounts to verify each login, each permission boundary, patient and calendar loading, and role-colored chat. Use synthetic records in a safe test environment for write tests. Verify mobile Safari scrolling, card dimensions and mascot behavior. No schema migration is required for the role marker; the existing chat side and historical message keys are preserved.
+
+Calendar import from Yandex Disk is intentionally not active until an agreed source file format and authorized path are available.

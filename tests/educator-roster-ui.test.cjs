@@ -531,7 +531,7 @@ test('staff cards use balanced responsive typography with a modest full-width hi
   assert.doesNotMatch(wide,/\.grid2/);
   assert.match(css,/\.grid2 \.menu-card-title\{\s*font-size:clamp\(12px,3\.55vw,17px\)!important/);
   assert.match(css,/\.menu-card-text\{font-size:clamp\(12\.5px,3\.4vw,15\.5px\)!important/);
-  for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/home-card-concept-v4\.css\?v=20261129-coral-align-2/);
+  for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/home-card-concept-v4\.css\?v=20261129-doctor-palette-3/);
 });
 
 test('classic card waves have distinct tints and near discharge uses coral',()=>{
@@ -655,4 +655,14 @@ test('all staff home report cards open the existing submission form for each rep
   assert.equal(screens.length,3);
  }
  assert.doesNotMatch(source,/Посмотреть отчёт\./);
+});
+
+
+test('doctor dashboard alone swaps the existing chat and patient palettes',()=>{
+ const css=read('tutors/home-card-concept-v4.css');
+ const block=name=>css.match(new RegExp('html\\[data-staff-role="doctor"\\] body\\[data-screen="screenChoose"\\] #screenChoose \\.educator-actions \\.menu-card-'+name+'\\{[^}]+\\}'))[0];
+ assert.match(block('patients'),/linear-gradient\(128deg,#55dcb1,#19bfb3\)/);
+ assert.match(block('patients'),/%23ccfff0/);
+ assert.match(block('chat'),/linear-gradient\(128deg,#ffb99d,#ef8b78\)/);
+ assert.match(block('chat'),/%23ffdfce/);
 });

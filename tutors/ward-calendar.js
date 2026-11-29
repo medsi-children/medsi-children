@@ -45,6 +45,8 @@
       const specialist=['doctor','psychologist'].includes(role),doctor=role==='doctor';
       if(!chatCard||!patientsCard||!reportsGrid||!secondaryGrid||!extraGrid)return;
       chatCard.hidden=specialist;reportsGrid.hidden=specialist;extraGrid.hidden=!doctor;
+      const phoneDescription=phonesCard?.querySelector('.menu-card-text');
+      if(phoneDescription)phoneDescription.textContent=doctor?'Связаться с родителем.':'Дать ребёнку позвонить родителю.';
       if(specialist)host.insertBefore(patientsCard,chatCard);else host.append(patientsCard);
       if(doctor){
         extraGrid.append(reportsCard,phonesCard,therapyCard,directoryCard);

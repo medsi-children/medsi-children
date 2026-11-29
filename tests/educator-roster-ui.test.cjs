@@ -29,8 +29,8 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.doesNotMatch(css,/dark layered Settings tiles/);
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
-  assert.match(html,/next-settings\.css\?v=20261129-calendar-editor-2/);
-  assert.match(html,/next-settings\.js\?v=20261129-staff-push-2/);
+  assert.match(html,/next-settings\.css\?v=20261129-doctor-tabs-1/);
+  assert.match(html,/next-settings\.js\?v=20261129-doctor-tabs-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -352,7 +352,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261129-staff-push-2/);
+  assert.match(html,/next-settings\.js\?v=20261129-doctor-tabs-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -712,7 +712,7 @@ test('shift role order and doctor pastel tags are scoped to the requested panels
  const js=read('tutors/ward-calendar.js'),css=read('tutors/ward-calendar.css');
  assert.match(js,/const roles=\[\['doctor','Врачи'\],\['educator','Воспитатели'\],\['psychologist','Психологи'\],\['night','Ночь'\],\['nurse','Медсестра'\]\]/);
  assert.match(css,/html:is\(\[data-staff-role="doctor"\],\[data-staff-view="doctor"\]\)[^\n]*\.ward-shift-tag[^\n]*background:var\(--shift-tag-pastel\);color:var\(--shift-tag-ink\)/);
- assert.match(read('tutors.html'),/Справочник контактов<\/span>/);
+ assert.match(read('tutors.html'),/Справочник контактов\.<\/span>/);
 });
 
 test('lighter solid staff tags exclude doctor and doctor preview',()=>{
@@ -722,4 +722,20 @@ test('lighter solid staff tags exclude doctor and doctor preview',()=>{
  const expected=[["nurse","#efbd4b"],["psychologist","#e88fb7"],["educator","#59c59f"],["doctor","#6a9ed9"],["night","#9b75d4"],["kind-morning","#efb347"],["kind-midday","#59c59f"],["kind-evening","#86bef0"],["kind-double","#bba0ea"]];
  for(const [role,color] of expected)assert.ok(block.includes("html:not(:is([data-staff-role=\"doctor\"],[data-staff-view=\"doctor\"]))"+' .ward-shift-'+role+'{--shift-tag-fill:'+color+'}'));
  assert.match(read('tutors.html'),/ward-calendar\.css\?v=20261129-lighter-tags-1/);
+});
+
+test('doctor report library has two equal tabs without hidden grid gaps',()=>{
+ const js=read('tutors/next-settings.js'),css=read('tutors/next-settings.css');
+ assert.match(js,/if\(!educator\)\{\s*byId\('medsiTabNames'\)\.classList\.add\('hidden'\)/);
+ assert.match(js,/if\(staffRole==='doctor'\)byId\('medsiTabRoster'\)\.classList\.add\('hidden'\)/);
+ assert.match(js,/staffRole==='doctor'&&kind==='roster'\)\)kind='raw'/);
+ assert.match(css,/html\[data-staff-role="doctor"\] \.medsi-reports-switch\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+ assert.match(css,/\.medsi-reports-switch button\.hidden\{display:none!important\}/);
+});
+test('doctor phone description is role-specific and card descriptions end in periods',()=>{
+ const html=read('tutors.html'),js=read('tutors/ward-calendar.js');
+ assert.match(js,/phoneDescription\.textContent=doctor\?'Связаться с родителем\.':'Дать ребёнку позвонить родителю\.'/);
+ const descriptions=[...html.matchAll(/<span class="menu-card-text">([^<]+)<\/span>/g)].map(m=>m[1]);
+ assert.ok(descriptions.length>=8);
+ assert.ok(descriptions.every(text=>text.endsWith('.')));
 });

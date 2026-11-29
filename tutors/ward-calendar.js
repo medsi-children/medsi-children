@@ -8,6 +8,9 @@
     party:['Корпоратив','#b291d9','<path d="m4 20 4-12 8 8-12 4ZM13 4l2 3m5 3-3 1m1-7 2-1M4 5h.01M20 16h.01"/>'],
     other:['Другое событие','#8da8b4','<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M12 13v5m-2.5-2.5h5"/>']
   };
+  // Preset icon IDs only; no user-provided SVG or arbitrary CSS.
+  const icons={...Object.fromEntries(Object.entries(categories).filter(([id])=>id!=='discharge')),...{"heart":["Сердце","#df82af","<path d=\"M20.8 5.8a5 5 0 0 0-7.1 0L12 7.5l-1.7-1.7a5 5 0 0 0-7.1 7.1L12 21l8.8-8.1a5 5 0 0 0 0-7.1Z\"/>"],"people":["Встреча","#75a4d8","<circle cx=\"9\" cy=\"7\" r=\"3\"/><path d=\"M3 20v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5v2\"/>"],"gift":["Подарок","#db9c56","<rect x=\"3\" y=\"8\" width=\"18\" height=\"4\" rx=\"1\"/><path d=\"M5 12v9h14v-9M12 8v13M12 8C4 8 5 1 9 4l3 4Zm0 0c8 0 7-7 3-4l-3 4Z\"/>"],"star":["Звезда","#d8ab48","<path d=\"m12 3 2.8 5.7 6.3.9-4.5 4.4 1.1 6.2L12 17.3l-5.7 2.9 1.1-6.2L3 9.6l6.2-.9Z\"/>"],"coffee":["Кофе","#bd9880","<path d=\"M3 8h14v6a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6ZM17 10h2a3 3 0 0 1 0 6h-2M6 3v2m5-2v2m5-2v2M2 22h19\"/>"],"music":["Музыка","#a38bd8","<path d=\"M9 18V5l12-2v13M9 9l12-2\"/><ellipse cx=\"6\" cy=\"18\" rx=\"3\" ry=\"3\"/><ellipse cx=\"18\" cy=\"16\" rx=\"3\" ry=\"3\"/>"],"book":["Книга","#82abc2","<path d=\"M12 6C9 3 5 3 2 4v15c4-1 7 0 10 2 3-2 6-3 10-2V4c-3-1-7-1-10 2Zm0 0v15\"/>"],"clock":["Время","#8ba9b4","<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 6v6l4 2\"/>"],"sun":["Солнце","#e5af4e","<circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2\"/>"],"leaf":["Лист","#6bb99a","<path d=\"M20 3C9 3 3 8 5 16c3 6 14 4 15-13ZM3 21 15 9\"/>"],"briefcase":["Работа","#8e9fbc","<rect x=\"3\" y=\"7\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"M8 7V3h8v4M3 12h18m-11 0v3h4v-3\"/>"],"palette":["Творчество","#d88caa","<path d=\"M12 3a9 9 0 1 0 0 18h2a2 2 0 0 0 1-4c-1-1 0-2 2-2h2c3 0 3-12-7-12Z\"/><path d=\"M7 10h.01M10 6h.01M15 7h.01M18 10h.01\"/>"]}};
+  const eventIcon=event=>event.category==='discharge'?categories.discharge:(Object.hasOwn(icons,event.icon)?icons[event.icon]:categories[event.category]||categories.other);
   const calendarIcon='<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2m-8 3h2"/>';
   const svg=paths=>'<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+paths+'</svg>';
   const node=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el;};
@@ -35,9 +38,12 @@
     const card=button('ward-calendar-card','',open);
     card.setAttribute('aria-label','Календарь отделения');
     const head=node('div','ward-calendar-card-head');
-    const emblem=node('span','ward-calendar-emblem');emblem.innerHTML=svg(calendarIcon);
+    const emblem=node('span','ward-calendar-emblem');
+    const dateNumber=node('strong','ward-calendar-date-number',''),dateMonth=node('small','ward-calendar-date-month','');
+    emblem.append(dateNumber,dateMonth);emblem.setAttribute('aria-hidden','true');
     const label=node('div','ward-calendar-card-title');
-    label.append(node('strong','','Календарь'),node('small','ward-calendar-date',''));
+    const weekday=node('strong','',''),status=node('small','ward-calendar-date','');
+    label.append(weekday,status);
     head.append(emblem,label,node('span','ward-calendar-chevron','›'));
     const summary=node('div','ward-calendar-summary');
     card.append(head,summary);host.prepend(card);
@@ -68,11 +74,10 @@
       return [...discharges,...manual].filter(e=>categories[e.category]);
     }
     function eventLabel(event){
-      const [kind]=categories[event.category];
-      return event.category==='discharge'?event.title:kind+': '+event.title;
+      return event.title;
     }
     function eventRow(event,compact=false){
-      const [kind,color,paths]=categories[event.category];
+      const [kind,color,paths]=eventIcon(event);
       const row=node('div',compact?'ward-calendar-mini-event':'ward-calendar-event');
       row.style.setProperty('--event-color',color);
       const icon=node('span','ward-calendar-event-icon');icon.innerHTML=svg(paths);
@@ -90,10 +95,17 @@
     }
     function renderCard(){
       const day=today(),items=eventsFor(day);
-      label.querySelector('small').textContent='Сегодня, '+dateLabel(day);
+      const date=new Date(day+'T00:00:00Z');
+      dateNumber.textContent=String(date.getUTCDate());
+      dateMonth.textContent=['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'][date.getUTCMonth()];
+      const name=new Intl.DateTimeFormat('ru',{weekday:'long',timeZone:'UTC'}).format(date);
+      weekday.textContent=name.charAt(0).toUpperCase()+name.slice(1);
+      const error=failed.has(day.slice(0,7)),ready=cache.has(day.slice(0,7))&&patientsReady();
+      status.textContent=error?'Не удалось обновить события':items.length?'Сегодня есть события':ready?'Сегодня нет событий':'Загружаем события…';
+      card.setAttribute('aria-label','Календарь отделения, '+dateLabel(day)+', '+status.textContent);
       summary.replaceChildren(...items.slice(0,3).map(e=>eventRow(e,true)));
       if(items.length>3)summary.append(node('small','ward-calendar-more','Ещё '+(items.length-3)));
-      if(!items.length)summary.append(node('small','ward-calendar-empty',failed.has(day.slice(0,7))?'Не удалось обновить события':cache.has(day.slice(0,7))&&patientsReady()?'Сегодня событий нет':'События сегодняшнего дня'));
+      summary.hidden=!items.length;
     }
     function render(){
       if(!opened)return;
@@ -109,8 +121,8 @@
         if(day===today())cell.dataset.today='1';
         cell.append(node('span','',i));
         const dots=node('span','ward-calendar-dots');
-        for(const type of [...new Set(eventsFor(day).map(e=>e.category))].slice(0,5)){
-          const dot=node('i');dot.style.background=categories[type][1];dots.append(dot);
+        for(const color of [...new Set(eventsFor(day).map(e=>eventIcon(e)[1]))].slice(0,5)){
+          const dot=node('i');dot.style.background=color;dots.append(dot);
         }
         cell.append(dots);grid.append(cell);
       }
@@ -163,6 +175,27 @@
         const option=node('option','',def[0]);option.value=key;kind.append(option);
       }
       kind.value=event?.category||'therapy';
+      let chosenIcon=Object.hasOwn(icons,event?.icon)?event.icon:'';
+      const iconField=node('fieldset','ward-calendar-icon-field');
+      iconField.append(node('legend','','Иконка события'));
+      const iconGrid=node('div','ward-calendar-icon-grid');
+      const iconChoices=[];
+      const auto=button('ward-calendar-icon-choice ward-calendar-icon-auto','',()=>{chosenIcon='';updateIcons()});
+      iconGrid.append(auto);
+      for(const [key,def] of Object.entries(icons)){
+        const choice=button('ward-calendar-icon-choice','',()=>{chosenIcon=key;updateIcons()});
+        choice.setAttribute('aria-label',def[0]);choice.title=def[0];
+        choice.style.setProperty('--event-color',def[1]);choice.innerHTML=svg(def[2]);
+        iconChoices.push([key,choice]);iconGrid.append(choice);
+      }
+      function updateIcons(){
+        const def=categories[kind.value]||categories.other;
+        auto.style.setProperty('--event-color',def[1]);
+        auto.innerHTML=svg(def[2]);auto.append(node('span','','Авто'));
+        auto.setAttribute('aria-label','Автоматическая иконка: '+def[0]);auto.setAttribute('aria-pressed',String(!chosenIcon));
+        for(const [key,choice] of iconChoices)choice.setAttribute('aria-pressed',String(key===chosenIcon));
+      }
+      iconField.append(iconGrid);editor.append(iconField);updateIcons();
       const start=field('Дата начала',node('input'));start.type='date';start.required=true;start.value=event?.start||selected;
       const end=field('Дата окончания',node('input'));end.type='date';end.required=true;end.value=event?.end||selected;
       const annual=node('input');annual.type='checkbox';annual.checked=Boolean(event?.annual);
@@ -174,7 +207,7 @@
         end.disabled=birthday;end.min=start.value;
         if(end.value<start.value)end.value=start.value;
       }
-      kind.onchange=sync;start.onchange=sync;sync();
+      kind.onchange=()=>{sync();updateIcons()};start.onchange=sync;sync();
       const error=node('p','medsi-reports-feedback');error.setAttribute('role','alert');editor.append(error);
       const actions=node('div','ward-calendar-editor-actions');
       const cancel=button('btn soft-back-btn','Отмена',()=>dialog.close());
@@ -188,7 +221,7 @@
         error.textContent='';
         try{
           await request(deleting?'/calendar/delete':'/calendar',{body:deleting?{id,revision:event.revision}:
-            {id,revision:event?.revision||'',title:name.value.trim(),category:kind.value,start:start.value,end:end.value,annual:annual.checked}});
+            {id,revision:event?.revision||'',title:name.value.trim(),category:kind.value,icon:chosenIcon,start:start.value,end:end.value,annual:annual.checked}});
           await Promise.allSettled([...pending.values()]);
           cache.clear();manualBusy=false;dialog.close();
           await Promise.all([...new Set([month,today().slice(0,7)])].map(refresh));

@@ -12,3 +12,29 @@ body[data-screen="screenCalendar"]{overflow:hidden}.ward-calendar-screen:focus{o
 /* Keep the native checkbox and label together, despite global form styles. */
 .ward-calendar-editor .ward-calendar-annual{display:flex!important;flex-direction:row;align-items:center;justify-content:flex-start!important;gap:9px;width:100%;text-align:left;min-height:30px}
 .ward-calendar-editor .ward-calendar-annual input[type="checkbox"]{appearance:auto;flex:0 0 19px;width:19px!important;height:19px!important;min-width:19px;min-height:19px;margin:0!important;padding:0!important;accent-color:#36a8b4}
+
+/* Editor only: keep iOS native date fields inside the dialog width. */
+.ward-calendar-editor{box-sizing:border-box;max-width:calc(100vw - 24px);max-height:calc(100dvh - 32px);overflow-y:auto;margin:auto}
+.ward-calendar-editor form,.ward-calendar-editor label{min-width:0;grid-template-columns:minmax(0,1fr)}
+.ward-calendar-editor :is(input:not([type="checkbox"]),select){box-sizing:border-box;display:block;min-width:0;max-width:100%;margin:0}
+.ward-calendar-editor input[type="date"]{appearance:none;-webkit-appearance:none;width:100%;min-width:0;text-align:left;font-size:16px}
+.ward-calendar-editor input[type="date"]::-webkit-date-and-time-value{text-align:left;min-width:0;margin:0}
+.ward-calendar-icon-field{min-width:0;margin:0;padding:0;border:0}
+.ward-calendar-icon-field legend{font-size:13px;margin-bottom:7px}
+.ward-calendar-icon-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.ward-calendar-icon-choice{appearance:none;box-sizing:border-box;min-width:0;min-height:40px;display:grid;place-items:center;padding:4px;border:1px solid transparent;border-radius:10px;background:color-mix(in srgb,var(--event-color) 15%,white);color:var(--event-color);cursor:pointer}
+.ward-calendar-icon-choice svg{width:22px;height:22px}
+.ward-calendar-icon-choice[aria-pressed="true"]{border-color:#259ca9;box-shadow:0 0 0 1px #259ca9}
+.ward-calendar-icon-choice:focus-visible{outline:2px solid #259ca9;outline-offset:2px}
+.ward-calendar-icon-auto{grid-column:span 2;grid-auto-flow:column;justify-content:center;gap:5px;font:inherit;font-size:12px;color:#427581}
+.ward-calendar-icon-auto svg{color:var(--event-color)}
+
+/* Compact approved home card; month and editor screens keep their existing styles. */
+.ward-calendar-card{padding:12px;gap:10px;border-radius:16px}
+.ward-calendar-card .ward-calendar-emblem{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;width:44px;height:44px;border-radius:10px;color:#209ba9;background:#e4f3f5}
+.ward-calendar-date-number{font-size:23px;line-height:1;font-weight:760;font-variant-numeric:tabular-nums}
+.ward-calendar-date-month{font-size:11px;line-height:1.15;font-weight:600;color:#479fa9}
+.ward-calendar-card-title{min-width:0;gap:3px}.ward-calendar-card-title strong{font-size:15px;line-height:1.2}.ward-calendar-card-title small{font-size:12px;line-height:1.25}
+.ward-calendar-summary{border-top:1px solid #e0ebef;padding-top:10px;gap:8px}.ward-calendar-summary[hidden]{display:none!important}
+.ward-calendar-mini-event .ward-calendar-event-icon{width:26px;height:26px;border-radius:7px;background:color-mix(in srgb,var(--event-color) 15%,white)}
+.ward-calendar-mini-event svg{width:17px;height:17px}

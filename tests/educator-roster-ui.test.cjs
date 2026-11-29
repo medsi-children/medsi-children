@@ -531,7 +531,7 @@ test('staff cards use balanced responsive typography with a modest full-width hi
   assert.doesNotMatch(wide,/\.grid2/);
   assert.match(css,/\.grid2 \.menu-card-title\{\s*font-size:clamp\(12px,3\.55vw,17px\)!important/);
   assert.match(css,/\.menu-card-text\{font-size:clamp\(12\.5px,3\.4vw,15\.5px\)!important/);
-  assert.match(read('tutors.html'),/home-card-concept-v4\.css\?v=20261129-specialist-turquoise-1/);
+  assert.match(read('tutors.html'),/home-card-concept-v4\.css\?v=20261129-role-home-1/);
   assert.match(read('doctors.html'),/home-card-concept-v4\.css\?v=20261129-shared-palette-4/);
 });
 
@@ -666,9 +666,11 @@ test('specialist dashboards keep patient-first order and a role-scoped turquoise
  assert.ok(html.indexOf('id="btnParentChats"')<html.indexOf('id="btnMorning"'));
  assert.ok(html.indexOf('id="btnParentPhones"')<html.indexOf('id="tutorPatientsOpen"'));
  assert.doesNotMatch(main,/configureStaffHome|host\.insertBefore\(patients,chat\)/);
- assert.match(css,/html:is\(\[data-staff-role="doctor"\],\[data-staff-role="psychologist"\]\)[^\n]*\.menu-card-patients\{background-image:linear-gradient\(128deg,#83dbd2,#3cb9c5\)/);
+ assert.match(css,/html:is\(\[data-staff-role="doctor"\],\[data-staff-view="doctor"\]\)[^\n]*\.menu-card\{background-image:linear-gradient\(128deg,#83dbd2,#3cb9c5\)/);
  const calendar=read('tutors/ward-calendar.js');
- assert.match(calendar,/\['doctor','psychologist'\]\.includes\(window\.MedsiStaffRole\)/);
+ assert.match(calendar,/\['doctor','psychologist'\]\.includes\(role\)/);
+ assert.match(calendar,/extraGrid\.append\(phonesCard,directoryCard,reportsCard,therapyCard\)/);
+ assert.match(calendar,/secondaryGrid\.append\(therapyCard,phonesCard\)/);
  assert.match(calendar,/host\.insertBefore\(patientsCard,chatCard\)/);
  assert.match(calendar,/window\.MedsiStaffRole==='doctor'\)homeShift\.show\(\)/);
  assert.match(css,/\.menu-card-chat\{background-image:linear-gradient\(128deg,#55dcb1,#19bfb3\)/);
@@ -682,4 +684,13 @@ test('calendar shift editing and vacations are available on selected dates',()=>
  assert.match(source,/snapshot\.plannedNames\|\|snapshot\.names/);
  assert.match(source,/event\.category!=='vacation'/);
  assert.match(source,/vacationSection\.hidden=!vacations\.length/);
+});
+
+test('calendar scroll and admin visual preview remain role scoped',()=>{
+ const css=read('tutors/ward-calendar.css'),calendar=read('tutors/ward-calendar.js'),html=read('tutors.html');
+ assert.match(css,/#screenCalendar\.ward-calendar-screen:not\(\.hidden\)[^}]*overflow-y:auto!important/);
+ assert.match(html,/id="staffViewOpen"/);
+ assert.match(calendar,/if\(actualRole!=='administrator'\)return/);
+ assert.match(calendar,/if\(previewing\(\)&&event\.target\.closest\('\.menu-card'\)\)/);
+ assert.match(calendar,/if\(previewing\(\)\|\|busy\|\|!snapshot/);
 });

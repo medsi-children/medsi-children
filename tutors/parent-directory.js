@@ -154,13 +154,13 @@
     }catch(error){feedback.textContent=error.message}
     finally{setBusy(false)}
   };
-  // The settings tile may be created after this script has loaded.
-  document.addEventListener('click',event=>{
-    const tile=event.target.closest('#medsiParentDirectoryCard');
-    if(!tile)return;
+  function openDirectory(){
     returnToSettings=Boolean(id('tutorSettingsDialog')&&!id('tutorSettingsDialog').classList.contains('hidden'));
     id('tutorSettingsClose')?.click();
     overlay.classList.remove('hidden');
     search.value='';records=[];list.replaceChildren();load();if(!doctor)search.focus();else close.focus({preventScroll:true});
-  });
+  }
+  window.MedsiParentDirectory=Object.freeze({open:openDirectory});
+  // The settings tile may be created after this script has loaded.
+  document.addEventListener('click',event=>{if(event.target.closest('#medsiParentDirectoryCard'))openDirectory()});
 })();

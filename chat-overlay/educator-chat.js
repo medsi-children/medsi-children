@@ -1,7 +1,7 @@
 (function(){
   const staffRole=window.MedsiStaffRole||'educator';
   const messageRole=m=>m?.senderRole||m?.side||'educator';
-  const authorLabel=m=>messageRole(m)==='doctor'?'Ваш лечащий врач':messageRole(m)==='psychologist'?'Ваш психолог':authorLabel(m);
+  const authorLabel=m=>messageRole(m)==='doctor'?'Ваш лечащий врач':messageRole(m)==='psychologist'?'Ваш психолог':'Детское Отделение Медси';
   const THREAD_LOAD_TIMEOUT_MS=8000;
   const REACTIONS=['❤️','👍','👌','🙏','🥰','😁','🔥'];
   const QUICK_REPLIES=window.MedsiQuickReplies;
@@ -263,7 +263,7 @@
       const author=document.createElement('div');author.className='msg-author';
       author.textContent=m.side==='parent'
         ?(activeChat?.relationship||'Родитель')+' '+shortName(activeChat?.parentName)
-        :'Детское Отделение Медси';
+        :authorLabel(m);
       el.appendChild(author);
       if(m.reply){const q=document.createElement('div');q.className='msg-reply-quote';q.textContent=replyLabel(m.reply);el.appendChild(q)}
       if(m.type==='gallery'&&window.MedsiChatGallery){

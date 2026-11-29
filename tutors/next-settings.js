@@ -183,13 +183,9 @@
         <div id="medsiRosterPane" role="tabpanel" aria-labelledby="medsiTabRoster" class="medsi-reports-content hidden"></div>
     </div>`;
   document.body.append(library);
-  if(staffRole==='administrator')byId('medsiPushCard').classList.add('hidden');
   if(!educator){
     byId('medsiTabNames').classList.add('hidden');
-    for(const id of ['medsiPushCard','medsiParentPreviewCard','medsiDeleteParentCard','medsiBroadcastCard'])byId(id).classList.add('hidden');
-  }
-  if(staffRole!=='educator'){
-    const logout=document.createElement('button');logout.type='button';logout.className='medsi-setting-tile medsi-staff-logout';logout.textContent='Выйти из панели';logout.onclick=()=>window.medsiLogoutTutor?.();chooseCard.append(logout);
+    for(const id of ['medsiParentPreviewCard','medsiDeleteParentCard','medsiBroadcastCard'])byId(id).classList.add('hidden');
   }
 
   let opened = false,returnToSettings=false;

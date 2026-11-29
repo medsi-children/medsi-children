@@ -546,3 +546,16 @@ test('installable staff pages declare their own manifest in initial HTML even be
    const oldParentPage=await fetch(base+'/index.html?app=v2');assert.equal(oldParentPage.status,200);assert.ok((await oldParentPage.text()).includes('rel="manifest" href="/manifest.json"'));
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
+
+test('staff push controls authorize each staff role without granting parent or preview access',async()=>{
+ const services=fakeServices(),calls=[];
+ services.sessions.verifyTutor=token=>token==='tutor';
+ services.sessions.verifyWorker=async token=>['doctor','psychologist','administrator','parent','educator'].includes(token)?{role:token}:token==='preview'?{role:'administrator',preview:true}:null;
+ services.push={subscribe:async input=>{calls.push(input);return {ok:true}},unsubscribe:async input=>{calls.push(input);return {ok:true}}};
+ const app=createNextStandApp(services,{env});const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));const base='http://127.0.0.1:'+server.address().port;
+ const post=(path,body)=>fetch(base+'/push/'+path,{method:'POST',headers:{'content-type':'text/plain'},body:JSON.stringify({role:'educator',...body})});
+ try{for(const auth of [{tutorToken:'tutor'},...['doctor','psychologist','administrator'].map(staffSession=>({staffSession}))])for(const path of ['subscribe','unsubscribe'])assert.equal((await post(path,auth)).status,200);
+  for(const staffSession of ['parent','preview','educator','invalid'])for(const path of ['subscribe','unsubscribe'])assert.equal((await post(path,{staffSession,tutorToken:'tutor'})).status,401);
+  assert.equal(calls.length,8);assert.ok(calls.every(c=>c.role==='educator'&&c.phone10===''));
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});

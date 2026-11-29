@@ -106,12 +106,12 @@ self.addEventListener('notificationclick', event => {
   event.notification.close();
 
   const notificationData = event.notification.data || {};
-  const targetUrl = new URL(
-    notificationData && notificationData.url
-      ? notificationData.url
-      : '/',
-    self.location.origin
-  ).href;
+  const target = new URL(notificationData.url || '/',self.location.origin);
+  const scope = self.registration.scope ? new URL(self.registration.scope).pathname : '/';
+  // Specialist subscriptions receive the existing staff chat stream, but a
+  // notification must launch the panel whose worker received it.
+  if(target.origin===self.location.origin && /^\/tutors(?:\.html|\/)?$/.test(target.pathname) && ['/doctors','/psychology','/admin'].includes(scope))target.pathname=scope;
+  const targetUrl = target.href;
   function normalizePanelPath(path) {
     const value = String(path || '/').replace(/\/$/,'').replace(/\.html$/,'') || '/';
     if (value === '/index') return '/';

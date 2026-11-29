@@ -24,7 +24,7 @@ import {createGreenwoodSource} from './doctors-greenwood.mjs';
 import {createDoctorsLocalDates} from './doctors-local-dates.mjs';
 import {createDoctorsDiskRead} from './doctors-disk-read.mjs';
 import {createDoctorsRouter} from './doctors-router.mjs';
-import {createSessionService,configuredStaffRoles} from './session-auth.mjs';
+import {createSessionService,configuredStaffRoles,isSpecialist} from './session-auth.mjs';
 import {createCurrentParentReportReader} from './current-parent-report-reader.mjs';
 import {prepareCurrentChildSchema} from './current-child-schema.mjs';
 import {createCurrentReportSubmissionService} from './current-report-submission-service.mjs';
@@ -292,8 +292,13 @@ export function createNextStandApp(services,{env=process.env,root=ROOT}={}) {
       }
       return {role:'parent',phone10:phone};
     }
-    if(payload.role==='educator'&&services.sessions.verifyTutor(String(payload.tutorToken||''))){
-      return {role:'educator',phone10:''};
+    if(payload.role==='educator'){
+      if(payload.staffSession){
+        const auth=await services.sessions.verifyWorker(String(payload.staffSession));
+        if(isSpecialist(auth?.role)&&!auth.preview)return {role:'educator',phone10:''};
+        throw new Error('Unauthorized.');
+      }
+      if(await services.sessions.verifyTutor(String(payload.tutorToken||'')))return {role:'educator',phone10:''};
     }
     throw new Error('Unauthorized.');
   }

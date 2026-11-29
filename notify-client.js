@@ -1,9 +1,12 @@
 (function () {
   const PUSH_MESSAGE_TYPE = 'medsi:push-subscription';
-  const IDENTITY_KEY = 'medsi_push_identity';
-  const INTENT_PREFIX = 'medsi_push_wanted_v1:';
+  const staffScope = ({doctor:'/doctors',psychologist:'/psychology',administrator:'/admin'})[window.MedsiStaffRole] || '';
+  const roleSuffix = staffScope ? ':' + window.MedsiStaffRole : '';
+  const IDENTITY_KEY = 'medsi_push_identity' + roleSuffix;
+  const INTENT_PREFIX = 'medsi_push_wanted_v1' + roleSuffix + ':';
   const VAPID_PUBLIC_KEY = 'BOP6j6f_c1Rw_Zi-vyL3c6NpjmEKYqiISsQtCl7v8F3iV-XyNUnIqUYrppQKRHi6jnhMKTuKuF4HkPKziL8-cXE';
-  const SERVICE_WORKER_URL = '/sw.js?v=20261124-chat-order-1';
+  const SERVICE_WORKER_URL = '/sw.js?v=20261129-staff-push-2';
+  const registerWorker = () => staffScope ? navigator.serviceWorker.register(SERVICE_WORKER_URL,{scope:staffScope}) : navigator.serviceWorker.register(SERVICE_WORKER_URL);
   const INTRO_VISIBLE_MS = 5000;
   const ENABLED_VISIBLE_MS = 5000;
   const STATUS_VISIBLE_MS = 3600;
@@ -138,7 +141,7 @@
             wanted() === 'no' || identity !== JSON.stringify(state.identity)) throw error;
         await subscription.unsubscribe();
         if (wanted() === 'no' || identity !== JSON.stringify(state.identity)) return;
-        const registration = await navigator.serviceWorker.register(SERVICE_WORKER_URL);
+        const registration = await registerWorker();
         const fresh = await registration.pushManager.subscribe({
           userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
         });
@@ -181,7 +184,7 @@
       return;
     }
     try {
-      const registration = await navigator.serviceWorker.register(SERVICE_WORKER_URL);
+      const registration = await registerWorker();
       let subscription = await registration.pushManager.getSubscription();
       if (identity !== JSON.stringify(state.identity)) return;
       if (Notification.permission === 'denied') {
@@ -329,7 +332,7 @@
 
   async function getSubscription() {
     if (!isSupported()) return null;
-    const registration = await navigator.serviceWorker.register(SERVICE_WORKER_URL);
+    const registration = await registerWorker();
     return registration.pushManager.getSubscription();
   }
 
@@ -373,7 +376,7 @@
       return;
     }
 
-    const registration = await navigator.serviceWorker.register(SERVICE_WORKER_URL);
+    const registration = await registerWorker();
     const existing = await registration.pushManager.getSubscription();
     const subscription = existing || await registration.pushManager.subscribe({
       userVisibleOnly: true,

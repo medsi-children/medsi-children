@@ -376,7 +376,7 @@ test('educator patient shortcut is a native shared screen with one existing sess
   assert.match(main,/if\(body\|\|!path\.startsWith\('\/patients\?'\)\)throw/);
   assert.match(main,/MedsiOverlayTransport\.request\(await ensureD1Fresh\(\),'\/doctors\/api\/educator-patients'/);
   assert.match(main,/panel\.loadPatients\(panel\.hasData\(\)\)/);
-  assert.match(panel,/MedsiPatients\.mount\(\{request,canEdit:!fromTutors\}\)/);
+  assert.match(panel,/MedsiPatients\.mount\(\{request,canEdit:!fromTutors,/);
   assert.match(shared,/editable:false,hideable:false/);
   assert.doesNotMatch(shared,/Загружаем список/);
   assert.match(read('chat-overlay/gesture-navigation.js'),/if\(screen==='screenPatients'\)return\(\)=>click\(document.getElementById\('patientBack'\)\)/);

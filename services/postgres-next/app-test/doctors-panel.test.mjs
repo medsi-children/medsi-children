@@ -9,6 +9,7 @@ import express from 'express';
 import pg from 'pg';
 import {createPostgresSql} from '../src/connection.mjs';
 import {createDoctorsRouter} from '../app/doctors-router.mjs';
+import {calendarDate,validateWardEvent,wardEventOccurrence,createWardCalendar} from '../app/ward-calendar.mjs';
 import {createSessionService,signCompatibleWorkerSession} from '../app/session-auth.mjs';
 import {createDoctorsPlans,selectCurrentPlans} from '../app/doctors-plans.mjs';
 import {createDoctorsLocalDates} from '../app/doctors-local-dates.mjs';
@@ -1082,4 +1083,67 @@ test('educator shortcut is authenticated separately and exposes only read-only v
     assert.equal((await fetch(base+endpoint,{headers})).status,401);
   for(const endpoint of ['/discharge','/patient-visibility','/psychology','/educator-patients'])
     assert.equal((await fetch(base+endpoint,{method:'POST',headers:{...headers,'content-type':'application/json'},body:'{}'})).status,401);
+});
+
+
+test('calendar validates dates, annual birthdays and multi-day events',()=>{
+  assert.equal(calendarDate('2024-02-29'),true);
+  assert.equal(calendarDate('2025-02-29'),false);
+  assert.equal(calendarDate('2025-04-31'),false);
+  const birthday=validateWardEvent({title:' Тест ',category:'birthday',start:'2024-02-29',annual:true});
+  assert.equal(birthday.title,'Тест');
+  assert.equal(wardEventOccurrence(birthday,'2025-02'),null);
+  assert.equal(wardEventOccurrence(birthday,'2028-02').occurrenceStart,'2028-02-29');
+  const vacation=validateWardEvent({title:'Тест',category:'vacation',start:'2026-11-28',end:'2026-12-03'});
+  assert.equal(wardEventOccurrence(vacation,'2026-12').occurrenceEnd,'2026-12-03');
+  assert.equal(wardEventOccurrence(vacation,'2027-01'),null);
+  assert.throws(()=>validateWardEvent({...vacation,annual:true}),/INVALID_CALENDAR_EVENT/);
+  assert.throws(()=>validateWardEvent({...vacation,category:'discharge'}),/INVALID_CALENDAR_EVENT/);
+  assert.throws(()=>validateWardEvent({...vacation,end:'2026-11-27'}),/INVALID_CALENDAR_EVENT/);
+});
+test('calendar persists shared events and rejects stale revisions',{
+  skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT
+},async t=>{
+  const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),database:process.env.PGDATABASE||'postgres',max:2});
+  t.after(()=>pool.end());
+  const sql=createPostgresSql(pool),calendar=createWardCalendar(sql),id=randomUUID();
+  const input={id,title:'Synthetic event',category:'vacation',start:'2026-11-29',end:'2026-12-02'};
+  const saved=await calendar.save(input,'educator');
+  try{
+    assert.equal((await calendar.save(input,'educator')).event.revision,saved.event.revision);
+    const doctor=createWardCalendar(sql);
+    assert.equal((await doctor.list('2026-12')).events.find(e=>e.id===id).title,input.title);
+    const updated=await doctor.save({...input,title:'Synthetic updated',revision:saved.event.revision},'doctor');
+    assert.notEqual(updated.event.revision,saved.event.revision);
+    await assert.rejects(()=>calendar.save({...input,title:'Stale',revision:saved.event.revision},'educator'),/CALENDAR_CONFLICT/);
+    await assert.rejects(()=>calendar.remove({id,revision:saved.event.revision}),/CALENDAR_CONFLICT/);
+    await doctor.remove({id,revision:updated.event.revision});
+    assert.equal((await calendar.list('2026-11')).events.some(e=>e.id===id),false);
+  }finally{await sql`DELETE FROM ward_calendar_events WHERE event_id=${id}`;}
+});
+test('calendar routes share staff data without granting doctor access to educator or parent',async t=>{
+  let stored=null;
+  const app=express();
+  app.use('/doctors/api',createDoctorsRouter({
+    doctorsRoster:{list:async()=>[]},
+    sessions:{verifyWorker:async token=>token==='educator'?{role:'educator'}:token==='preview'?{role:'educator',preview:true}:token==='parent'?{role:'parent'}:null},
+    wardCalendar:{list:async()=>({ok:true,events:stored?[stored]:[]}),save:async(body,actor)=>({ok:true,event:stored={...body,actor}}),remove:async()=>({ok:true})}
+  },{DOCTORS_LOGIN:'synthetic-doctor',DOCTORS_PASSWORD:'synthetic-password',NEXT_SESSION_SECRET:'synthetic-test-secret',DOCTORS_LOCAL_HTTP:'1'}));
+  const server=app.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port+'/doctors/api';
+  const get=(path,token)=>fetch(base+path,{headers:token?{'X-Medsi-Chat-Session':token}:{}});
+  const post=(path,body,headers={})=>fetch(base+path,{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(body)});
+  for(const token of [null,'parent','preview'])assert.equal((await get('/educator-calendar?month=2026-11',token)).status,401);
+  assert.equal((await post('/educator-calendar',{title:'Synthetic'},{'X-Medsi-Chat-Session':'educator'})).status,200);
+  assert.equal((await get('/calendar?month=2026-11','educator')).status,401);
+  assert.equal((await post('/discharge',{}, {'X-Medsi-Chat-Session':'educator'})).status,401);
+  const login=await post('/login',{login:'synthetic-doctor',password:'synthetic-password'});
+  assert.equal(login.status,200);
+  const cookie=login.headers.get('set-cookie').split(';')[0];
+  const result=await fetch(base+'/calendar?month=2026-11',{headers:{cookie}});
+  assert.equal(result.status,200);
+  assert.equal((await result.json()).events[0].actor,'educator');
+  assert.equal((await post('/calendar',{title:'Synthetic 2'},{cookie,'sec-fetch-site':'cross-site'})).status,403);
+  assert.equal((await post('/calendar',{title:'Synthetic 2'},{cookie})).status,200);
+  assert.equal((await (await get('/educator-calendar?month=2026-11','educator')).json()).events[0].actor,'doctor');
 });

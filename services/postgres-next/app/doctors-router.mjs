@@ -1,6 +1,7 @@
 import express from 'express';
 import {createHmac, timingSafeEqual} from 'node:crypto';
 import {createDoctorsRoster} from './doctors-roster.mjs';
+import {createWardCalendar} from './ward-calendar.mjs';
 
 const COOKIE = 'medsi_doctor';
 const SESSION_SECONDS = 30*86400;
@@ -17,6 +18,7 @@ export function createDoctorsRouter(services, env) {
   const sign=expiry=>createHmac('sha256',env.NEXT_SESSION_SECRET)
     .update(JSON.stringify(['doctor',login,password,expiry])).digest('base64url');
   const roster=services.doctorsRoster || createDoctorsRoster(services.sql,env);
+  const calendar=services.wardCalendar||(services.sql?.begin?createWardCalendar(services.sql):null);
   const run=fn=>async(req,res)=>{
     try {return res.json(await fn(req,res));}
     catch {return fail(res,503,'Сервис временно недоступен.');}
@@ -72,6 +74,30 @@ export function createDoctorsRouter(services, env) {
       }))
   })));
 
+  const calendarRun=(actor,action)=>async(req,res)=>{
+    if(!calendar)return fail(res,503,'Календарь временно недоступен.');
+    try{
+      const result=action==='list'?await calendar.list(req.query.month):
+        action==='save'?await calendar.save(req.body,actor):await calendar.remove(req.body);
+      return res.json(result);
+    }catch(error){
+      if(error?.message==='CALENDAR_CONFLICT')return fail(res,409,'Событие изменилось. Обновите календарь.');
+      if(/^INVALID_CALENDAR_/.test(error?.message||''))return fail(res,400,'Проверьте название и даты события.');
+      return fail(res,503,'Календарь временно недоступен.');
+    }
+  };
+  const educatorCalendar=action=>async(req,res)=>{
+    try{
+      const token=String(req.get('X-Medsi-Chat-Session')||'');
+      const auth=token&&token.length<=8192?await services.sessions?.verifyWorker?.(token):null;
+      if(auth?.role!=='educator'||auth.preview)return fail(res,401,'Войдите в панель воспитателей.');
+      return calendarRun('educator',action)(req,res);
+    }catch{return fail(res,503,'Календарь временно недоступен.');}
+  };
+  router.get('/educator-calendar',educatorCalendar('list'));
+  router.post('/educator-calendar',educatorCalendar('save'));
+  router.post('/educator-calendar/delete',educatorCalendar('remove'));
+
   router.use((req,res,next)=>{
     const token=req.get('cookie')?.split(/;\s*/u).find(v=>v.startsWith(COOKIE+'='))?.slice(COOKIE.length+1);
     const [expiry,signature,extra]=String(token || '').split('.');
@@ -81,6 +107,9 @@ export function createDoctorsRouter(services, env) {
   });
 
   router.get('/session',run(()=>({ok:true})));
+  router.get('/calendar',calendarRun('doctor','list'));
+  router.post('/calendar',calendarRun('doctor','save'));
+  router.post('/calendar/delete',calendarRun('doctor','remove'));
   router.get('/diagnostics',run(()=>({ok:true,sync:services.doctorsPlans?.diagnostics()||null})));
   router.get('/patients',run(async(req)=>({ok:true,
     patients:await roster.list({refresh:req.query.refresh==='1',includeHidden:req.query.includeHidden==='1'})

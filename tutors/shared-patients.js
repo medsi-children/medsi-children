@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const markup="<section id=\"screenPatients\" class=\"medsi-tutor-reports hidden\" aria-labelledby=\"patientTitle\" tabindex=\"-1\">\n    <div class=\"medsi-reports-shell patient-shell\">\n      <header class=\"medsi-reports-header patient-header\">\n        <button id=\"patientBack\" class=\"medsi-reports-back\" type=\"button\" data-home aria-label=\"В меню\">←</button>\n        <h2 id=\"patientTitle\">Список пациентов</h2>\n        <button id=\"refreshPatients\" class=\"medsi-reports-refresh\" type=\"button\" aria-label=\"Обновить список\">↻</button>\n      </header>\n      <div class=\"patient-list-meta\">\n        <p id=\"patientCount\" role=\"status\"></p>\n        <button id=\"patientHiddenToggle\" class=\"patient-visibility hidden\" type=\"button\"></button>\n      </div>\n      <div class=\"patient-search\">\n        <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 4 4\"/></svg>\n        <input id=\"patientSearch\" type=\"search\" placeholder=\"Поиск пациента\" aria-label=\"Поиск пациентов\">\n      </div>\n      <p id=\"patientError\" class=\"medsi-reports-feedback hidden\" role=\"alert\"></p>\n      <ul id=\"patientList\" class=\"medsi-reports-content\" aria-label=\"Пациенты\"></ul>\n    </div>\n  </section>";
-  function mount({request,canEdit=false,onBack}){
+  function mount({request,canEdit=false,onBack,onSnapshot}){
     if(!document.getElementById('screenPatients')){
       const fragment=document.createElement('template');fragment.innerHTML=markup;
       document.body.append(fragment.content);
@@ -244,6 +244,7 @@
       const first=!loaded;loaded=true;
       if(first||!silent||renderedDay!==today()||changed)renderPatients();
       setStatus('patientError','');
+      try{onSnapshot?.(patients.slice())}catch(_){/* calendar cannot block patient display */}
     }catch(error){if(!silent||!loaded){if(!loaded)id('patientCount').textContent='';setStatus('patientError',error.message);}}
   }
 

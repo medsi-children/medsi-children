@@ -148,3 +148,7 @@ body[data-screen="screenPatients"] {overflow:hidden}
 }
 .patient-visibility:hover {color:#124957}
 .patient-visibility:focus-visible {outline:2px solid #197383;outline-offset:2px}
+
+/* Keep the patient shortcut's touch target stable and allow ordinary scrolling. */
+:is(#tutorPatientsOpen,#doctorPatients){touch-action:manipulation}
+@media(hover:none) and (pointer:coarse){#screenChoose :is(#tutorPatientsOpen,#doctorPatients):active{transform:none!important}}

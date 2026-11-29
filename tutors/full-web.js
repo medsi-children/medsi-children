@@ -398,16 +398,21 @@
   }
   let patientPoll=null;
   function openPatientPanel(){
-    const panel=getPatientPanel();if(!panel)return;
+    if(!authReady||document.body.dataset.screen!=='screenChoose'||(administrator&&document.documentElement.dataset.staffView))return;
+    const panel=getPatientPanel();if(!panel){alert('Не удалось загрузить список пациентов. Обновите страницу.');return;}
     if(patientWarmTimer){clearTimeout(patientWarmTimer);patientWarmTimer=null;}
-    $('frame').inert=true;
-    $('screenPatients').classList.remove('hidden');
+    const patientScreen=$('screenPatients');
+    patientScreen.classList.remove('hidden');
     document.body.dataset.screen='screenPatients';
+    $('frame').inert=true;
+    patientScreen.scrollTop=0;
     $('screenPatients').focus({preventScroll:true});
     panel.loadPatients(panel.hasData());
     if(!patientPoll)patientPoll=setInterval(()=>{if(document.body.dataset.screen==='screenPatients'&&!document.hidden)panel.loadPatients(true)},30000);
   }
-  $('tutorPatientsOpen').addEventListener('click',openPatientPanel);
+  const patientShortcut=$('tutorPatientsOpen');
+  if(window.MedsiPatients?.bindOpen)window.MedsiPatients.bindOpen(patientShortcut,openPatientPanel);
+  else patientShortcut.addEventListener('click',openPatientPanel);
   async function openChat(){try{const s=await ensureD1Fresh();overlay.open({type:'medsi:chat-overlay',action:'open',role:'educator',session:s})}catch(e){alert(String(e&&e.message||e))}}
   async function refreshUnreadBadge(){const badge=$('newParentMsgBanner');if(!d1Session||!window.MedsiOverlayTransport){badge.classList.add('hidden');return}try{const res=await MedsiOverlayTransport.chats(d1Session,'unread');const chats=Array.isArray(res&&res.chats)?res.chats:[];badge.classList.toggle('hidden',!chats.some(x=>!!x.hasUnread))}catch(_){badge.classList.add('hidden')}}
 

@@ -739,3 +739,29 @@ test('doctor phone description is role-specific and card descriptions end in per
  assert.ok(descriptions.length>=8);
  assert.ok(descriptions.every(text=>text.endsWith('.')));
 });
+
+test('patient shortcut activates on the first stationary touch but never on a scroll or cancellation',()=>{
+ const source=read('tutors/shared-patients.js'),window={};
+ new Function('window','document',source)(window,{});
+ for(const role of ['educator','doctor','psychologist','administrator','legacy doctor']){
+   const handlers={},button={disabled:false,addEventListener:(name,fn,options)=>{handlers[name]={fn,options}}};
+   let opened=0;window.MedsiPatients.bindOpen(button,()=>opened++);
+   const touch=(x=50,y=50,id=1)=>({identifier:id,clientX:x,clientY:y});
+   let prevented=0;
+   const fire=(name,touches,changedTouches=[],cancelable=true)=>handlers[name].fn({touches,changedTouches,cancelable,preventDefault(){prevented++}});
+   fire('touchstart',[touch()]);fire('touchend',[],[touch()]);
+   assert.equal(opened,1,role);assert.equal(prevented,1);
+   assert.equal(handlers.touchend.options.passive,false);
+   fire('touchstart',[touch()]);fire('touchmove',[touch(50,80)]);fire('touchend',[],[touch(50,80)]);
+   assert.equal(opened,1);
+   fire('touchstart',[touch()]);fire('touchcancel',[]);fire('touchend',[],[touch()]);
+   assert.equal(opened,1);
+   fire('touchstart',[touch()]);fire('touchend',[],[touch()],false);assert.equal(opened,1);
+   fire('touchstart',[touch()]);fire('touchend',[],[touch(80,50)]);assert.equal(opened,1);
+   handlers.click.fn();assert.equal(opened,2);
+ }
+ const main=read('tutors/full-web.js'),legacy=read('doctors/panel.js');
+ assert.match(main,/MedsiPatients\.bindOpen\(patientShortcut,openPatientPanel\)/);
+ assert.match(main,/administrator&&document\.documentElement\.dataset\.staffView/);
+ assert.match(legacy,/MedsiPatients\.bindOpen\(id\('doctorPatients'\),openPatients\)/);
+});

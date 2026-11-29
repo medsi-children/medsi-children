@@ -121,7 +121,7 @@
       eye.hidden=false;
       const dialog=node('dialog','ward-calendar-editor staff-view-picker');
       const choices=node('div','staff-view-choices');
-      const defs=[['psychologist','Психолог','#E47BA8',categories.therapy[2]],['educator','Воспитатель','#E5B34B','<path d="M8 21V9l3-5 3 1 4-2 3 2-1 5-5 2v9M8 13H5l-2 3v5M11 9h1m4-2h1M11 15h1m0 3h1"/>'],['doctor','Врач','#69A9DF','<path d="M6 3v6a5 5 0 0 0 10 0V3M4 3h4m6 0h4M11 14v2a4 4 0 0 0 8 0v-2"/><circle cx="19" cy="12" r="2"/>']];
+      const defs=[['psychologist','Психолог','#E47BA8',categories.therapy[2]],['educator','Воспитатель','#E5B34B','<path d="M7 22V12l4-7 4 1 3 3v3l-5 1-1 9M10 5 9 2m6 4 2-4M6 13l-3 2 1 3 3-1"/><circle cx="15" cy="9" r=".5"/><path d="m9 14 2 1m-2 4 2 1"/>'],['doctor','Врач','#69A9DF','<path d="M6 3v6a5 5 0 0 0 10 0V3M4 3h4m6 0h4M11 14v2a4 4 0 0 0 8 0v-2"/><circle cx="19" cy="12" r="2"/>']];
       for(const [role,label,color,paths] of defs){
         const choice=button('staff-view-choice','',()=>{dialog.close();document.documentElement.dataset.staffView=role;applyStaffLayout(role);settings.hidden=true;eye.classList.add('is-preview');eye.setAttribute('aria-label','Вернуться в панель администратора');eye.title='Вернуться в панель администратора';eye.innerHTML=svg('<path d="m15 6-6 6 6 6"/>');homeShift.setOpen(role==='doctor');window.scrollTo(0,0)});
         choice.style.setProperty('--staff-view-color',color);choice.innerHTML=svg(paths);choice.setAttribute('aria-label',label);choice.title=label;choices.append(choice);

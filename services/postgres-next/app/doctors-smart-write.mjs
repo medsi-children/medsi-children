@@ -88,7 +88,7 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
         if(dates.discharge===job.desired){rebased.push(target);continue;}
         if(dates.discharge!==target.discharge)return conflict('dateChanged');
         let next;
-        try{next=updatePlanDischarge(bytes,job.desired,{allowNative:true});}catch{return conflict('unsupportedLayout');}
+        try{next=updatePlanDischarge(bytes,job.desired,{allowNative:true});}catch(error){return conflict(['nativeDateWithTime','formulaPlanDate','ambiguousPlanFields','missingPlanFields','unsupportedDateFormat'].includes(error?.planCode)?error.planCode:'unsupportedLayout');}
         if(version!==target.version){
           rebased.push({...target,version,backupVersions:[...new Set([...(target.backupVersions||[]),target.version])]});
         }else rebased.push(target);

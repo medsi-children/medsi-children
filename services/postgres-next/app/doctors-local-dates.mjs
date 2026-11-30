@@ -48,7 +48,7 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
         failure?.reason||live?.writeError||live?.reason||job?.reason||
         (['fileChanged','registryChanged'].includes(live?.writeResult)?live.writeResult:null)||
         (!writer?.backfillEnabled&&!job?'backfillDisabled':status==='conflict'?'conflictUnknown':'checking');
-      result.syncIssue={reason,checkedAt:failure?.checkedAt|| (live?.checkedAt?new Date(live.checkedAt).toISOString():null),checking:diskRead?.syncState?.(id)==='checking',retryable:Boolean(writer?.enabled&&diskRead?.diagnostics().enabled)};
+      result.syncIssue={reason,...(['currentFolderAdmissionMismatch','admissionMismatch'].includes(reason)&&validIsoDate(live?.foundAdmission)?{foundAdmission:live.foundAdmission,registryAdmission:patient.episode}:{}),checkedAt:failure?.checkedAt|| (live?.checkedAt?new Date(live.checkedAt).toISOString():null),checking:diskRead?.syncState?.(id)==='checking',retryable:Boolean(writer?.enabled&&diskRead?.diagnostics().enabled)};
     }
     return result;
   }

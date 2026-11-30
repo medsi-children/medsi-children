@@ -1371,3 +1371,33 @@ test('write generation survives removal or change of the old environment variabl
  row='invalid';
  await assert.rejects(prepareDoctorWriteGeneration(sql,reduced),/Invalid persisted/);
 });
+
+test('alternate Excel layout reads only explicit fields and writes a separate discharge cell',()=>{
+ const zip=modifySyntheticBook(book('01/11/2026'),s=>s.replace('Дата, время:','Дата поступления:').replace('Ф.И.О. пациента, возраст:','ФИО пациента').replace('<row r="6">','<row r="6"><c r="B6" t="inlineStr"><is><t>Дата выписки:</t></is></c><c r="C6" t="inlineStr"><is><t>20/11/2026</t></is></c>'));
+ zip.updateFile('xl/workbook.xml',Buffer.from(zip.readAsText('xl/workbook.xml').replace('ДЕТСКИЙ СТАЦИОНАР','План обследования и лечения')));
+ const source=zip.toBuffer(),before=readPlanDates(source);
+ assert.deepEqual(before,{admission:'2026-11-01',discharge:'2026-11-20',patient:'Тестов Пациент 15 лет'});
+ const after=updatePlanDischarge(source,'2026-11-27',{allowNative:true});
+ assert.equal(readPlanDates(after).discharge,'2026-11-27');
+ assert.match(new AdmZip(after).readAsText('xl/worksheets/sheet1.xml'),/27\/11\/2026/);
+ assert.deepEqual(new AdmZip(after).readFile('xl/sharedStrings.xml'),zip.readFile('xl/sharedStrings.xml'));
+ assert.match(new AdmZip(after).readAsText('xl/worksheets/sheet1.xml'),/<f>C6\*D6<\/f>/);
+ const empty=modifySyntheticBook(source,s=>s.replace('<is><t>20/11/2026</t></is>','<is><t></t></is>')).toBuffer();
+ assert.equal(readPlanDates(empty).discharge,null);
+ assert.equal(readPlanDates(updatePlanDischarge(empty,'2026-11-27',{allowNative:true})).discharge,'2026-11-27');
+ const ambiguous=modifySyntheticBook(source,s=>s.replace('Дата поступления:','Дата, время:')).toBuffer();
+ assert.throws(()=>readPlanDates(ambiguous),/Ambiguous/);
+ assert.equal(readPlanDates(updatePlanDischarge(book('2026-11-01 – 2026-11-20'),'2026-11-27')).discharge,'2026-11-27');
+});
+test('dated hospitalization subfolder is searched, old plans excluded and mismatch distinguished',async()=>{
+ const root='disk:/',folder=root+'Тестов Пациент, 12',sub=folder+'/госпитализация ноябрь 2026',plan=sub+'/План обследования.xlsx',old=folder+'/План первичный.xlsx';
+ const records=new Map([[old,book('01.10.2026-16.10.2026')],[plan,book('01.11.2026-20.11.2026')]]);
+ const dir=path=>({type:'dir',path,name:path.split('/').at(-1)});
+ const stat=path=>({type:'file',path,name:path.split('/').at(-1),sha256:hash(records.get(path)),created:path===old?'2026-11-25T00:00:00Z':'2026-11-01T00:00:00Z'});
+ const disk={list:async path=>path===root?[dir(folder)]:path===folder?[dir(sub),stat(old)]:[stat(plan)],stat:async path=>stat(path),download:async path=>records.get(path)};
+ const patient={id:'a',childName:'Тестов Пациент',episode:'2026-11-01'};
+ const scan=async()=>{const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[patient]});await scanner.start();scanner.stop();return scanner.get(patient.id,patient.episode)};
+ const correct=await scan();assert.equal(correct.discharge,'2026-11-20');assert.deepEqual(correct.targets.map(x=>x.path),[plan]);
+ records.set(plan,book('05.11.2026-20.11.2026'));const mismatch=await scan();assert.equal(mismatch.reason,'currentFolderAdmissionMismatch');assert.equal(mismatch.foundAdmission,'2026-11-05');assert.equal(mismatch.targets.length,0);
+ records.set(plan,book('ноябрь'));const malformed=await scan();assert.equal(malformed.reason,'unsupportedDateFormat');assert.equal(malformed.targets.length,0);
+});

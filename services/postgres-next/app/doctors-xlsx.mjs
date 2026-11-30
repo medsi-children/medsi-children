@@ -5,7 +5,7 @@ import {posix} from 'node:path';
 const SHEET = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE = 'http://schemas.openxmlformats.org/package/2006/relationships';
-const DATE = '(\\d{1,2}\\.\\d{1,2}\\.\\d{4})';
+const DATE = '((?:\\d{1,2}[./]\\d{1,2}[./]\\d{4}|\\d{4}-\\d{2}-\\d{2}))';
 const TIME = '(?:[ \\t]+\\d{1,2}:\\d{2}(?::\\d{2})?)?';
 const RANGE = new RegExp('^(\\s*)'+DATE+'('+TIME+')(?:(\\s*(?:[-–—−]|по)\\s*)(?:'+DATE+'('+TIME+'))?)?(\\s*)$', 'iu');
 
@@ -17,7 +17,8 @@ export function validIsoDate(value) {
 
 function toIso(date) {
   if (!date) return null;
-  const [day,month,year] = date.split('.');
+  if(validIsoDate(date))return date;
+  const [day,month,year] = date.split(/[./]/);
   const iso = [year,month.padStart(2,'0'),day.padStart(2,'0')].join('-');
   if (!validIsoDate(iso)) throw new Error('Invalid plan date');
   return iso;
@@ -73,13 +74,32 @@ function nativeDate(zip,workbook,cell,raw){
   return iso;
 }
 
+const planError=(code,message)=>Object.assign(new Error(message),{planCode:code});
+const labelText=value=>String(value||'').normalize('NFC').replace(/\s+/gu,' ').trim().replace(/\s*[:：]\s*$/u,'');
+const identityLabel=/^(?:Ф\.?\s*И\.?\s*О\.?\s*(?:пациента|реб[её]нка)?|Фамилия,?\s*имя,?\s*отчество(?: пациента)?)(?:\s*[,;]\s*возраст)?$/iu;
+const rangeLabel=/^(?:Дата\s*,\s*время|Дата и время|Дата\s*\/\s*время|Дата\s+и\s+время\s+госпитализации|Период госпитализации|Срок госпитализации|Даты госпитализации|Дата поступления\s*[-–—/]\s*(?:дата\s*)?выписки)$/iu;
+const admissionLabel=/^Дата\s+(?:поступления|госпитализации)(?:\s*[,;]\s*время)?$/iu;
+const dischargeLabel=/^(?:Планируемая\s+дата\s+выписки|Дата\s+(?:планируемой\s+)?выписки|Предполагаемая\s+дата\s+выписки)$/iu;
 function inspect(bytes) {
   if (bytes.length > 16 * 1024 * 1024) throw new Error('Oversized XLSX');
   const zip = new AdmZip(bytes);
   const workbook = readXml(zip, 'xl/workbook.xml');
-  const sheets = list(workbook, 'sheet').filter(s => s.getAttribute('name').trim() === 'ДЕТСКИЙ СТАЦИОНАР');
-  if (sheets.length !== 1) throw new Error('Missing or ambiguous plan sheet');
-  const id = sheets[0].getAttributeNS(REL, 'id');
+  const allSheets=list(workbook,'sheet');
+  const sheets=allSheets.filter(s=>labelText(s.getAttribute('name')).toLocaleUpperCase('ru')==='ДЕТСКИЙ СТАЦИОНАР');
+  if(sheets.length>1)throw planError('ambiguousPlanSheet','Ambiguous plan sheet');
+  if(sheets.length===1)return inspectSheet(zip,workbook,sheets[0]);
+  // Alternate sheet names: require exactly one sheet with explicit patient and date fields.
+  const candidates=[],errors=[];
+  for(const sheet of allSheets.slice(0,32)){
+    try{const parsed=inspectSheet(zip,workbook,sheet);if(parsed.patient)candidates.push(parsed);}
+    catch(error){errors.push(error);}
+  }
+  if(candidates.length===1&&allSheets.length<=32)return candidates[0];
+  if(candidates.length>1||allSheets.length>32)throw planError('ambiguousPlanSheet','Ambiguous plan sheet');
+  throw errors.find(e=>e.planCode&&e.planCode!=='missingPlanFields')||planError('missingPlanFields','Missing plan sheet or fields');
+}
+function inspectSheet(zip,workbook,sheet){
+  const id = sheet.getAttributeNS(REL, 'id');
   const relationships = readXml(zip, 'xl/_rels/workbook.xml.rels');
   const link = list(relationships, 'Relationship', PACKAGE).find(r => r.getAttribute('Id') === id);
   if (!link || link.getAttribute('TargetMode') === 'External') throw new Error('Missing sheet relationship');
@@ -96,8 +116,8 @@ function inspect(bytes) {
     return cell.getAttribute('t') === 'inlineStr' ? cellText(cell) : raw || '';
   };
   function adjacent(pattern) {
-    const labels = cells.filter(cell => pattern.test(value(cell).trim()));
-    if (labels.length > 1) throw new Error('Ambiguous plan field');
+    const labels = cells.filter(cell => pattern.test(labelText(value(cell))));
+    if (labels.length > 1) throw planError('ambiguousPlanFields','Ambiguous plan field');
     if (!labels.length) return null;
     const address=cellAddress(labels[0].getAttribute('r'));
     if(!address)throw new Error('Unsupported plan field position');
@@ -109,21 +129,40 @@ function inspect(bytes) {
     const column=(merges[0]?.[1]?.column||address.column)+1;
     if(column>16384)throw new Error('Unsupported plan field position');
     const ref=colName(column)+address.row;
-    return cells.find(cell=>cell.getAttribute('r')===ref);
+    return cells.find(cell=>cell.getAttribute('r')===ref)||null;
   }
-  const dates = adjacent(/^Дата\s*,\s*время\s*:?$/iu);
-  const patient = adjacent(/^Ф\.\s*И\.\s*О\.\s*пациента\s*,\s*возраст\s*:?$/iu);
-  if (!dates) throw new Error('Missing plan date cell');
-  if (list(dates,'f').length) throw new Error('Formula plan date cell');
-  const raw=value(dates).trim();
-  if(!raw)throw new Error('Empty plan date cell');
-  const match=['s','inlineStr','str'].includes(dates.getAttribute('t')) ? RANGE.exec(value(dates)) : null;
-  const textDate=['s','inlineStr','str'].includes(dates.getAttribute('t'));
-  if(textDate && !match)throw new Error('Unsupported plan date range');
-  const admission=match?toIso(match[2]):nativeDate(zip,workbook,dates,raw);
-  const discharge=match?toIso(match[5]):null;
-  if (discharge && discharge < admission) throw new Error('Invalid plan date order');
-  return {zip, document, path, dates, match, admission, discharge, patient:patient ? value(patient).trim() : ''};
+  const patient=adjacent(identityLabel);
+  const identity=patient?value(patient).trim():'';
+  const combined=adjacent(rangeLabel);
+  const admissionCell=adjacent(admissionLabel);
+  const dischargeCell=adjacent(dischargeLabel);
+  if(!identity)throw planError('missingPlanFields','Missing patient field');
+  const readDate=(cell,allowEmpty=false)=>{
+    if(!cell)throw planError('missingPlanFields','Missing plan date cell');
+    if(list(cell,'f').length)throw planError('formulaPlanDate','Formula plan date cell');
+    const raw=value(cell).trim();
+    if(!raw){if(allowEmpty)return {admission:null,discharge:null,match:null};throw planError('missingPlanFields','Empty plan date cell');}
+    const textDate=['s','inlineStr','str'].includes(cell.getAttribute('t'));
+    const match=textDate?RANGE.exec(value(cell)):null;
+    if(textDate&&!match)throw planError('unsupportedDateFormat','Unsupported plan date range');
+    try{
+      const admission=match?toIso(match[2]):nativeDate(zip,workbook,cell,raw);
+      const discharge=match?toIso(match[5]):null;
+      if(discharge&&discharge<admission)throw Error('Invalid plan date order');
+      return {admission,discharge,match};
+    }catch(error){throw planError('unsupportedDateFormat',error.message);}
+  };
+  if(combined&&(admissionCell||dischargeCell))throw planError('ambiguousPlanFields','Ambiguous combined and separate date fields');
+  if(admissionCell&&dischargeCell){
+    const first=readDate(admissionCell),last=readDate(dischargeCell,true);
+    if(first.discharge||last.discharge||last.admission&&last.admission<first.admission)throw planError('unsupportedDateFormat','Invalid separate plan dates');
+    return {zip,workbook,document,path,dates:dischargeCell,match:last.match,admission:first.admission,discharge:last.admission,patient:identity,separate:true};
+  }
+  // An admission-only label can contain a date range in existing templates.
+  const dates=combined||admissionCell;
+  if(!dates||dischargeCell)throw planError('missingPlanFields','Missing plan date cell');
+  const parsed=readDate(dates);
+  return {zip,workbook,document,path,dates,...parsed,patient:identity};
 }
 
 export function readPlanDates(bytes) {
@@ -135,14 +174,42 @@ export function updatePlanDischarge(bytes, date, {allowNative=false}={}) {
   const plan = inspect(bytes);
   if (!validIsoDate(date) || date < plan.admission) throw new Error('Invalid discharge date');
   if (date === plan.discharge) return bytes;
+  // A separate discharge field can preserve its native date/time representation.
+  if(plan.separate){
+    const cell=plan.dates,raw=list(cell,'v')[0]?.textContent||'',type=cell.getAttribute('t');
+    if(plan.match){
+      const [,prefix,original,time,,, ,suffix]=plan.match;
+      const formatted=validIsoDate(original)?date:date.split('-').reverse().join(original.includes('/')?'/':'.');
+      return writePlanText(plan,prefix+formatted+time+suffix,date);
+    }
+    if(raw){
+      if(!allowNative)throw planError('nativeDateReadOnly','Native plan date cell is read-only');
+      let replacement;
+      if(type==='d')replacement=date+raw.slice(10);
+      else{
+        const epoch1904=['1','true'].includes(list(plan.workbook,'workbookPr')[0]?.getAttribute('date1904'));
+        const serial=Math.round((Date.parse(date)-Date.UTC(epoch1904?1904:1899,epoch1904?0:11,epoch1904?1:30))/86400000);
+        const fraction=raw.includes('.')?raw.slice(raw.indexOf('.')):'';
+        replacement=String(serial)+fraction;
+      }
+      list(cell,'v')[0].textContent=replacement;
+      return verifyUpdatedPlan(plan,date);
+    }
+    // Only an explicitly labelled existing empty discharge cell is writable.
+    return writePlanText(plan,date.split('-').reverse().join('.'),date);
+  }
   // Reading a native date is safe; do not replace its numeric/date representation with text.
-  if(!plan.match&&!allowNative)throw new Error('Native plan date cell is read-only');
+  if(!plan.match&&!allowNative)throw planError('nativeDateReadOnly','Native plan date cell is read-only');
   const raw=list(plan.dates,'v')[0]?.textContent||'';
   if(!plan.match && !(/^\d+$/.test(raw)||/^\d{4}-\d{2}-\d{2}$/.test(raw)))
-    throw new Error('Native date with time is not supported for writing');
+    throw planError('nativeDateWithTime','Native date with time is not supported for writing');
   const [, prefix, start, startTime, separator, , endTime, suffix] = plan.match||
     ['', '',plan.admission.split('-').reverse().join('.'),'','–','','',''];
-  const replacement = prefix+start+startTime+(separator || '–')+date.split('-').reverse().join('.')+(endTime || '')+suffix;
+  const formatted=validIsoDate(start)?date:date.split('-').reverse().join(start.includes('/')?'/':'.');
+  const replacement = prefix+start+startTime+(separator || '–')+formatted+(endTime || '')+suffix;
+  return writePlanText(plan,replacement,date);
+}
+function writePlanText(plan,replacement,date){
   // Own the replacement string in this cell. The original shared string may be used elsewhere.
   const inline = plan.document.createElementNS(SHEET, 'is');
   const t = plan.document.createElementNS(SHEET, 't');
@@ -150,9 +217,13 @@ export function updatePlanDischarge(bytes, date, {allowNative=false}={}) {
   t.appendChild(plan.document.createTextNode(replacement));
   inline.appendChild(t);
   const previous = list(plan.dates, 'v')[0] || list(plan.dates, 'is')[0];
-  if (!previous) throw new Error('Missing plan date cell value');
-  plan.dates.replaceChild(inline, previous);
+  if(previous)plan.dates.replaceChild(inline,previous);
+  else if(plan.separate&&!plan.discharge)plan.dates.appendChild(inline);
+  else throw planError('missingPlanFields','Missing plan date cell value');
   plan.dates.setAttribute('t', 'inlineStr');
+  return verifyUpdatedPlan(plan,date);
+}
+function verifyUpdatedPlan(plan,date){
   plan.zip.updateFile(plan.path, Buffer.from(new XMLSerializer().serializeToString(plan.document)));
   const updated = plan.zip.toBuffer();
   const check = readPlanDates(updated);

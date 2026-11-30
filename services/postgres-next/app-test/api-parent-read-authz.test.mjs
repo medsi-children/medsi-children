@@ -109,23 +109,21 @@ test('only an educator can list or assign historical report blocks',async()=>{
   }finally{await f.close();}
 });
 
-test('specialist API uses verified author roles and forbids privileged educator writes',async()=>{
+test('specialist API retains authorized therapy publication and denies hidden operations',async()=>{
  const f=await fixture();
  const req=async(token,path,body)=>{const r=await fetch(f.base+'/lab/'+path,{method:body?'POST':'GET',headers:{'X-Medsi-Chat-Session':token,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,body:await r.json()}};
  try{
   for(const role of ['doctor','psychologist']){
-   assert.equal((await req(role,'admin/reports/dashboard')).status,200);
+   assert.equal((await req(role,'admin/reports/dashboard')).status,role==='doctor'?200:403);
    for(const path of ['parent-delete','admin/roster/edit','admin/reports/edit','broadcast/send','parent-preview'])assert.equal((await req(role,path,{})).status,401,path);
    assert.equal((await req(role,'admin/name-variants')).status,401);
-   for(const reportType of ['morning','evening','psychology'])assert.equal((await req(role,'report-submit',{reportType,text:'synthetic'})).status,200);
+   for(const reportType of ['morning','evening','psychology'])assert.equal((await req(role,'report-submit',{reportType,text:'synthetic'})).status,reportType==='psychology'?200:403);
    assert.equal((await req(role,'admin/reports/raw',{kind:'evening',text:'synthetic'})).status,403);
    const sent=await req(role,'messages',{phone:'9000000001',side:'educator',senderRole:'educator',type:'text',text:'synthetic',clientMessageId:'synthetic-0001'});
-   assert.equal(sent.status,200);
-   assert.equal(sent.body.message.senderRole,role);
-   assert.equal(f.calls.at(-1).payload.senderRole,role);
+   assert.equal(sent.status,403);
   }
 
-  assert.equal((await req('psychologist','admin/reports/raw',{kind:'psychology',text:'synthetic'})).status,200);
+  assert.equal((await req('psychologist','admin/reports/raw',{kind:'psychology',text:'synthetic'})).status,403);
   assert.equal((await req('parent-a','messages',{phone:'9000000001',side:'educator',senderRole:'doctor',text:'synthetic'})).status,403);
   assert.equal((await req('parent-a','messages',{phone:'9000000001',side:'parent',senderRole:'doctor',text:'synthetic'})).status,200);
   assert.equal(f.calls.at(-1).payload.senderRole,'parent');

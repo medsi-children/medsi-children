@@ -30,7 +30,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
   assert.match(html,/next-settings\.css\?v=20261130-team-1/);
-  assert.match(html,/next-settings\.js\?v=20261130-team-1/);
+  assert.match(html,/next-settings\.js\?v=20261130-role-matrix-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -354,7 +354,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261130-team-1/);
+  assert.match(html,/next-settings\.js\?v=20261130-role-matrix-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -374,7 +374,7 @@ test('educator patient shortcut is a native shared screen with one existing sess
   for(const page of [html,doctorHtml])assert.match(page,/tutors\/shared-patients\.js/);
   assert.doesNotMatch(html,/medsi-patients-ready|embedded=1/);
   assert.match(main,/MedsiPatients\.mount\(\{/);
-  assert.match(main,/canEdit:!educator/);
+  assert.match(main,/canEdit:window\.MedsiStaffPermissions\.can\(staffRole,'discharge'\)/);
   assert.match(main,/if\(body\|\|!path\.startsWith\('\/patients\?'\)\)throw/);
   assert.match(main,/MedsiOverlayTransport\.request\(await ensureD1Fresh\(\),'\/doctors\/api\/educator-patients'/);
   assert.match(main,/panel\.loadPatients\(panel\.hasData\(\)\)/);
@@ -649,15 +649,16 @@ test('calendar month layout is compact with centered SVG navigation and date cel
 });
 
 
-test('all staff home report cards open the existing submission form for each report kind',()=>{
+test('staff report cards open only the existing submission forms authorized for the role',()=>{
  const source=read('tutors/full-web.js');
  const fragment=source.slice(source.indexOf('  const canWriteReport='),source.indexOf('  async function submitReportPayload('));
  for(const staffRole of ['educator','doctor','psychologist','administrator']){
   const nodes=new Map(),screens=[];
   const get=id=>{if(!nodes.has(id))nodes.set(id,{dataset:{},classList:{add(){},remove(){}},value:''});return nodes.get(id)};
-  const open=new Function('staffRole','$','scheduleD1Warm','setScreen',fragment+';return openReport')(staffRole,get,()=>{},(...args)=>screens.push(args));
-  for(const kind of ['morning','evening','psychology']){open(kind);assert.equal(get('btnSend').dataset.type,kind);assert.equal(screens.at(-1)[0],'screenForm');}
-  assert.equal(screens.length,3);
+  const permissions=require('../tutors/staff-permissions.js');
+  const open=new Function('window','staffRole','$','scheduleD1Warm','setScreen',fragment+';return openReport')({MedsiStaffPermissions:permissions},staffRole,get,()=>{},(...args)=>screens.push(args));
+  for(const kind of ['morning','evening','psychology']){const before=screens.length;open(kind);const allowed=permissions.canSubmitReport(staffRole,kind);assert.equal(screens.length,before+Number(allowed));if(allowed){assert.equal(get('btnSend').dataset.type,kind);assert.equal(screens.at(-1)[0],'screenForm');}}
+  assert.equal(screens.length,['educator','administrator'].includes(staffRole)?3:1);
  }
  assert.doesNotMatch(source,/Посмотреть отчёт\./);
 });
@@ -670,7 +671,7 @@ test('specialist dashboards keep patient-first order and a role-scoped turquoise
  assert.doesNotMatch(main,/configureStaffHome|host\.insertBefore\(patients,chat\)/);
  assert.ok(css.includes("html:is([data-staff-theme=\"scandi\"],[data-staff-role=\"doctor\"]:not([data-staff-theme]),[data-staff-view=\"doctor\"]:not([data-staff-theme])) body[data-screen=\"screenChoose\"] #screenChoose .educator-actions .menu-card{background-image:linear-gradient(128deg,#83dbd2,#3cb9c5)"));
  const calendar=read('tutors/ward-calendar.js');
- assert.match(calendar,/\['doctor','psychologist'\]\.includes\(role\)/);
+ assert.match(calendar,/const specialist=!permissions\.can\(role,'chats'\)/);
  assert.match(calendar,/extraGrid\.append\(reportsCard,directoryCard,therapyCard,phonesCard\)/);
  assert.match(calendar,/secondaryGrid\.append\(therapyCard,phonesCard\)/);
  assert.match(calendar,/host\.insertBefore\(patientsCard,chatCard\)/);
@@ -862,4 +863,11 @@ test('administrator toolbar balances two controls on each side at both viewport 
  assert.ok(accounts.includes('.staff-accounts-open{left:64px;'));
  assert.ok(accounts.includes('.staff-accounts-open{left:57px}'));
  assert.ok(theme.includes('.staff-theme-open{left:auto!important;right:8px;'));
+});
+
+test('shared role matrix is identical for browser and server and defaults to no access',()=>{
+ const permissions=require('../tutors/staff-permissions.js'),window={};
+ new Function('window','module',read('tutors/staff-permissions.js'))(window,undefined);
+ for(const role of ['educator','doctor','psychologist','director','administrator','parent','unknown'])for(const feature of ['calendar','patients','discharge','phones','chats','dailyReports','therapy','archive','directory','manage','accounts','unknown'])assert.equal(window.MedsiStaffPermissions.can(role,feature),permissions.can(role,feature));
+ assert.equal(permissions.can('director','chats'),false);assert.equal(permissions.can('director','accounts'),false);assert.equal(permissions.can('director','archive'),true);assert.equal(permissions.can('psychologist','archive'),false);assert.equal(permissions.can('parent','calendar'),false);assert.equal(permissions.can('constructor','chats'),false);
 });

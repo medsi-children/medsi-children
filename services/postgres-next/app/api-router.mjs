@@ -1,6 +1,7 @@
 import express from 'express';
 import {createHash} from 'node:crypto';
 import {isStaff,isSpecialist,canManage} from './session-auth.mjs';
+import permissions from '../../../tutors/staff-permissions.js';
 
 // Mount ONLY inside the independent test application until approved cutover.
 // app.use('/lab', createNextLabRouter(services)) is intentionally absent from
@@ -60,15 +61,21 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     if(!isStaff(auth.role)||auth.preview){res.status(401).json({ok:false,message:'Недостаточно прав.'});return null}
     return auth;
   };
+  const allowed=async(req,res,feature)=>{
+    const auth=await staff(req,res);if(!auth)return null;
+    if(permissions.can(auth.role,feature))return auth;
+    res.status(403).json({ok:false,message:'Недостаточно прав.'});return null;
+  };
   const reportWriter=async(req,res,kind)=>{
     const auth=await staff(req,res);
     if(!auth)return null;
-    if(canManage(auth.role)||(auth.role==='psychologist'&&kind==='psychology'))return auth;
+    if(permissions.canEditReport(auth.role,kind))return auth;
     res.status(403).json({ok:false,message:'Недостаточно прав для редактирования отчёта.'});return null;
   };
   const owner=async(req,res,rawPhone)=>{
     const auth=await authenticate(req,res);
     if(!auth)return null;
+    if(isStaff(auth.role)&&(!permissions.can(auth.role,'chats')||auth.preview)){res.status(403).json({ok:false,message:'Недостаточно прав.'});return null;}
     const phone=String(rawPhone||'').replace(/\D/g,'').slice(-10);
     if(!/^\d{10}$/.test(phone)||(auth.role==='parent'&&phone!==auth.phone10)) {
       res.status(403).json({ok:false,message:'Недостаточно прав.'});return null;
@@ -145,7 +152,7 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     return {ok:true,parentSession:session.token,expiresAt:session.expiresAt};
   }));
   router.get('/admin/reports/dashboard',run(async(req,res)=>{
-    if(!await staff(req,res))return;
+    if(!await allowed(req,res,'archive'))return;
     return dashboard.readForEducator();
   }));
   router.get('/admin/reports/history-review',run(async(req,res)=>{
@@ -159,7 +166,7 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     return reportHistoryReview.assign(req.body||{});
   }));
   router.get('/admin/roster',run(async(req,res)=>{
-    if(!await staff(req,res))return;
+    if(!await allowed(req,res,'manage'))return;
     if(typeof roster?.list!=='function')throw new Error('Roster unavailable.');
     return roster.list();
   }));
@@ -169,10 +176,10 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     return roster.update(req.body||{});
   }));
   router.post('/report-clarify',run(async(req,res)=>{
-    const auth=req.body?.publicationId
-      ?await reportWriter(req,res,req.body?.reportType||req.body?.kind)
-      :await staff(req,res);
+    const kind=req.body?.reportType||req.body?.kind;
+    const auth=req.body?.publicationId?await reportWriter(req,res,kind):await staff(req,res);
     if(!auth)return;
+    if(!req.body?.publicationId&&!permissions.canSubmitReport(auth.role,kind))return res.status(403).json({ok:false,message:'Недостаточно прав для отправки отчёта.'});
     return reports.preview({kind:req.body?.reportType||req.body?.kind,
       rawText:req.body?.text,correctionOf:req.body?.publicationId||''});
   }));
@@ -252,7 +259,7 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
       delivered,duplicates,failed};
   }));
   router.get('/admin/parent-directory',run(async(req,res)=>{
-    const auth=await staff(req,res);if(!auth)return;
+    const auth=await allowed(req,res,'directory');if(!auth)return;
     if(rejectPreview(auth,res))return;
     return parentDirectory.list();
   }));
@@ -267,7 +274,7 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     return parentDirectory.remove(req.params.entryId);
   }));
   router.get('/chats',run(async(req,res)=>{
-    if(!await staff(req,res))return;
+    if(!await allowed(req,res,'chats'))return;
     return chatOperations.listChats(String(req.query.bucket||'all'));
   }));
   router.get('/threads/:phone',run(async(req,res)=>{
@@ -292,11 +299,11 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
         timestamp:result.timestamp||Date.now()}};
   }));
   router.post('/read/:phone',run(async(req,res)=>{
-    if(!await staff(req,res))return;
+    if(!await allowed(req,res,'chats'))return;
     return chatOperations.markRead('educator',req.params.phone,false);
   }));
   router.post('/unread/:phone',run(async(req,res)=>{
-    if(!await staff(req,res))return;
+    if(!await allowed(req,res,'chats'))return;
     return chatOperations.markRead('educator',req.params.phone,true);
   }));
   router.post('/read-parent/:phone',run(async(req,res)=>{
@@ -311,13 +318,14 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     return chatOperations.markRead('parent',phone);
   }));
   router.post('/pin/:phone',run(async(req,res)=>{
-    if(!await staff(req,res))return;
+    if(!await allowed(req,res,'chats'))return;
     return chatOperations.pin(req.params.phone,String(req.body?.bucket||''));
   }));
   for(const kind of ['reaction','edit','delete']) {
     router.post('/'+kind+'/:messageKey',run(async(req,res)=>{
       const auth=await authenticate(req,res);if(!auth)return;
       if(rejectPreview(auth,res))return;
+      if(isStaff(auth.role)&&!permissions.can(auth.role,'chats'))return res.status(403).json({ok:false,message:'Недостаточно прав.'});
       return chatOperations.mutate(kind,req.params.messageKey,auth,req.body||{});
     }));
   }
@@ -361,13 +369,14 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     const token=String(req.get('X-Medsi-Chat-Session')||'');
     const authorId=auth.role+'_'+createHash('sha256').update(token).digest('hex').slice(0,20);
     const {text,reportType,submissionId,clarification}=req.body||{};
+    if(!permissions.canSubmitReport(auth.role,reportType))return res.status(403).json({ok:false,message:'Недостаточно прав для отправки отчёта.'});
     const result=await reports.submit({kind:reportType,rawText:text,submissionId,authorId,clarification});
     return {ok:true,accepted:true,submissionId,status:'completed',result};
   }));
   router.get('/report-submit/status',run(async(req,res)=>{
-    if(!await staff(req,res))return;
+    const auth=await staff(req,res);if(!auth)return;
     const submissionId=String(req.query.submissionId||'');
-    const result=await reports.status(submissionId);
+    const result=await reports.status(submissionId,{allowedKinds:permissions.reportKinds(auth.role)});
     return {ok:true,submissionId,...result};
   }));
 

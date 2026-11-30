@@ -2,6 +2,7 @@ import {pipeline} from 'node:stream/promises';
 import {createMediaPreviews} from './media-previews.mjs';
 import {parseChatGallery} from './chat-gallery.mjs';
 import {isStaff} from './session-auth.mjs';
+import permissions from '../../../tutors/staff-permissions.js';
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
 
 const MAX_UPLOAD_BYTES=100*1024*1024;
@@ -69,7 +70,7 @@ export function createMediaService({sql,sessions,storage,secret,now=()=>Date.now
     try {
       const token=String(req.get('x-medsi-chat-session')||'');
       const auth=token?await sessions.verifyWorker(token):null;
-      if(auth&&(isStaff(auth.role)||(auth.role==='parent'&&PHONE.test(auth.phone10)))) {
+      if(auth&&(permissions.can(auth.role,'chats')||(auth.role==='parent'&&PHONE.test(auth.phone10)))) {
         const exp=Math.min(Number(auth.exp||0),now()+MAX_COOKIE_AGE);
         if(exp>now()){
           const payload=Buffer.from(JSON.stringify({
@@ -88,7 +89,7 @@ export function createMediaService({sql,sessions,storage,secret,now=()=>Date.now
   }
   async function authenticateRequest(req,phone10) {
     const auth=await sessions.verifyWorker(String(req.get('x-medsi-chat-session')||''));
-    if(!auth||auth.preview||(auth.role!=='parent'&&!isStaff(auth.role))||
+    if(!auth||auth.preview||(auth.role!=='parent'&&!permissions.can(auth.role,'chats'))||
       (auth.role==='parent'&&auth.phone10!==phone10))return null;
     const active=await read(tx=>activePhone(tx,phone10));
     return active?auth:null;
@@ -323,7 +324,7 @@ export function createMediaService({sql,sessions,storage,secret,now=()=>Date.now
     const claims=parseClaims(cookieValue(req.headers.cookie),secret,now());
     const key=String(req.params.key||'');
     if(!claims||!isChatMediaKey(key)||!storage.configured)return res.status(404).end();
-    if(isStaff(claims.role)&&sessions.authorizeStaffGrant&&!await sessions.authorizeStaffGrant(claims))return res.status(404).end();
+    if(isStaff(claims.role)&&(!permissions.can(claims.role,'chats')||(sessions.authorizeStaffGrant&&!await sessions.authorizeStaffGrant(claims))))return res.status(404).end();
     const fileId='s3:'+key;
     const allowed=await read(async tx=>{
       const [messages]=await tx`SELECT phone10,status FROM chat_messages

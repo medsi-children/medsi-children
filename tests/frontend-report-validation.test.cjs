@@ -186,7 +186,7 @@ test('report form keeps invalid text and shows success only after queue receipt'
     medsi_d1_educator_session_v1:JSON.stringify({token:'synthetic-session',expiresAt:Date.now()+3600000})
   };
   const context = {
-    window:{MedsiReportValidation:{validate}, MedsiOverlayTransport:transport,
+    window:{MedsiStaffPermissions:require('../tutors/staff-permissions.js'),MedsiReportValidation:{validate}, MedsiOverlayTransport:transport,
       MedsiReportClarifier:{prepare:async()=>({clarification:null,deletions:[]}),finish:async()=>''}, scrollTo(){}},
     document:{getElementById:element, body:{dataset:{started:'1'}}},
     MedsiOverlayTransport:transport, localStorage:{getItem:key=>storage[key],setItem(){},removeItem(){}},

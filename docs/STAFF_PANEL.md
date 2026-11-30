@@ -6,7 +6,6 @@ The educator entry point remains /tutors. With explicitly configured role creden
 
 Keep existing educator credentials and all database, S3 and Disk settings unchanged. Set:
 
-- DOCTORS_ENABLED=1
 - DOCTORS_LOGIN and DOCTORS_PASSWORD
 - PSYCHOLOGY_LOGIN and PSYCHOLOGY_PASSWORD
 
@@ -28,4 +27,6 @@ Calendar import from Yandex Disk is intentionally not active until an agreed sou
 
 ## Administrator
 
-Set ADMINISTRATOR_LOGIN and ADMINISTRATOR_PASSWORD (at least 12 characters and distinct from every other staff password). DOCTORS_ENABLED=1 is required. The shared /administrator route uses its own role-bound token, expires after 24 hours, and validates saved sessions before opening. All existing staff report, roster, directory, discharge, calendar and chat-management actions are available; parent-authored text cannot be rewritten and parent read state stays private. Administrator messages retain the authenticated role internally but use the educator label in both chats. Separate device push subscriptions are not implemented. Existing deletion safeguards and medical record protections are unchanged.
+Set ADMINISTRATOR_LOGIN and ADMINISTRATOR_PASSWORD (at least 12 characters and distinct from every other staff password). The shared /administrator route uses its own role-bound token, expires after 24 hours, and validates saved sessions before opening. All existing staff report, roster, directory, discharge, calendar and chat-management actions are available; parent-authored text cannot be rewritten and parent read state stays private. Administrator messages retain the authenticated role internally but use the educator label in both chats. Separate device push subscriptions are not implemented. Existing deletion safeguards and medical record protections are unchanged.
+
+The /team panel and old staff routes no longer require DOCTORS_ENABLED. The flag is ignored. Configure profiles in the administrator panel and retain the environment-backed reserve administrator.

@@ -15,6 +15,7 @@ import {createDoctorsPlans,selectCurrentPlans} from '../app/doctors-plans.mjs';
 import {createDoctorsLocalDates} from '../app/doctors-local-dates.mjs';
 import {createDoctorsDiskRead,candidateFolder,candidateRootPlan,chooseReadOnlyPlan,nearAdmission,collectNestedPlans} from '../app/doctors-disk-read.mjs';
 import {smartWritePolicy} from '../app/doctors-smart-write.mjs';
+import {prepareDoctorWriteGeneration} from '../app/doctors-write-generation.mjs';
 import {doctorNameParts,doctorNameOptions,createDoctorNameMatcher,resolveDoctorFolder} from '../app/doctors-names.mjs';
 import {createDoctorsDisk,DOCTORS_TEST_ROOT,directDiskChild,validDiskRoot,diskVersion,verifyDiskBytes,testDiskWriteEnabled,diskWritePolicy,allowedPlanWritePath,allowedSmartPlanWritePath,MAX_PLAN_SUBFOLDER_DEPTH} from '../app/doctors-disk.mjs';
 import {createGreenwoodSource,decodeGreenwood} from '../app/doctors-greenwood.mjs';
@@ -1299,4 +1300,33 @@ test('staff vacations mask roster without changing planned shifts and remain sep
   await calendar.remove({id,revision:saved.event.revision});
   assert.ok((await calendar.getShift(day)).names.educator.includes(employee));
  }finally{await sql`DELETE FROM ward_calendar_events WHERE event_id=${id}`;await sql`DELETE FROM ward_staff_shifts WHERE shift_date=${day}`;}
+});
+
+test('write generation survives removal or change of the old environment variable without changing pending job scope',async()=>{
+ let row=null;
+ const sql={async begin(_opts,fn){return fn(async(strings,...values)=>{
+  const q=strings.join('?');
+  if(q.includes('INSERT INTO migration_state')){row??=values[1];return [[]]}
+  if(q.includes('SELECT cursor_value FROM migration_state'))return [[{cursor_value:row}]];
+  throw Error('Unexpected generation query');
+ })}};
+ const env={DOCTORS_DISK_ROOT:'disk:/',DOCTORS_DISK_TOKEN:'synthetic-token',DOCTORS_GREENWOOD_SHEET_ID:'synthetic-registry',DOCTORS_DISK_SMART_WRITE_ENABLED:'1',DOCTORS_DISK_CONCURRENT_EDIT_ACK:'1',DOCTORS_DISK_WRITE_EPOCH:'synthetic-generation-1'};
+ const storage={configured:true,removeObject(){}};
+ const original=smartWritePolicy(env,storage);
+ assert.equal(await prepareDoctorWriteGeneration(sql,env),env.DOCTORS_DISK_WRITE_EPOCH);
+ const {DOCTORS_DISK_WRITE_EPOCH,...reduced}=env;
+ const persisted=await prepareDoctorWriteGeneration(sql,reduced);
+ assert.equal(persisted,DOCTORS_DISK_WRITE_EPOCH);
+ assert.equal(smartWritePolicy({...reduced,DOCTORS_DISK_WRITE_EPOCH:persisted},storage).scope,original.scope);
+ assert.equal(await prepareDoctorWriteGeneration(sql,{...env,DOCTORS_DISK_WRITE_EPOCH:'synthetic-generation-2'}),persisted);
+ assert.equal(smartWritePolicy({...reduced,DOCTORS_DISK_WRITE_EPOCH:persisted,DOCTORS_DISK_CONCURRENT_EDIT_ACK:'0'},storage),null);
+ assert.equal(smartWritePolicy({...reduced,DOCTORS_DISK_WRITE_EPOCH:persisted,DOCTORS_DISK_SMART_WRITE_ENABLED:'0'},storage),null);
+ assert.notEqual(smartWritePolicy({...reduced,DOCTORS_DISK_WRITE_EPOCH:persisted,DOCTORS_DISK_TOKEN:'other-token'},storage).scope,original.scope);
+ row=null;
+ const fresh=await prepareDoctorWriteGeneration(sql,reduced);
+ assert.match(fresh,/^[A-Za-z0-9_-]{12,128}$/);
+ assert.notEqual(fresh,persisted);
+ assert.equal(await prepareDoctorWriteGeneration(sql,reduced),fresh);
+ row='invalid';
+ await assert.rejects(prepareDoctorWriteGeneration(sql,reduced),/Invalid persisted/);
 });

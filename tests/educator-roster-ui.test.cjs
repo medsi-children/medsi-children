@@ -725,7 +725,7 @@ test('lighter solid staff tags exclude doctor and doctor preview',()=>{
  assert.ok(block.startsWith('/* Lighter solid tags inspired'));
  const expected=[["nurse","#efbd4b"],["psychologist","#e88fb7"],["educator","#59c59f"],["doctor","#6a9ed9"],["night","#9b75d4"],["kind-morning","#efb347"],["kind-midday","#59c59f"],["kind-evening","#86bef0"],["kind-double","#bba0ea"]];
  for(const [role,color] of expected)assert.ok(block.includes("html:not(:is([data-staff-role=\"doctor\"],[data-staff-view=\"doctor\"]))"+' .ward-shift-'+role+'{--shift-tag-fill:'+color+'}'));
- assert.match(read('tutors.html'),/ward-calendar\.css\?v=20261130-calendar-disclosure-1/);
+ assert.match(read('tutors.html'),/ward-calendar\.css\?v=20261130-event-description-1/);
 });
 
 test('doctor report library has two equal tabs without hidden grid gaps',()=>{
@@ -900,4 +900,17 @@ test('administrator eye opens four live role panels without replacing team authe
  assert.match(preview,/method!=='GET'&&method!=='HEAD'/);
  assert.match(preview,/headers.set\('X-Medsi-Chat-Session',grant\?\.token/);
  assert.match(read('tutors/tutor-push-panel.js'),/if\(window.MedsiStaffPreview\)return/);
+});
+
+test('shared calendar exposes optional multiline event descriptions safely',()=>{
+ const js=read('tutors/ward-calendar.js'),css=read('tutors/ward-calendar.css');
+ assert.ok(js.includes("field('Описание (необязательно)',node('textarea'))"));
+ assert.ok(js.includes("description.value=event?.description||''"));
+ assert.ok(js.includes("description:description.value.trim()"));
+ assert.ok(js.includes("node('p','ward-calendar-event-description',event.description)"));
+ assert.match(css,/\.ward-calendar-event-description\{[^}]*white-space:pre-wrap/);
+ for(const html of ['tutors.html','doctors.html']){
+   assert.match(read(html),/ward-calendar\.css\?v=20261130-event-description-1/);
+   assert.match(read(html),/ward-calendar\.js\?v=20261130-event-description-1/);
+ }
 });

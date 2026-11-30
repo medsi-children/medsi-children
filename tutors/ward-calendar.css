@@ -177,3 +177,9 @@ html:not(:is([data-staff-role="doctor"],[data-staff-view="doctor"])) .ward-shift
 .ward-calendar-open svg{width:21px;height:21px}
 .ward-calendar-open:focus-visible,.ward-calendar-disclosure:focus-visible{outline:2px solid #46b2bd;outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.ward-calendar-disclosure .ward-calendar-chevron{transition:none}}
+
+/* Optional shared event details; keep the compact home summary unchanged. */
+.ward-calendar-editor textarea{box-sizing:border-box;display:block;width:100%;min-width:0;max-width:100%;min-height:84px;margin:0;padding:8px 10px;border:1px solid #d4e6eb;border-radius:10px;font:inherit;font-size:16px;line-height:1.4;background:#f7fbfc;color:#416c79;resize:vertical}
+.ward-calendar-event-description{margin:2px 0 0;font-size:13px;line-height:1.45;color:#436b77;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
+html[data-staff-theme="night"] .ward-calendar-editor textarea{background:#1f2228!important;color:#f0f4f6!important;border-color:#46515b!important}
+html[data-staff-theme="night"] .ward-calendar-event-description{color:#e1e7ec!important}

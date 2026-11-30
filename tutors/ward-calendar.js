@@ -193,6 +193,7 @@
       if(event.category==='vacation'&&event.staffRole)info.append(node('small','',roles.find(([role])=>role===event.staffRole)?.[1]||''));
       if(event.category!=='discharge')info.append(node('small','',
         event.annual?'Каждый год':event.occurrenceStart!==event.occurrenceEnd?dateLabel(event.occurrenceStart)+' — '+dateLabel(event.occurrenceEnd):'Весь день'));
+      if(event.description)info.append(node('p','ward-calendar-event-description',event.description));
       row.append(icon,info);
       if(event.category!=='discharge'&&!previewing()){
         const editButton=button('ward-calendar-edit','',()=>edit(event));editButton.innerHTML=svg('<path d="m14 5 5 5M4 20l4-1 12-12-4-4L4 16Z"/>');editButton.setAttribute('aria-label','Изменить событие');
@@ -464,6 +465,8 @@
           .finally(()=>{directoryJob=null});
       }
       roleSelect.onchange=()=>fillStaff();
+      const description=field('Описание (необязательно)',node('textarea'));
+      description.rows=3;description.maxLength=2000;description.value=event?.description||'';description.placeholder='Добавьте детали события';
       let chosenIcon=Object.hasOwn(icons,event?.icon)?event.icon:'';
       const iconField=node('fieldset','ward-calendar-icon-field');
       iconField.append(node('legend','','Иконка события'));
@@ -521,7 +524,7 @@
         error.textContent='';
         try{
           await request(deleting?'/calendar/delete':'/calendar',{body:deleting?{id,revision:event.revision}:
-            {id,revision:event?.revision||'',title:kind.value==='vacation'?staffSelect.value:name.value.trim(),category:kind.value,icon:kind.value==='vacation'?'':chosenIcon,start:start.value,end:end.value,annual:annual.checked,...(kind.value==='vacation'?{staffRole:roleSelect.value,staffName:staffSelect.value}:{})}});
+            {id,revision:event?.revision||'',title:kind.value==='vacation'?staffSelect.value:name.value.trim(),description:description.value.trim(),category:kind.value,icon:kind.value==='vacation'?'':chosenIcon,start:start.value,end:end.value,annual:annual.checked,...(kind.value==='vacation'?{staffRole:roleSelect.value,staffName:staffSelect.value}:{})}});
           await Promise.allSettled([...pending.values()]);
           cache.clear();vacationCache.clear();manualBusy=false;dialog.close();
           await Promise.all([...new Set([month,today().slice(0,7)])].map(refresh));

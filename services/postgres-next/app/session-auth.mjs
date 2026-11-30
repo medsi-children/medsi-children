@@ -124,6 +124,7 @@ export function createSessionService({
   const verifyWorker = async token => {
     const current=verifyCompatibleWorkerSession(token,secret,now());
     const claims=current||(legacyWorkerSecret ? verifyCompatibleWorkerSession(token,legacyWorkerSecret,now()) : null);
+    if(claims?.staffPreview)return null;
     if (!claims) return null;
     if(isSpecialist(claims.role)){
       const version=staffVersion(claims.role,claims.staffAccount);

@@ -1,4 +1,5 @@
 (function(){
+  if(window.MedsiStaffPreview)return;
   if(window.__medsiTutorLiveChatRefresh)return;
   window.__medsiTutorLiveChatRefresh=true;
 

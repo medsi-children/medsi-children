@@ -1,4 +1,5 @@
 (function(){
+  if(window.MedsiStaffPreview)return;
   const APP_BASE_URL='';
   const PUSH_SERVICE_URL=window.location.origin+'/push';
   let pushReady=false,pushLoading=false;

@@ -1,4 +1,5 @@
 (function(){
+  if(window.MedsiStaffPreview)return;
   'use strict';
   const staffRole=window.MedsiStaffRole||'educator';
   const specialist=staffRole==='administrator';

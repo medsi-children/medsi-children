@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {allowedSmartPlanWritePath,diskVersion,verifyDiskBytes,diskWritePolicy} from './doctors-disk.mjs';
-import {readPlanDates,updatePlanDischarge,validIsoDate} from './doctors-xlsx.mjs';
+import {readPlanDates,updatePlanDischarge,validIsoDate,suggestDischargeMonth} from './doctors-xlsx.mjs';
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const keyFor=(id,target)=>'doctor-plan-backups/'+hash(JSON.stringify([id,target.path,target.version]))+'.xlsx';
@@ -64,12 +64,33 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
         return 'backfillQueued';
       }
       if(job.scope!==policy.scope)return job.status==='synced'?'synced':'needsReview';
-      if(!['pending','needsReview','conflict'].includes(job.status))return job.status;
+      if(!['pending','needsReview','conflict','synced'].includes(job.status))return job.status;
       const conflict=async(reason)=>{await tx`UPDATE doctor_smart_write_jobs SET status='conflict',reason=${reason} WHERE id=${job.id}`;return 'conflict';};
       if(patient.episode!==job.admission||job.desired!==latest.desired||job.desired<job.admission)return conflict('episodeChanged');
       // A previously missing plan can become writable without a second doctor edit.
       // Never replace an already established baseline merely because a retry was requested.
-      if(!readyPlan(plan))return job.status==='conflict'?'conflict':job.status;
+      if(!readyPlan(plan))return job.status;
+      // A newly recognized invalid-order file was invisible to older parsers. Extend
+      // a known baseline only for reversed dates; never adopt an unrelated valid edit.
+      // A completed job can be reopened only if all existing valid dates still agree.
+      const reversed=t=>validIsoDate(t?.discharge)&&t.discharge<job.admission;
+      const oldPresent=job.targets.every(t=>plan.targets.some(c=>c.path===t.path));
+      const additions=plan.targets.filter(t=>!job.targets.some(c=>c.path===t.path));
+      if(job.status==='synced'){
+        const errors=plan.targets.filter(reversed);
+        if(!errors.length)return 'synced';
+        if(!oldPresent||plan.targets.some(t=>!reversed(t)&&t.discharge!==job.desired))return conflict('targetSetChanged');
+        if(errors.some(t=>job.targets.some(c=>c.path===t.path)&&suggestDischargeMonth(job.admission,t.discharge)!==job.desired))return conflict('dateChanged');
+        if(!await stillCurrent())return 'registryChanged';
+        await tx`UPDATE doctor_smart_write_jobs SET targets=${JSON.stringify(plan.targets)}::jsonb,status='pending',reason=NULL,cleanup_done=false WHERE id=${job.id}`;
+        return 'queuedAgain';
+      }
+      if(job.targets.length&&oldPresent&&additions.length&&additions.every(reversed)){
+        if(!await stillCurrent())return 'registryChanged';
+        const targets=plan.targets.map(t=>job.targets.find(c=>c.path===t.path)||t);
+        await tx`UPDATE doctor_smart_write_jobs SET targets=${JSON.stringify(targets)}::jsonb,status='pending',reason=NULL,cleanup_done=false WHERE id=${job.id}`;
+        return 'queuedAgain';
+      }
       if(!job.targets.length){
         if(!await stillCurrent())return 'registryChanged';
         await tx`UPDATE doctor_smart_write_jobs SET targets=${JSON.stringify(plan.targets)}::jsonb,status='pending',reason=NULL WHERE id=${job.id}`;
@@ -86,7 +107,13 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
         let dates;try{dates=readPlanDates(bytes,{allowReversed:true});}catch{return conflict('invalidPlan');}
         if(!owns(dates.patient)||dates.admission!==job.admission)return conflict('identityChanged');
         if(dates.discharge===job.desired){rebased.push(target);continue;}
-        if(dates.discharge!==target.discharge)return conflict('dateChanged');
+        if(dates.discharge!==target.discharge){
+          if(suggestDischargeMonth(job.admission,dates.discharge)!==job.desired)return conflict('dateChanged');
+          if(!await stillCurrent())return 'registryChanged';
+          const targets=job.targets.map(t=>t.path===target.path?{...t,version,discharge:dates.discharge,backupVersions:[...new Set([...(t.backupVersions||[]),t.version])]}:t);
+          await tx`UPDATE doctor_smart_write_jobs SET targets=${JSON.stringify(targets)}::jsonb,status='pending',reason=NULL WHERE id=${job.id}`;
+          return 'rebased';
+        }
         let next;
         try{next=updatePlanDischarge(bytes,job.desired,{allowNative:true,allowReversed:true});}catch(error){return conflict(['nativeDateWithTime','formulaPlanDate','ambiguousPlanFields','missingPlanFields','unsupportedDateFormat'].includes(error?.planCode)?error.planCode:'unsupportedLayout');}
         if(version!==target.version){

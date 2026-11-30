@@ -20,7 +20,7 @@ import {doctorNameParts,doctorNameOptions,createDoctorNameMatcher,resolveDoctorF
 import {createDoctorsDisk,DOCTORS_TEST_ROOT,directDiskChild,validDiskRoot,diskVersion,verifyDiskBytes,testDiskWriteEnabled,diskWritePolicy,allowedPlanWritePath,allowedSmartPlanWritePath,MAX_PLAN_SUBFOLDER_DEPTH} from '../app/doctors-disk.mjs';
 import {createGreenwoodSource,decodeGreenwood} from '../app/doctors-greenwood.mjs';
 import {createDoctorsRoster} from '../app/doctors-roster.mjs';
-import {readPlanDates,updatePlanDischarge} from '../app/doctors-xlsx.mjs';
+import {readPlanDates,updatePlanDischarge,suggestDischargeMonth} from '../app/doctors-xlsx.mjs';
 import {probeDoctorsDisk} from '../../../scripts/probe-doctors-disk.mjs';
 
 const MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -1431,4 +1431,11 @@ test('common short name matches unique surname and stay without overriding confl
  assert.equal(result.discharge,'2026-12-18');assert.equal(result.targets.length,1);
  const matcher=createDoctorNameMatcher([{baseKey:'вероника',preferredName:'Вероника',variants:['Вика']}]);
  assert.equal(matcher.matchesOptions('Примерова Вика',doctorNameOptions(patient.childName)),false);
+});
+
+test('month typo suggestion is exact, never guesses another day or an already valid date',()=>{
+ assert.equal(suggestDischargeMonth('2026-11-26','2026-11-06'),'2026-12-06');
+ assert.equal(suggestDischargeMonth('2026-12-26','2026-12-06'),'2027-01-06');
+ assert.equal(suggestDischargeMonth('2026-11-26','2026-10-06'),null);
+ assert.equal(suggestDischargeMonth('2026-11-26','2026-12-06'),null);
 });

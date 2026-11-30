@@ -139,6 +139,13 @@ export function createDoctorsRouter(services, env) {
       const {syncIssue,diskWriteStatus,...visible}=patient;return visible;
     })
   })));
+  router.post('/discharge-suggestion',run(async(req,res)=>{
+    if(req.staffRole!=='administrator')return fail(res,403,'Недостаточно прав.');
+    if(!services.doctorsPlans?.confirmSuggestion)return fail(res,503,'Подсказки временно недоступны.');
+    const {patientId,date,revision}=req.body||{};
+    const result=await services.doctorsPlans.confirmSuggestion(patientId,date,revision);
+    return result.ok?result:fail(res,result.status,result.message);
+  }));
   router.post('/discharge-retry',run(async(req,res)=>{
     if(req.staffRole!=='administrator')return fail(res,403,'Недостаточно прав.');
     if(!services.doctorsPlans?.retry)return fail(res,503,'Синхронизация временно недоступна.');
@@ -160,7 +167,7 @@ export function createDoctorsRouter(services, env) {
     if(!services.doctorsPlans)return fail(res,503,'Сохранение дат временно недоступно.');
     try{
       const {patientId,date,revision,confirmConflict}=req.body||{};
-      const result=await services.doctorsPlans.enqueue(patientId,date,revision,confirmConflict===true);
+      const result=await services.doctorsPlans.enqueue(patientId,date,revision);
       if(!result.ok)return fail(res,result.status,result.message);
       return res.json(result);
     }catch{return fail(res,503,'Не удалось подтвердить сохранение даты.');}

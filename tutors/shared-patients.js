@@ -85,6 +85,7 @@
     noPlan:'В папке ребёнка не найден файл плана лечения. Возможно, врачи ещё не составили план?',
     unsupportedFile:'Найден файл плана в неподдерживаемом формате. Для записи даты нужен план Excel (.xlsx).',
     invalidPlan:'Файл плана найден, но бот не смог прочитать его структуру. Проверьте оформление документа.',
+    reversedDischarge:'В плане дата выписки раньше даты поступления. Возможно, при заполнении перепутали месяц.',
     otherEpisode:'Найдены планы другой госпитализации. План текущего поступления пока не найден.',
     admissionMismatch:'Дата поступления в плане отличается от даты в реестре. Проверьте обе даты.',
     currentFolderAdmissionMismatch:'План в папке текущего месяца найден, но дата поступления внутри документа отличается от реестра. Проверьте дату в самом плане.',
@@ -145,6 +146,16 @@
       const title=node('strong','','Синхронизация с Яндекс Диском не завершена');
       const copy=node('div','patient-sync-copy');copy.append(title,status);
       if(issue.foundAdmission&&issue.registryAdmission)copy.append(node('p','patient-sync-reason','В реестре: '+dateText(issue.registryAdmission)+'. В плане: '+dateText(issue.foundAdmission)+'.'));
+      if(issue.confirmedDate&&issue.originalDate)copy.append(node('p','patient-sync-reason','В плане: '+dateText(issue.originalDate)+'. В боте уже сохранено: '+dateText(issue.confirmedDate)+'. Повторное подтверждение не требуется.'));
+      if(issue.suggestion){
+        const suggestion=node('div','patient-sync-suggestion');
+        suggestion.append(node('span','','В плане: '+dateText(issue.suggestion.original)+'. Возможно, имелось в виду '+dateText(issue.suggestion.date)+'?'));
+        const accept=node('button','patient-icon patient-sync-accept');accept.type='button';accept.title='Подтвердить дату '+dateText(issue.suggestion.date);accept.setAttribute('aria-label',accept.title);
+        accept.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>';
+        accept.disabled=!issue.canConfirm||issue.checking;
+        accept.onclick=async()=>{accept.disabled=true;retry.disabled=true;try{await request('/discharge-suggestion',{body:{patientId:patient.id,date:issue.suggestion.date,revision:patient.revision}});await loadPatients(true);}catch(error){status.textContent=error.message;accept.disabled=false;retry.disabled=!issue.retryable;}};
+        suggestion.append(accept);copy.append(suggestion);
+      }
       if(issue.checkedAt){const time=new Date(issue.checkedAt);if(Number.isFinite(+time))copy.append(node('small','','Проверено: '+time.toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})));}
       panel.append(copy);
       const retry=node('button','patient-icon patient-sync-retry');retry.type='button';retry.title='Повторить синхронизацию';retry.setAttribute('aria-label',retry.title);
@@ -172,7 +183,7 @@
     const source=dischargeSources[patient.dischargeSource];
     const issue=canDiagnose&&!patient.hidden?patient.syncIssue:null;
     const syncPanel=issue?node('div','patient-sync-panel hidden'):null;
-    if(source)tools.append(patientSource(source,issue,patient,syncPanel));
+    if(source||issue)tools.append(patientSource(source||'Источник даты пока не подтверждён',issue,patient,syncPanel));
     const contacts=node('div','patient-contacts');
     for(const parent of patient.parents){
       const contact=node('div','patient-contact');

@@ -1,5 +1,5 @@
 import {createDoctorsDisk,validDiskRoot,directDiskChild,diskVersion,verifyDiskBytes,isPlan,MAX_PLAN_SUBFOLDER_DEPTH,excludedPlanSegment} from './doctors-disk.mjs';
-import {readPlanDates,validIsoDate} from './doctors-xlsx.mjs';
+import {readPlanDates,validIsoDate,suggestDischargeMonth} from './doctors-xlsx.mjs';
 import {doctorNameOptions,createDoctorNameMatcher} from './doctors-names.mjs';
 import {fullName} from './doctors-roster.mjs';
 import {createDoctorsDiskSnapshot,doctorRosterKey} from './doctors-disk-snapshot.mjs';
@@ -32,6 +32,7 @@ function planReason(result,counts){
   if(result.status==='incomplete')return ['diskDenied','diskRateLimited','diskNetwork','diskResourceMissing','fileTooLarge','scanLimit','nestedFolderLimit','folderLimit','missingHash','fileRead','folderRead'].find(k=>counts[k])||'diskReadFailed';
   if(result.status==='conflict')return 'planConflict';
   if(result.status==='admissionMismatch'||counts.admissionOffOneDay)return 'admissionMismatch';
+  if(result.targets?.some(t=>validIsoDate(t.discharge)&&t.discharge<result.episodeForCheck))return 'reversedDischarge';
   if(result.targets?.length&&result.writeReady)return null;
   if(counts.currentFolderAdmissionMismatch)return 'currentFolderAdmissionMismatch';
   if(result.currentFolderParseReason)return result.currentFolderParseReason;
@@ -253,7 +254,8 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
                   const owners=identities.filter(x=>x.p.episode===p.episode&&matcher.matchesOptions(d.patient,x.options));
                   if(owners.length===1&&owners[0].p.id===p.id){increment(patientCounts,'currentFolderAdmissionMismatch');monthMismatch.push(plan);}
                   else{increment(patientCounts,owners.length>1?'ambiguousIdentity':'patientMismatch');unverified++;}
-                }else increment(patientCounts,'otherEpisode');
+                }else if(matcher.matchesOptions(d.patient,options))increment(patientCounts,'otherEpisode');
+                else increment(patientCounts,'patientMismatch');
                 continue;
               }
               const owners=identities.filter(x=>x.p.episode===d.admission&&matcher.matchesOptions(d.patient,x.options));
@@ -273,7 +275,11 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
             result=selected.discharge?{status:'admissionMismatch',discharge:null,candidateDischarge:selected.discharge,kind:selected.kind}:selected;
           }
           if(!result.discharge&&!result.candidateDischarge&&unverified&&!incomplete&&result.status!=='conflict')result.status='unverified';
-          result={...result,targets:plans.map(({path,version,discharge})=>({path,version,discharge})).sort((a,b)=>a.path.localeCompare(b.path)),
+          const reversed=plans.filter(t=>validIsoDate(t.discharge)&&t.discharge<p.episode);
+          const suggested=new Set(reversed.map(t=>suggestDischargeMonth(p.episode,t.discharge)));
+          const expected=suggested.size===1?[...suggested][0]:null;
+          const monthSuggestion=expected&&!incomplete&&!near.length&&!monthMismatch.length&&!unverified&&result.status!=='conflict'&&plans.every(t=>!t.discharge||t.discharge<p.episode||t.discharge===expected)?{original:reversed[0].discharge,date:expected}:null;
+          result={...result,episodeForCheck:p.episode,monthSuggestion,targets:plans.map(({path,version,discharge})=>({path,version,discharge})).sort((a,b)=>a.path.localeCompare(b.path)),
             writeReady:!incomplete&&!near.length,unverified,currentFolderParseReason,
             ...(monthMismatch.length&&!plans.length?{foundAdmission:monthMismatch.sort((a,b)=>(Date.parse(b.created)||0)-(Date.parse(a.created)||0)||(Date.parse(b.modified)||0)-(Date.parse(a.modified)||0))[0].admission}:{}),
             ...(near.length&&!plans.length?{foundAdmission:near[0].admission}:{})};
@@ -289,7 +295,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
               return doctorRosterKey(fresh)===rosterKey&&freshVariants.revision===variants.revision;
             };
             const status=await writer.run(p,result,owns,stillCurrent);
-            if(status){increment(counts,'write'+status[0].toUpperCase()+status.slice(1));result.writeResult=status;if(['queuedAgain','backfillQueued','rebased'].includes(status))followUp=true;}
+            if(status){increment(counts,'write'+status[0].toUpperCase()+status.slice(1));result.writeResult=status;if(['queuedAgain','backfillQueued','rebased'].includes(status))followUp=true;if(status==='synced'){result.monthSuggestion=null;if(result.reason==='reversedDischarge')result.reason=null;}}
           }catch(error){increment(counts,'writeFailed');result.writeError=diskFailureReason(error);}
         }
         increment(counts,result.status);

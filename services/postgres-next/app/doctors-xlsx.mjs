@@ -15,6 +15,14 @@ export function validIsoDate(value) {
   return Number.isFinite(+date) && date.toISOString().slice(0,10) === value;
 }
 
+// Only suggest an exact one-month shift of a reversed same-month range.
+// Never roll an invalid calendar day into another month or infer a date.
+export function suggestDischargeMonth(admission,discharge){
+  if(!validIsoDate(admission)||!validIsoDate(discharge)||discharge>=admission||admission.slice(0,7)!==discharge.slice(0,7))return null;
+  const [year,month,day]=discharge.split('-').map(Number);
+  const next=String(year+(month===12?1:0)).padStart(4,'0')+'-'+String(month===12?1:month+1).padStart(2,'0')+'-'+String(day).padStart(2,'0');
+  return validIsoDate(next)&&next>=admission?next:null;
+}
 function toIso(date) {
   if (!date) return null;
   if(validIsoDate(date))return date;

@@ -2,6 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {validIsoDate} from './doctors-xlsx.mjs';
 
 // Explicit doctor edits override independently verified read-only Disk dates.
+const outcomes={queuedAgain:'writeQueued',backfillQueued:'writeQueued',rebased:'writeRebased',pending:'writePending',needsReview:'writeNeedsReview',busy:'writeBusy',backfillWaiting:'writePlanNotReady',backfillDisabled:'backfillDisabled',backfillStatusBlocked:'backfillStatusBlocked',recheckNeeded:'writePlanNotReady',fileChanged:'fileChanged',registryChanged:'registryChanged',conflict:'conflictUnknown'};
 // Never read legacy snapshots or replay old Disk operations.
 export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
   const writer=diskRead?.writer;
@@ -43,16 +44,21 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
     const row=await latest(sql,id);
     const live=diskRead?.get(id,patient.episode,diskDisplay?.key),status=await writer?.status(sql,row?.id);
     const result=view({...patient,id},row,status,diskDisplay,live);
+    const savedScan=diskDisplay?.dates.get(id)?.scan;
+    const scan=live||savedScan;
+    const targetCount=live?.targets?.length??savedScan?.targetCount??0;
+    const planDates=live?[...new Set((live.targets||[]).map(t=>t.discharge).filter(validIsoDate))].sort():savedScan?.planDates||[];
     const manual=result.dischargeSource==='doctor';
     const suggestion=!manual&&live?.monthSuggestion&&live.writeReady?live.monthSuggestion:null;
-    const observedIssue=['reversedDischarge','currentFolderAdmissionMismatch','admissionMismatch','patientMismatch','ambiguousIdentity'].includes(live?.reason);
-    if(includeSyncDiagnostics&&((manual&&(status!=='synced'||live?.reason==='reversedDischarge'))||(!manual&&observedIssue))){
+    const observedIssue=['reversedDischarge','currentFolderAdmissionMismatch','admissionMismatch','patientMismatch','ambiguousIdentity'].includes(scan?.reason);
+    if(includeSyncDiagnostics&&((manual&&(status!=='synced'||scan?.reason==='reversedDischarge'))||(!manual&&observedIssue))){
       const job=await writer?.detail?.(sql,row?.id),failure=diskRead?.failure?.();
-      const reason=!manual?live.reason:!writer?.enabled?(diskRead?.disabledReason?.()||'writeDisabled'):job?.reason==='writeScopeChanged'?'writeScopeChanged':
-        failure?.reason||live?.writeError||live?.reason||job?.reason||
-        (['fileChanged','registryChanged'].includes(live?.writeResult)?live.writeResult:null)||
-        (!writer?.backfillEnabled&&!job?'backfillDisabled':status==='conflict'?'conflictUnknown':'checking');
-      result.syncIssue={reason,...(suggestion?{suggestion}:{}),...(manual&&live?.monthSuggestion?{confirmedDate:result.discharge,originalDate:live.monthSuggestion.original}:{}),...(['currentFolderAdmissionMismatch','admissionMismatch'].includes(reason)&&validIsoDate(live?.foundAdmission)?{foundAdmission:live.foundAdmission,registryAdmission:patient.episode}:{}),checkedAt:failure?.checkedAt|| (live?.checkedAt?new Date(live.checkedAt).toISOString():null),checking:diskRead?.syncState?.(id)==='checking',retryable:Boolean(diskRead?.diagnostics().enabled),canConfirm:Boolean(suggestion&&result.editable)};
+      const scanState=diskRead?.scanState?.(id,patient.episode,diskDisplay?.key);
+      const reason=!manual?scan.reason:!writer?.enabled?(diskRead?.disabledReason?.()||'writeDisabled'):job?.reason==='writeScopeChanged'?'writeScopeChanged':
+        failure?.reason||scan?.writeError||scan?.reason||job?.reason||
+        (scan?.writeResult!=='synced'?outcomes[scan?.writeResult]:null)||
+        (!writer?.backfillEnabled&&!job?'backfillDisabled':!live&&scanState?scanState:status==='conflict'?'conflictUnknown':status==='needsReview'?'writeNeedsReview':status==='pending'?'writePending':targetCount?'writeNotQueued':scanState||'scanNotStarted');
+      result.syncIssue={reason,targetCount,planDates,...(validIsoDate(scan?.planAdmission)&&targetCount?{planAdmission:scan.planAdmission}:{}),...(suggestion?{suggestion}:{}),...(manual&&live?.monthSuggestion?{confirmedDate:result.discharge,originalDate:live.monthSuggestion.original}:{}),...(['currentFolderAdmissionMismatch','admissionMismatch'].includes(reason)&&validIsoDate(live?.foundAdmission)?{foundAdmission:live.foundAdmission,registryAdmission:patient.episode}:{}),checkedAt:failure?.checkedAt|| (scan?.checkedAt?new Date(scan.checkedAt).toISOString():null),checking:diskRead?.syncState?.(id)==='checking'||reason==='scanRunning',retryable:Boolean(diskRead?.diagnostics().enabled),canConfirm:Boolean(suggestion&&result.editable)};
     }
     return result;
   }

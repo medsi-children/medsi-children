@@ -172,6 +172,16 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
     if(failed||now()-result.checkedAt>interval*3)return null;
     return result;
   };
+  function scanState(id,episode,rosterKey){
+    if(failed)return cycleError||'diskReadFailed';
+    if(running||retryQueued.has(id))return 'scanRunning';
+    if(!lastComplete)return 'scanNotStarted';
+    if(rosterKey!==undefined&&rosterKey!==currentRosterKey)return 'scanRosterChanged';
+    const result=results.get(id);
+    if(!result||result.episode!==episode)return 'scanPatientMissing';
+    if(now()-result.checkedAt>interval*3)return 'scanExpired';
+    return null;
+  }
   async function validateSuggestion(id,episode,rosterKey,date){
     const plan=get(id,episode,rosterKey);
     if(!plan?.writeReady||plan.monthSuggestion?.date!==date||retryQueued.has(id)||activeRetries.has(id))return false;
@@ -206,7 +216,8 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
         if(!folderCache.has(path))folderCache.set(path,await source.list(path));
         return folderCache.get(path);
       };
-      for(const {p,options} of identities){
+      const scanOrder=[...identities].sort((a,b)=>Number(activeRetries.has(b.p.id))-Number(activeRetries.has(a.p.id)));
+      for(const {p,options} of scanOrder){
         if(stopped)return;
         const patientCounts={};
         let result={status:'noCurrentPlan',discharge:null};
@@ -340,7 +351,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
               return doctorRosterKey(fresh)===rosterKey&&freshVariants.revision===variants.revision;
             };
             const status=await writer.run(p,result,owns,stillCurrent);
-            if(status){increment(counts,'write'+status[0].toUpperCase()+status.slice(1));result.writeResult=status;if(['queuedAgain','backfillQueued','rebased'].includes(status))followUp=true;if(status==='synced'&&result.reason==='reversedDischarge'){result.monthSuggestion=null;result.reason=null;}}
+            if(status){increment(counts,'write'+status[0].toUpperCase()+status.slice(1));result.writeResult=status;if(['queuedAgain','backfillQueued','rebased','busy','registryChanged','fileChanged'].includes(status))followUp=true;if(status==='synced'&&result.reason==='reversedDischarge'){result.monthSuggestion=null;result.reason=null;}}
           }catch(error){increment(counts,'writeFailed');result.writeError=diskFailureReason(error);}
         }
         increment(counts,result.status);
@@ -354,6 +365,10 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           const {status,discharge,candidateDischarge,kind,planAdmission}=result;
           display[p.id]={status,discharge,candidateDischarge,kind,planAdmission,checkedAt};
         }
+        // Persist only non-path diagnostic evidence, including a failed/no-plan scan.
+        // Presentation fallback never becomes a source of write authorization.
+        const scan={checkedAt,reason:result.reason,writeResult:result.writeResult,writeError:result.writeError,targetCount:result.targets?.length||0,foundAdmission:result.foundAdmission,planAdmission:result.targets?.length&&result.writeReady?result.planAdmission:null,planDates:[...new Set((result.targets||[]).map(t=>t.discharge).filter(validIsoDate))].sort()};
+        display[p.id]={...(display[p.id]||{}),scan};
       }
       try{await writer?.cleanup();}catch{increment(counts,'cleanupFailed');}
       try{await snapshot.publish(rosterKey,scanStarted,display);}catch{increment(counts,'snapshotFailed');}
@@ -362,5 +377,5 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
     finally{running=false;activeRetries.clear();if(!stopped){timer=setTimeout(cycle,retryQueued.size?0:followUp?Math.min(interval,30000):interval);timer.unref?.();}}
   }
   const syncState=id=>retryState(id)||(activeRetries.has(id)?'checking':null);
-  return {get,retry,syncState,validateSuggestion,disabledReason,failure:()=>failed?{reason:cycleError,checkedAt:failureAt}:null,readDisplay:patients=>snapshot?.forRoster(patients),writer,start:cycle,stop(){stopped=true;clearTimeout(timer);},diagnostics:()=>({enabled,writeEnabled:Boolean(writer?.enabled),backfillEnabled:Boolean(writer?.backfillEnabled),running,lastComplete,failed,counters,issues})};
+  return {get,retry,syncState,scanState,validateSuggestion,disabledReason,failure:()=>failed?{reason:cycleError,checkedAt:failureAt}:null,readDisplay:patients=>snapshot?.forRoster(patients),writer,start:cycle,stop(){stopped=true;clearTimeout(timer);},diagnostics:()=>({enabled,writeEnabled:Boolean(writer?.enabled),backfillEnabled:Boolean(writer?.backfillEnabled),running,lastComplete,failed,counters,issues})};
 }

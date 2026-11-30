@@ -1,3 +1,4 @@
+import permissions from '../../../tutors/staff-permissions.js';
 import {createHash} from 'node:crypto';
 import webpush from 'web-push';
 
@@ -78,7 +79,7 @@ export function createPushService({sql,env=process.env,webpushClient=webpush,aut
   async function subscribe({role,phone10='',subscription,staffGrant=null}) {
     if(!VALID_ROLES.has(role)||(role==='parent'&&!PHONE.test(phone10)))throw new Error('Invalid role or phone.');
     const data=validateSubscription(subscription);
-    if(role==='educator'&&staffGrant?.teamProfile)data.medsiStaffGrant=staffGrant;
+    if(role==='educator'&&staffGrant?.role)data.medsiStaffGrant=staffGrant;
     const id=sha(data.endpoint);
     return write(async tx=>{
       const [[prior]]=await tx`SELECT role,phone10,enabled,disabled_reason
@@ -189,6 +190,8 @@ export function createPushService({sql,env=process.env,webpushClient=webpush,aut
         if(job.role==='educator'&&authorizeStaffGrant&&!await authorizeStaffGrant(subscription.medsiStaffGrant||{role:'educator'})){
           await write(async tx=>{await tx`UPDATE push_subscriptions SET enabled=${false},disabled_reason=${'staff_access_revoked'},updated_at=${nowUint()} WHERE subscription_id=${target.subscription_id}`});continue;
         }
+        // Preserve notification settings but do not deliver chats to a role without chat access.
+        if(job.role==='educator'&&subscription.medsiStaffGrant&&!permissions.can(subscription.medsiStaffGrant.role,'chats')&&payload.type==='chat')continue;
         delete subscription.medsiStaffGrant;
         await webpushClient.sendNotification(subscription,
           JSON.stringify(notice),{TTL:300,timeout:10000});

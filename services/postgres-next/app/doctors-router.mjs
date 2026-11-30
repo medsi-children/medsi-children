@@ -3,6 +3,7 @@ import {createHmac, timingSafeEqual} from 'node:crypto';
 import {createDoctorsRoster} from './doctors-roster.mjs';
 import {createWardCalendar} from './ward-calendar.mjs';
 import {isSpecialist} from './session-auth.mjs';
+import permissions from '../../../tutors/staff-permissions.js';
 
 const COOKIE = 'medsi_doctor';
 const SESSION_SECONDS = 30*86400;
@@ -135,15 +136,17 @@ export function createDoctorsRouter(services, env) {
     patients:await roster.list({refresh:req.query.refresh==='1',includeHidden:req.query.includeHidden==='1'})
   })));
   router.post('/patient-visibility',async(req,res)=>{
+    if(!permissions.can(req.staffRole,'discharge'))return fail(res,403,'Недостаточно прав.');
     try{
       const result=await roster.setHidden(req.body?.patientId,req.body?.hidden);
       return result.ok?res.json({ok:true}):fail(res,result.status,result.message);
     }catch{return fail(res,503,'Не удалось изменить список. Попробуйте ещё раз.');}
   });
   router.get('/phones',run(async()=>({ok:true,patients:(await roster.listBot()).map(({childId,...patient})=>patient)})));
-  router.get('/reports',run(()=>services.dashboard.readForEducator()));
-  router.get('/parent-directory',run(()=>services.parentDirectory.list()));
+  router.get('/reports',run((req,res)=>permissions.can(req.staffRole,'archive')?services.dashboard.readForEducator():fail(res,403,'Недостаточно прав.')));
+  router.get('/parent-directory',run((req,res)=>permissions.can(req.staffRole,'directory')?services.parentDirectory.list():fail(res,403,'Недостаточно прав.')));
   router.post('/discharge',async(req,res)=>{
+    if(!permissions.can(req.staffRole,'discharge'))return fail(res,403,'Недостаточно прав.');
     if(!services.doctorsPlans)return fail(res,503,'Сохранение дат временно недоступно.');
     try{
       const {patientId,date,revision,confirmConflict}=req.body||{};
@@ -153,7 +156,7 @@ export function createDoctorsRouter(services, env) {
     }catch{return fail(res,503,'Не удалось подтвердить сохранение даты.');}
   });
   router.post('/psychology',run(async (req,res)=>{
-    if(req.staffRole!=='psychologist'&&req.staffRole!=='administrator')return fail(res,403,'Недостаточно прав.');
+    if(!permissions.canSubmitReport(req.staffRole,'psychology'))return fail(res,403,'Недостаточно прав.');
     const {text,submissionId}=req.body || {};
     await services.reports.submit({kind:'psychology',rawText:text,submissionId,authorId:req.staffRole});
     return {ok:true,accepted:true,submissionId};

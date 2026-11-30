@@ -298,7 +298,7 @@ export function createNextStandApp(services,{env=process.env,root=ROOT}={}) {
     if(payload.role==='educator'){
       if(payload.staffSession){
         const auth=await services.sessions.verifyWorker(String(payload.staffSession));
-        if(isSpecialist(auth?.role)&&!auth.preview)return {role:'educator',phone10:'',...(auth.teamProfile?{staffGrant:{role:auth.role,teamProfile:auth.teamProfile,teamVersion:auth.teamVersion}}:{})};
+        if(isSpecialist(auth?.role)&&!auth.preview)return {role:'educator',phone10:'',staffGrant:{role:auth.role,...(auth.teamProfile?{teamProfile:auth.teamProfile,teamVersion:auth.teamVersion}:{})}};
         throw new Error('Unauthorized.');
       }
       if(await services.sessions.verifyTutor(String(payload.tutorToken||''))){

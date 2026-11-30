@@ -1,10 +1,11 @@
+import permissions from '../../../tutors/staff-permissions.js';
 import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes,randomUUID,scrypt,timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
 import {verifyCompatibleWorkerSession,signCompatibleWorkerSession,configuredStaffRoles} from './session-auth.mjs';
 
 const derive=promisify(scrypt),KEY='staff_team_auth_v1',DAY=86400000;
 const profiles=['educator','doctor','psychologist','director','administrator'];
-const roleOf=profile=>profile==='director'?'doctor':profile;
+const roleOf=permissions.roleOf;
 const envKeys=['NEXT_TUTOR_LOGIN','NEXT_TUTOR_PASSWORD','NEXT_TUTOR_VERSION','NEXT_LEGACY_TUTOR_LOGIN','NEXT_LEGACY_TUTOR_PASSWORD','NEXT_LEGACY_TUTOR_VERSION','NEXT_LEGACY_D1_SESSION_SECRET','MEDSI_NEXT_LEGACY_AUTH_ENABLED','DOCTORS_LOGIN','DOCTORS_PASSWORD','PSYCHOLOGY_LOGIN','PSYCHOLOGY_PASSWORD','DIRECTOR_LOGIN','DIRECTOR_PASSWORD'];
 const present=v=>typeof v==='string'&&v.length>0;
 const equal=(a,b)=>{const x=Buffer.from(String(a||'')),y=Buffer.from(String(b||''));return x.length===y.length&&timingSafeEqual(x,y)};

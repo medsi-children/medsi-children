@@ -2,7 +2,7 @@ import express from 'express';
 import {createHmac, timingSafeEqual} from 'node:crypto';
 import {createDoctorsRoster} from './doctors-roster.mjs';
 import {createWardCalendar} from './ward-calendar.mjs';
-import {isSpecialist,configuredStaffRoles} from './session-auth.mjs';
+import {isSpecialist} from './session-auth.mjs';
 
 const COOKIE = 'medsi_doctor';
 const SESSION_SECONDS = 30*86400;
@@ -153,7 +153,7 @@ export function createDoctorsRouter(services, env) {
     }catch{return fail(res,503,'Не удалось подтвердить сохранение даты.');}
   });
   router.post('/psychology',run(async (req,res)=>{
-    if(req.staffRole!=='psychologist'&&req.staffRole!=='administrator'&&configuredStaffRoles(env).doctor)return fail(res,403,'Недостаточно прав.');
+    if(req.staffRole!=='psychologist'&&req.staffRole!=='administrator')return fail(res,403,'Недостаточно прав.');
     const {text,submissionId}=req.body || {};
     await services.reports.submit({kind:'psychology',rawText:text,submissionId,authorId:req.staffRole});
     return {ok:true,accepted:true,submissionId};

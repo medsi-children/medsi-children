@@ -30,7 +30,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
   assert.match(html,/next-settings\.css\?v=20261130-child-report-group-1/);
-  assert.match(html,/next-settings\.js\?v=20261130-child-report-group-1/);
+  assert.match(html,/next-settings\.js\?v=20261130-therapy-action-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -354,7 +354,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261130-child-report-group-1/);
+  assert.match(html,/next-settings\.js\?v=20261130-therapy-action-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -876,7 +876,7 @@ test('staff therapy reader and child history use parent formatting and role capa
  const p=require('../tutors/staff-permissions.js'),html=read('tutors.html'),main=read('tutors/full-web.js'),library=read('tutors/next-settings.js'),history=read('tutors/staff-report-history.js');
  for(const role of ['doctor','director']){assert.equal(p.can(role,'therapyView'),true);assert.equal(p.canSubmitReport(role,'psychology'),false);}
  assert.equal(p.can('administrator','therapyView'),true);assert.equal(p.canSubmitReport('administrator','psychology'),true);assert.equal(p.canSubmitReport('psychologist','psychology'),true);assert.equal(p.can('psychologist','therapyView'),false);
- assert.match(html,/parents\/psychology-format\.js/);assert.match(main,/btnPsychology'\)\.addEventListener\('click',openTherapy\)/);assert.match(library,/История отчётов/);assert.match(library,/therapyView'\)\?\['morning','evening'\]/);
+ assert.match(html,/parents\/psychology-format\.js/);assert.match(main,/btnPsychology'\)\.addEventListener\('click',openTherapy\)/);assert.match(library,/История отчётов/);assert.match(library,/therapyView'\)\&\&!permissions\.canSubmitReport\(staffRole,'psychology'\)\?\['morning','evening'\]/);
  assert.match(history,/MedsiPsychologyFormatter\.render/);assert.match(history,/child-report-history/);assert.match(history,/staff\/therapy\/history/);assert.match(history,/report-calendar-day/);
 });
 
@@ -911,7 +911,7 @@ test('shared calendar exposes optional multiline event descriptions safely',()=>
  assert.match(css,/\.ward-calendar-event-description\{[^}]*white-space:pre-wrap/);
  for(const html of ['tutors.html','doctors.html']){
    assert.match(read(html),/ward-calendar\.css\?v=20261130-event-description-1/);
-   assert.match(read(html),/ward-calendar\.js\?v=20261130-event-description-1/);
+   assert.match(read(html),/ward-calendar\.js\?v=20261130-therapy-action-1/);
  }
 });
 
@@ -927,4 +927,14 @@ test('child report cards group identical texts per kind, retain differences and 
   assert.match(js,/medsi-child-deck-parent/);
  }
  assert.match(read('tutors/next-settings.js'),/phone10s:members\.map/);
+});
+
+test('therapy home button prioritizes sending for staff writers and viewing for doctors and directors',()=>{
+ const p=require('../tutors/staff-permissions.js'),main=read('tutors/full-web.js'),start=main.indexOf('  function openTherapy(){'),end=main.indexOf('  function openReport(',start);
+ for(const [role,expected] of [['educator','send'],['administrator','send'],['psychologist','send'],['doctor','view'],['director','view'],['unknown','']]){
+  const calls=[],window={MedsiStaffPermissions:p,MedsiStaffReportHistory:{openTherapy(){calls.push('view')}}};
+  const run=new Function('window','staffRole','canWriteReport','openReport','authReady','tutorToken',main.slice(start,end)+';return openTherapy;')(window,role,kind=>p.canSubmitReport(role,kind),kind=>{assert.equal(kind,'psychology');calls.push('send')},true,'synthetic');
+  run();assert.deepEqual(calls,expected?[expected]:[]);
+ }
+ assert.match(read('tutors/ward-calendar.js'),/therapyDescription\.textContent=permissions\.canSubmitReport\(role,'psychology'\)/);
 });

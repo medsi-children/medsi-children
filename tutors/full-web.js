@@ -193,7 +193,7 @@
   }
   function showMenu(){if(deletionStatusTimer){clearTimeout(deletionStatusTimer);deletionStatusTimer=null}setScreen('screenChoose','Медси Бот','Что хотите сделать?');refreshUnreadBadge();refreshDeletionJobs();scheduleD1Warm();warmPatientPanel()}
   const canWriteReport=kind=>window.MedsiStaffPermissions.canSubmitReport(staffRole,kind);
-  function openTherapy(){if(window.MedsiStaffPermissions.can(staffRole,'therapyView')){if(!authReady||!tutorToken)return;window.MedsiStaffReportHistory?.openTherapy(()=>openReport('psychology'));return}openReport('psychology')}
+  function openTherapy(){if(canWriteReport('psychology')){openReport('psychology');return}if(window.MedsiStaffPermissions.can(staffRole,'therapyView')&&authReady&&tutorToken)window.MedsiStaffReportHistory?.openTherapy()}
   function openReport(type){if(!canWriteReport(type))return;scheduleD1Warm();$('btnSend').dataset.type=type;$('reportError').classList.add('hidden');$('reportError').classList.remove('report-validation-warning');$('text').value='';const spec=type==='morning'?['Утренний отчёт','Вставьте текст утреннего отчёта.']:type==='evening'?['Вечерний отчёт','Вставьте текст вечернего отчёта.']:['Психотерапия','Вставьте отчёт по групповой терапии.'];setScreen('screenForm',spec[0],spec[1])}
   async function submitReportPayload(type,text,submissionId) {
     if (!tutorToken || !canWriteReport(type) || !['morning','evening','psychology'].includes(type) || !String(text).trim()) throw new Error('Некорректный отчёт.');

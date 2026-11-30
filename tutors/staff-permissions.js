@@ -8,14 +8,14 @@
   const manage=['chats','dailyReports','archive','directory','manage'];
   const matrix=Object.freeze({
     educator:Object.freeze([...common,...manage]),
-    doctor:Object.freeze([...common,'discharge','archive','directory']),
+    doctor:Object.freeze([...common,'discharge','archive','directory','therapyView']),
     psychologist:Object.freeze([...common,'discharge']),
-    administrator:Object.freeze([...common,...manage,'discharge','accounts'])
+    administrator:Object.freeze([...common,...manage,'discharge','accounts','therapyView'])
   });
   const roleOf=profile=>profile==='director'?'doctor':profile;
   const can=(role,feature)=>Object.hasOwn(matrix,roleOf(role))&&matrix[roleOf(role)].includes(feature);
   const reportKinds=role=>['morning','evening','psychology'].filter(kind=>canSubmitReport(role,kind));
-  const canSubmitReport=(role,kind)=>kind==='psychology'?can(role,'therapy'):['morning','evening'].includes(kind)&&can(role,'dailyReports');
+  const canSubmitReport=(role,kind)=>kind==='psychology'?(can(role,'therapy')&&roleOf(role)!=='doctor'):['morning','evening'].includes(kind)&&can(role,'dailyReports');
   const canEditReport=(role,kind)=>can(role,'manage')&&['morning','evening','psychology'].includes(kind);
   return Object.freeze({roleOf,can,canSubmitReport,canEditReport,reportKinds});
 });

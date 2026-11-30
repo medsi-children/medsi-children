@@ -1,6 +1,6 @@
 import {displayCurrentStaffSource} from './current-educator-source-display.mjs';
 import {effectiveParentRelationship} from './current-parent-relationship.mjs';
-import {normalizeCurrentReportPunctuation} from './current-report-punctuation.mjs';
+import {formatCurrentParentChildReport,normalizeCurrentReportPunctuation} from './current-report-punctuation.mjs';
 import {stripCurrentRoomNumberLines} from './current-child-identity.mjs';
 const PHONE=/^\d{10}$/;
 const KINDS=['morning','evening','psychology'];
@@ -82,5 +82,41 @@ export function createCurrentEducatorDashboardStore(sql){
       });
     });
   }
-  return {readForEducator};
+  const read=fn=>sql.begin({isolation:'snapshotReadOnly',idempotent:true},fn);
+  async function childHistory(childIdRaw,phoneRaw){
+    const childId=String(childIdRaw||''),phone10=String(phoneRaw||'');
+    if(!childId||childId.length>200||!PHONE.test(phone10))throw Error('Invalid child history request.');
+    return read(async tx=>{
+      const [[profile]]=await tx`SELECT p.child_id FROM parent_profiles p JOIN children c ON c.child_id=p.child_id
+        WHERE p.phone10=${phone10} AND p.child_id=${childId}`;
+      if(!profile)return {ok:false,code:'NOT_FOUND'};
+      const [rows]=await tx`SELECT kind,report_date,text,captured_at FROM parent_report_history
+        WHERE phone10=${phone10} AND child_id=${childId} AND kind IN ('morning','evening')
+        ORDER BY report_date DESC,kind`;
+      return {ok:true,reports:rows.map(r=>({kind:r.kind,reportDate:String(r.report_date),text:formatCurrentParentChildReport(normalizeCurrentReportPunctuation(r.text||'')),capturedAt:Number(r.captured_at||0)}))};
+    });
+  }
+  async function therapyCurrent(){
+    return read(async tx=>{
+      const [[row]]=await tx`SELECT r.publication_id,r.report_date,r.normalized_text,r.raw_text,r.submitted_at
+        FROM report_publication_head h JOIN raw_reports r ON r.publication_id=h.publication_id
+        WHERE h.kind='psychology' AND r.kind='psychology'`;
+      return {ok:true,report:row?{kind:'psychology',publicationId:row.publication_id,reportDate:String(row.report_date||''),text:normalizeCurrentReportPunctuation(row.normalized_text||''),rawText:String(row.raw_text||''),capturedAt:Number(row.submitted_at||0)}:null};
+    });
+  }
+  async function therapyHistory(){
+    return read(async tx=>{
+      // Source publications are independent of registered parents. Use the
+      // last published revision per day, and legacy shared snapshots only for
+      // days with no retained source. Never combine individual child reports.
+      const [rows]=await tx`SELECT DISTINCT ON (report_date) report_date,normalized_text AS text,submitted_at AS captured_at
+        FROM raw_reports WHERE kind='psychology' AND report_date IS NOT NULL AND report_date<>''
+        ORDER BY report_date,revision DESC NULLS LAST,submitted_at DESC NULLS LAST,publication_id DESC`;
+      const [legacy]=await tx`SELECT DISTINCT ON (report_date) report_date,text,captured_at FROM parent_report_history h
+        WHERE kind='psychology' AND NOT EXISTS (SELECT 1 FROM raw_reports r WHERE r.kind='psychology' AND r.report_date=h.report_date)
+        ORDER BY report_date,revision DESC NULLS LAST,captured_at DESC NULLS LAST,phone10`;
+      return {ok:true,reports:[...rows,...legacy].sort((a,b)=>String(b.report_date).localeCompare(String(a.report_date))).map(r=>({kind:'psychology',reportDate:String(r.report_date),text:normalizeCurrentReportPunctuation(r.text||''),capturedAt:Number(r.captured_at||0)}))};
+    });
+  }
+  return {readForEducator,childHistory,therapyCurrent,therapyHistory};
 }

@@ -155,6 +155,19 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     if(!await allowed(req,res,'archive'))return;
     return dashboard.readForEducator();
   }));
+  router.get('/staff/child-report-history',run(async(req,res)=>{
+    if(!await allowed(req,res,'archive'))return;
+    const result=await dashboard.childHistory(req.query.childId,req.query.phone10);
+    return result.ok?result:res.status(404).json({ok:false,message:'Ребёнок или профиль не найден.'});
+  }));
+  router.get('/staff/therapy/current',run(async(req,res)=>{
+    if(!await allowed(req,res,'therapyView'))return;
+    return dashboard.therapyCurrent();
+  }));
+  router.get('/staff/therapy/history',run(async(req,res)=>{
+    if(!await allowed(req,res,'therapyView'))return;
+    return dashboard.therapyHistory();
+  }));
   router.get('/admin/reports/history-review',run(async(req,res)=>{
     if(!await educator(req,res))return;
     if(typeof reportHistoryReview?.list!=='function')throw new Error('History review unavailable.');

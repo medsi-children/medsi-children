@@ -7,7 +7,6 @@ export const canManage=role=>role==='educator'||role==='administrator';
 export const isStaff=role=>role==='educator'||isSpecialist(role);
 // Regular staff share the existing tutor credentials; admin remains a separate trust boundary.
 export function configuredStaffRoles(env){
-  if(env.DOCTORS_ENABLED!=='1')return {};
   const same=(a,b)=>a.login===b.login&&a.password===b.password;
   const educator={login:env.NEXT_TUTOR_LOGIN,password:env.NEXT_TUTOR_PASSWORD};
   const legacy={login:env.NEXT_LEGACY_TUTOR_LOGIN,password:env.NEXT_LEGACY_TUTOR_PASSWORD};

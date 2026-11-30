@@ -23,6 +23,7 @@ import {createDoctorsRoster} from './doctors-roster.mjs';
 import {createGreenwoodSource} from './doctors-greenwood.mjs';
 import {createDoctorsLocalDates} from './doctors-local-dates.mjs';
 import {createDoctorsDiskRead} from './doctors-disk-read.mjs';
+import {prepareDoctorWriteGeneration} from './doctors-write-generation.mjs';
 import {createDoctorsRouter} from './doctors-router.mjs';
 import {createSessionService,configuredStaffRoles,isSpecialist} from './session-auth.mjs';
 import {prepareTeamAuth,wrapTeamSessions} from './team-auth.mjs';
@@ -151,14 +152,11 @@ export function createNextServices({sql,env=process.env,team=null}) {
   const parentAccess=createParentAccessService({sql,sessions});
   const parentDirectory=createParentDirectory({sql});
   const storage=require('../../../lib/s3-storage.js');
-  const doctors = {};
-  if(env.DOCTORS_ENABLED==='1'){
-    const greenwood=createGreenwoodSource({...env,DOCTORS_GREENWOOD_DISCHARGE_COLUMN:'I'});
-    const source=createDoctorsRoster(sql,env,{greenwood});
-    doctors.doctorsDiskRead=createDoctorsDiskRead({env,listPatients:source.current,nameVariants,sql,storage});
-    doctors.doctorsPlans=createDoctorsLocalDates({sql,greenwood,listPatients:source.current,diskRead:doctors.doctorsDiskRead});
-    doctors.doctorsRoster=createDoctorsRoster(sql,env,{greenwood,plans:doctors.doctorsPlans});
-  }
+  const greenwood=createGreenwoodSource({...env,DOCTORS_GREENWOOD_DISCHARGE_COLUMN:'I'});
+  const source=createDoctorsRoster(sql,env,{greenwood});
+  const doctorsDiskRead=createDoctorsDiskRead({env,listPatients:source.current,nameVariants,sql,storage});
+  const doctorsPlans=createDoctorsLocalDates({sql,greenwood,listPatients:source.current,diskRead:doctorsDiskRead});
+  const doctorsRoster=createDoctorsRoster(sql,env,{greenwood,plans:doctorsPlans});
   const parentDeletion=createParentDeletionService({sql,currentChildMode:true,
     enabled:env.MEDSI_NEXT_DELETION_ENABLED==='1',
     removeMedia:async key=>{
@@ -176,7 +174,7 @@ export function createNextServices({sql,env=process.env,team=null}) {
   const dbHealth=async()=>{await sql`SELECT 1 AS connected`;};
   const dbSchemaHealth=()=>checkCurrentChildSchema(sql);
   return {sessions,reportReader,reports,chatOperations,chatStore,dashboard,roster,
-    nameVariants,reportEdits,reportHistoryReview,push,parentRegistration,parentAccess,parentDirectory,parentDeletion,passkeys,dbHealth,dbSchemaHealth,media,sql,storage,...doctors};
+    nameVariants,reportEdits,reportHistoryReview,push,parentRegistration,parentAccess,parentDirectory,parentDeletion,passkeys,dbHealth,dbSchemaHealth,media,sql,storage,doctorsDiskRead,doctorsPlans,doctorsRoster};
 }
 
 // Fail closed. Deployments must never replay dormant push queues merely
@@ -379,15 +377,13 @@ export function createNextStandApp(services,{env=process.env,root=ROOT}={}) {
   app.get(['/team','/team/','/team.html'],sendStaff('team'));
   app.get(['/tutors','/tutors/','/tutors.html'],sendStaff('educator'));
   app.get(['/admin','/admin/','/admin.html','/administrator','/administrator/','/administrator.html'],sendStaff('administrator'));
-  if(env.DOCTORS_ENABLED==='1'){
-    app.use('/doctors/api',createDoctorsRouter(services,env));
-    app.get(['/doctors','/doctors/','/doctors.html'],(req,res)=>{
-      if(!(req.query.view==='patients'&&req.query.from==='tutors'))
-        return sendStaff('doctor')(req,res);
-      return res.sendFile('doctors.html',{root});
-    });
-    app.use('/doctors',express.static(path.join(root,'doctors'),{index:false}));
-  }
+  app.use('/doctors/api',createDoctorsRouter(services,env));
+  app.get(['/doctors','/doctors/','/doctors.html'],(req,res)=>{
+    if(!(req.query.view==='patients'&&req.query.from==='tutors'))
+      return sendStaff('doctor')(req,res);
+    return res.sendFile('doctors.html',{root});
+  });
+  app.use('/doctors',express.static(path.join(root,'doctors'),{index:false}));
   app.get(['/psychology','/psychology/','/psychology.html'],sendStaff('psychologist'));
   const opt={dotfiles:'ignore',index:false,etag:true,maxAge:0};
   for(const dir of ['parents','chat-overlay','tutors','psychology']){
@@ -485,7 +481,11 @@ export async function startIsolatedStand(env=process.env,{
       else if(prepared?.ok)console.log('MEDSI_ADMISSIONS_RETIREMENT_COMPLETE');
       state.code='NEXT_SERVICES_PENDING';
       const team=makeServices===createNextServices?await prepareTeamAuth(connection.sql,env):null;
-      const services=makeServices({sql:connection.sql,env,team});
+      // The production write generation is persisted before starting the disk worker.
+      // No environment mutation, and no dependence on the retired rollout flag.
+      const generation=makeServices===createNextServices?await prepareDoctorWriteGeneration(connection.sql,env):null;
+      const runtimeEnv=generation?{...env,DOCTORS_DISK_WRITE_EPOCH: generation}:env;
+      const services=makeServices({sql:connection.sql,env:runtimeEnv,team});
       state.code='NEXT_ROUTER_PENDING';
       const actualApp=makeApp(services,{env});
       // Backend only becomes visible once its entire security middleware,

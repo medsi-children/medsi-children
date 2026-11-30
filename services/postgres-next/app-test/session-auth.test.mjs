@@ -105,7 +105,7 @@ test('existing tutor1 sessions are recognized under old credentials without chan
 });
 
 test('regular staff share tutor credentials and a login token but receive role-specific worker sessions',async()=>{
- const env={DOCTORS_ENABLED:'1',NEXT_TUTOR_LOGIN:'tutor',NEXT_TUTOR_PASSWORD:'pw',DOCTORS_LOGIN:'old-doctor',DOCTORS_PASSWORD:'old-doctor-test',PSYCHOLOGY_LOGIN:'old-psych',PSYCHOLOGY_PASSWORD:'old-psych-test'};
+ const env={NEXT_TUTOR_LOGIN:'tutor',NEXT_TUTOR_PASSWORD:'pw',DOCTORS_LOGIN:'old-doctor',DOCTORS_PASSWORD:'old-doctor-test',PSYCHOLOGY_LOGIN:'old-psych',PSYCHOLOGY_PASSWORD:'old-psych-test'};
  const creds=configuredStaffRoles(env);
  assert.deepEqual(creds,{doctor:{login:'tutor',password:'pw'},psychologist:{login:'tutor',password:'pw'}});
  const make=(staffCredentials=creds,tutorVersion='v1')=>createSessionService({sql:fakeDb(),secret,login:'tutor',password:'pw',tutorVersion,staffCredentials,now:()=>now});
@@ -127,11 +127,11 @@ test('regular staff share tutor credentials and a login token but receive role-s
  assert.equal(service.loginStaff('doctor','old-doctor','old-doctor-test').ok,false);
  assert.equal(service.loginStaff('psychologist','old-psych','old-psych-test').ok,false);
  assert.equal((await service.renewStaff('doctor',(await service.issueParent('9000000001')).token)).ok,false);
- assert.deepEqual(configuredStaffRoles({...env,DOCTORS_ENABLED:'0'}),{});
+ assert.deepEqual(configuredStaffRoles({...env,DOCTORS_ENABLED:'0'}),creds);
 });
 
 test('administrator requires unique strong credentials and expires after one day',async()=>{
- const env={DOCTORS_ENABLED:'1',NEXT_TUTOR_LOGIN:'tutor',NEXT_TUTOR_PASSWORD:'tutor-test-password',DOCTORS_LOGIN:'doctor',DOCTORS_PASSWORD:'doctor-test-password',PSYCHOLOGY_LOGIN:'psych',PSYCHOLOGY_PASSWORD:'psych-test-password',ADMINISTRATOR_LOGIN:'admin',ADMINISTRATOR_PASSWORD:'synthetic-admin-pass'};
+ const env={NEXT_TUTOR_LOGIN:'tutor',NEXT_TUTOR_PASSWORD:'tutor-test-password',DOCTORS_LOGIN:'doctor',DOCTORS_PASSWORD:'doctor-test-password',PSYCHOLOGY_LOGIN:'psych',PSYCHOLOGY_PASSWORD:'psych-test-password',ADMINISTRATOR_LOGIN:'admin',ADMINISTRATOR_PASSWORD:'synthetic-admin-pass'};
  const creds=configuredStaffRoles(env);
  assert.ok(creds.administrator);
  assert.equal(configuredStaffRoles({...env,ADMINISTRATOR_PASSWORD:env.DOCTORS_PASSWORD}).administrator,undefined);
@@ -150,7 +150,7 @@ test('administrator requires unique strong credentials and expires after one day
 });
 
 test('director credentials authorize only doctor sessions and never issue a shared tutor token',async()=>{
- const env={DOCTORS_ENABLED:'1',NEXT_TUTOR_LOGIN:'tutor',NEXT_TUTOR_PASSWORD:'synthetic-tutor-password',ADMINISTRATOR_LOGIN:'admin',ADMINISTRATOR_PASSWORD:'synthetic-admin-password',DIRECTOR_LOGIN:'director',DIRECTOR_PASSWORD:'synthetic-director-password'};
+ const env={NEXT_TUTOR_LOGIN:'tutor',NEXT_TUTOR_PASSWORD:'synthetic-tutor-password',ADMINISTRATOR_LOGIN:'admin',ADMINISTRATOR_PASSWORD:'synthetic-admin-password',DIRECTOR_LOGIN:'director',DIRECTOR_PASSWORD:'synthetic-director-password'};
  const make=(config=env)=>createSessionService({sql:fakeDb(),secret,login:env.NEXT_TUTOR_LOGIN,password:env.NEXT_TUTOR_PASSWORD,tutorVersion:'v1',staffCredentials:configuredStaffRoles(config),now:()=>now});
  const service=make(),result=service.loginStaff('doctor',env.DIRECTOR_LOGIN,env.DIRECTOR_PASSWORD);
  assert.equal(result.ok,true);assert.equal(result.token,result.d1Session.token);
@@ -173,11 +173,11 @@ test('director credentials authorize only doctor sessions and never issue a shar
   assert.equal(configuredStaffRoles({...env,...overrides}).director,undefined);
   assert.ok(configuredStaffRoles({...env,...overrides}).administrator);
  }
- assert.equal(configuredStaffRoles({...env,DOCTORS_ENABLED:'0'}).director,undefined);
+ assert.deepEqual(configuredStaffRoles({...env,DOCTORS_ENABLED:'0'}),configuredStaffRoles(env));
 });
 
 test('team migration preserves legacy sessions across removed environment variables and revokes only legacy staff',async()=>{
- const env={DOCTORS_ENABLED:'1',NEXT_SESSION_SECRET:secret,NEXT_TUTOR_LOGIN:'old-team',NEXT_TUTOR_PASSWORD:'synthetic-old-team-password',NEXT_TUTOR_VERSION:'v1',DIRECTOR_LOGIN:'old-director',DIRECTOR_PASSWORD:'synthetic-old-director-password',ADMINISTRATOR_LOGIN:'reserve',ADMINISTRATOR_PASSWORD:'synthetic-reserve-password'};
+ const env={NEXT_SESSION_SECRET:secret,NEXT_TUTOR_LOGIN:'old-team',NEXT_TUTOR_PASSWORD:'synthetic-old-team-password',NEXT_TUTOR_VERSION:'v1',DIRECTOR_LOGIN:'old-director',DIRECTOR_PASSWORD:'synthetic-old-director-password',ADMINISTRATOR_LOGIN:'reserve',ADMINISTRATOR_PASSWORD:'synthetic-reserve-password'};
  let stored=null;
  const sql={async begin(_opts,fn){return fn(async(strings,...values)=>{
    const q=strings.join('?');
@@ -217,7 +217,7 @@ test('team migration preserves legacy sessions across removed environment variab
  await assert.rejects(first.teamProfiles(tokens.director),/Unauthorized/);
  await assert.rejects(first.teamLegacyRevoke(tokens.educator),/Unauthorized/);
  await assert.rejects(first.teamProfileSave(reserve.token,{profile:'doctor',login:'profile-educator',password:'synthetic-other-password'}),/Invalid profile/);
- const reduced={DOCTORS_ENABLED:'1',NEXT_SESSION_SECRET:secret,ADMINISTRATOR_LOGIN:env.ADMINISTRATOR_LOGIN,ADMINISTRATOR_PASSWORD:env.ADMINISTRATOR_PASSWORD};
+ const reduced={NEXT_SESSION_SECRET:secret,ADMINISTRATOR_LOGIN:env.ADMINISTRATOR_LOGIN,ADMINISTRATOR_PASSWORD:env.ADMINISTRATOR_PASSWORD};
  const second=await make(reduced);
  assert.equal(await second.verifyTutor(old.token),true);
  assert.equal((await second.verifyWorker(old.d1Session.token)).role,'educator');

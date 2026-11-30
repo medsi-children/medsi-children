@@ -28,7 +28,8 @@ export function testDiskWriteEnabled(env,storage){
     env.DOCTORS_DISK_WRITE_TEST_ROOT===DOCTORS_TEST_ROOT && storage?.configured===true;
 }
 
-// Production writes are opt-in and tied to an explicit rollout generation.
+// Production writes are opt-in and tied to a durable generation provided by
+// startup from PostgreSQL (the old env key is imported once for compatibility).
 // A new generation/account/root cannot silently replay old pending changes.
 export function diskWritePolicy(env,storage){
   const root=env.DOCTORS_DISK_ROOT;

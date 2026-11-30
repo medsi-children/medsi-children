@@ -18,6 +18,11 @@ export function configuredStaffRoles(env){
   const result={};
   if(valid(educator)){result.doctor=educator;result.psychologist=educator;}
   if(valid(administrator)&&administrator.password.length>=12&&[educator,legacy,doctor,psychologist].every(other=>!same(administrator,other)&&administrator.password!==other.password))result.administrator=administrator;
+  // An optional second doctor-only account. Never expose the shared tutor secret.
+  const director={login:env.DIRECTOR_LOGIN,password:env.DIRECTOR_PASSWORD};
+  if(result.doctor&&valid(director)&&director.password.length>=12&&
+    [educator,legacy,doctor,psychologist,administrator].every(other=>director.login!==other.login&&director.password!==other.password))
+    result.director=director;
   return result;
 }
 function hmac(secret, value) {
@@ -107,7 +112,12 @@ export function createSessionService({
     });
     return rows?.auth && rows?.profile ? rows.auth : null;
   };
-  const staffVersion=role=>{
+  const staffVersion=(role,account)=>{
+    if(account!==undefined){
+      const entry=staffCredentials.director;
+      return role==='doctor'&&account==='director'&&entry?.login&&entry?.password?
+        hmac(secret,JSON.stringify(['medsi-director-v1',role,entry.login,entry.password])):'';
+    }
     const entry=staffCredentials[role];
     return isSpecialist(role)&&entry?.login&&entry?.password?
       hmac(secret,JSON.stringify(['medsi-staff-v1',role,entry.login,entry.password,...(role==='administrator'?[]:[tutorVersion])])):'';
@@ -117,7 +127,7 @@ export function createSessionService({
     const claims=current||(legacyWorkerSecret ? verifyCompatibleWorkerSession(token,legacyWorkerSecret,now()) : null);
     if (!claims) return null;
     if(isSpecialist(claims.role)){
-      const version=staffVersion(claims.role);
+      const version=staffVersion(claims.role,claims.staffAccount);
       if(!current||!version||!secureEqual(version,claims.staffVersion)||claims.preview)return null;
       return claims;
     }
@@ -170,14 +180,19 @@ export function createSessionService({
     return {ok:true,d1Session:issueEducator()};
   };
   const sharedRole=role=>role==='doctor'||role==='psychologist';
-  const issueSpecialist=role=>{
+  const issueSpecialist=(role,account)=>{
     const expiresAt=now()+(role==='administrator'?ONE_DAY:30*ONE_DAY);
-    const token=signCompatibleWorkerSession({role,phone10:'',exp:expiresAt,staffVersion:staffVersion(role)},secret);
+    const token=signCompatibleWorkerSession({role,phone10:'',exp:expiresAt,staffVersion:staffVersion(role,account),...(account?{staffAccount:account}:{})},secret);
     return {token,expiresAt,staffRole:role};
   };
   const loginStaff=(role,enteredLogin,enteredPassword)=>{
     const entry=staffCredentials[role],version=staffVersion(role);
     if(!version)return {ok:false,message:'Доступ для этой роли пока не настроен.'};
+    const director=staffCredentials.director;
+    if(role==='doctor'&&staffVersion(role,'director')&&secureEqual(enteredLogin,director.login)&&secureEqual(enteredPassword,director.password)){
+      const d1Session=issueSpecialist('doctor','director');
+      return {ok:true,token:d1Session.token,d1Session};
+    }
     if(!secureEqual(enteredLogin,entry.login)||!secureEqual(enteredPassword,entry.password))
       return {ok:false,message:'Неверный логин или пароль.'};
     const d1Session=issueSpecialist(role);

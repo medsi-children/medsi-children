@@ -3,10 +3,11 @@
   const staffRole=window.MedsiStaffRole||'educator',educator=staffRole==='educator',administrator=staffRole==='administrator',manage=educator||administrator;
   const roleSuffix=educator?'':'_'+staffRole;
   const TUTOR_KEY='medsi_tutor_session_v1'+(administrator?'_administrator':'');
+  const DIRECTOR_KEY='medsi_doctor_only_session_v1';
   const D1_KEY='medsi_d1_educator_session_v1'+roleSuffix;
   const DELETION_KEY='medsi_parent_deletions_v1'+roleSuffix;
   const $=id=>document.getElementById(id);
-  let tutorToken='';
+  let tutorToken='',authStorageKey=TUTOR_KEY;
   let d1Session=null;
   let d1RefreshPromise=null;
   let d1WarmTimer=null;
@@ -28,8 +29,8 @@
   function saveDeletionIds(ids){safeSet(DELETION_KEY,JSON.stringify((ids||[]).slice(-20)))}
   function loadD1(){try{const s=JSON.parse(safeGet(D1_KEY)||'null');return s&&s.token&&Number(s.expiresAt||0)>Date.now()+30000?s:null}catch(_){return null}}
   function extractD1(res){if(!res)return null;if(res.d1Session&&res.d1Session.token)return res.d1Session;if(res.session&&res.session.token)return res.session;if(res.token)return res;return null}
-  function saveAuth(token,session){tutorToken=String(token||'');if(tutorToken)safeSet(TUTOR_KEY,tutorToken);if(session&&session.token){if(d1Session)Object.assign(d1Session,session);else d1Session={...session};safeSet(D1_KEY,JSON.stringify(d1Session))}}
-  function clearAuth(){authReady=false;tutorToken='';d1Session=null;d1RefreshPromise=null;if(d1WarmTimer){clearTimeout(d1WarmTimer);d1WarmTimer=null}if(authRetryTimer){clearTimeout(authRetryTimer);authRetryTimer=null}safeRemove(TUTOR_KEY);safeRemove(D1_KEY)}
+  function saveAuth(token,session){tutorToken=String(token||'');if(tutorToken){authStorageKey=staffRole==='doctor'&&!tutorToken.startsWith('tutor1.')?DIRECTOR_KEY:TUTOR_KEY;safeSet(authStorageKey,tutorToken);if(staffRole==='doctor'&&authStorageKey===TUTOR_KEY)safeRemove(DIRECTOR_KEY);}if(session&&session.token){if(d1Session)Object.assign(d1Session,session);else d1Session={...session};safeSet(D1_KEY,JSON.stringify(d1Session))}}
+  function clearAuth(){authReady=false;tutorToken='';d1Session=null;d1RefreshPromise=null;if(d1WarmTimer){clearTimeout(d1WarmTimer);d1WarmTimer=null}if(authRetryTimer){clearTimeout(authRetryTimer);authRetryTimer=null}safeRemove(authStorageKey);safeRemove(D1_KEY);authStorageKey=TUTOR_KEY}
   function phone10(v){return String(v||'').replace(/\D+/g,'').slice(-10)}
   function displayPhone(v){const p=phone10(v);return p?'8'+p:''}
   function parentSig(rows){return (rows||[]).map(r=>[phone10(r.phone),r.parentName||'',r.childName||'',r.relationship||''].join('|')).sort().join('~')}
@@ -119,7 +120,8 @@
   async function verifySaved(){
     if(authVerifyInFlight||authBusy||authReady)return;
     if(authRetryTimer){clearTimeout(authRetryTimer);authRetryTimer=null}
-    tutorToken=String(safeGet(TUTOR_KEY)||'');d1Session=loadD1();
+    authStorageKey=staffRole==='doctor'&&safeGet(DIRECTOR_KEY)?DIRECTOR_KEY:TUTOR_KEY;
+    tutorToken=String(safeGet(authStorageKey)||'');d1Session=loadD1();
     if(!tutorToken){showGate(false);return}
     if(educator&&d1Session&&d1Session.token){
       authReady=true;

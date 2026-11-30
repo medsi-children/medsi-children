@@ -814,3 +814,16 @@ test('doctor colored theme uses educator green, gold and blue',()=>{
  for(const [card,colors] of Object.entries({patients:'#55dcb1,#19bfb3',reports:'#ffe071,#ffb82f',directory:'#96ccff,#4097ef'}))
    assert.ok(css.includes(scope+'.menu-card-'+card+'{background-image:linear-gradient(128deg,'+colors+')!important;'));
 });
+
+test('doctor-only login is stored separately and push never attaches a shared token for that account',async()=>{
+ const source=read('tutors/full-web.js');
+ assert.match(source,/const DIRECTOR_KEY='medsi_doctor_only_session_v1'/);
+ assert.match(source,/authStorageKey=staffRole==='doctor'&&!tutorToken.startsWith\('tutor1\.'\)\?DIRECTOR_KEY:TUTOR_KEY/);
+ assert.match(source,/authStorageKey=staffRole==='doctor'&&safeGet\(DIRECTOR_KEY\)\?DIRECTOR_KEY:TUTOR_KEY/);
+ assert.match(source,/safeRemove\(authStorageKey\);safeRemove\(D1_KEY\)/);
+ const auth=read('tutors/push-auth.js'),calls=[];
+ const window={MedsiStaffRole:'doctor',location:{origin:'https://example.test'},fetch:async(input,init)=>{calls.push(JSON.parse(init.body));return {ok:true}}};
+ new Function('window','localStorage','URL',auth)(window,{getItem:k=>k==='medsi_doctor_only_session_v1'?'doctor-only-token':'shared-token'},URL);
+ await window.fetch('/push/subscribe',{body:JSON.stringify({role:'educator'})});
+ assert.deepEqual(calls[0],{role:'educator',staffSession:'doctor-only-token'});
+});

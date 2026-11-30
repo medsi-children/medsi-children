@@ -455,7 +455,31 @@
   settingsDialog.addEventListener('click',event=>{if(event.target===settingsDialog)closeSettings()});
   $('tutorPushToggle').addEventListener('click',async()=>{const button=$('tutorPushToggle');button.disabled=true;$('tutorPushStatus').textContent='';try{await MedsiPush.toggle();await updatePushControl()}catch(error){$('tutorPushStatus').textContent=String(error&&error.message||'Не удалось изменить уведомления.')}finally{button.disabled=false}});
   $('settingsDeleteChild').addEventListener('click',async()=>{const select=$('deleteChildSelect'),row=parentsCache[Number(select.value)];if(select.value===''||!row){alert('Сначала выберите ребёнка.');return}await deleteParent(row,null);refreshSettings()});
-  $('previewParentButton').addEventListener('click',async()=>{const row=parentsCache[Number($('previewChildSelect').value)],button=$('previewParentButton'),status=$('previewParentStatus');if($('previewChildSelect').value===''||!row){status.textContent='Сначала выберите ребёнка.';return}button.disabled=true;status.textContent='Открываем панель…';try{const session=await ensureD1Fresh(),response=await fetch('/lab/parent-preview',{method:'POST',headers:{'content-type':'application/json','X-Medsi-Chat-Session':session.token},body:JSON.stringify({phone:row.phone}),cache:'no-store'}),result=await response.json();if(!response.ok||!result||!result.ok)throw new Error(result&&result.message||'Не удалось открыть профиль.');sessionStorage.setItem('medsi_parent_preview_once',JSON.stringify(result));location.assign('/')}catch(error){status.textContent=String(error&&error.message||error);button.disabled=false}});
+  // Keep the installed staff app and its exact authenticated screen alive.
+  // The actual parent application runs inside a same-origin, disposable frame.
+  function openEmbeddedParentPreview(grant){
+    const storageKey='medsi_staff_parent_preview_v1';
+    const dialog=document.createElement('dialog'),bar=document.createElement('header'),close=document.createElement('button'),frame=document.createElement('iframe');
+    dialog.className='medsi-embedded-parent-preview';
+    dialog.setAttribute('aria-label','Предварительный просмотр родительской панели');
+    Object.assign(dialog.style,{position:'fixed',inset:'0',width:'100%',height:'100%',maxWidth:'none',maxHeight:'none',margin:'0',padding:'0',border:'0',boxSizing:'border-box',overflow:'hidden',background:'#f5fbfc'});
+    Object.assign(bar.style,{display:'flex',alignItems:'center',padding:'calc(8px + env(safe-area-inset-top)) 12px 8px',background:'#f5fbfc',borderBottom:'1px solid #dcebed'});
+    close.type='button';close.className='btn soft-back-btn';close.textContent='← Вернуться в свою панель';close.setAttribute('aria-label','Закрыть предварительный просмотр');
+    bar.append(close);
+    frame.title='Родительская панель (только просмотр)';
+    Object.assign(frame.style,{display:'block',width:'100%',height:'100%',minHeight:'0',border:'0',flex:'1'});
+    const shell=document.createElement('div');Object.assign(shell.style,{display:'flex',flexDirection:'column',height:'100%',minHeight:'0'});shell.append(bar,frame);dialog.append(shell);
+    const onMessage=event=>{if(event.origin===location.origin&&event.source===frame.contentWindow&&event.data==='medsi-parent-preview-close')dialog.close()};
+    const cleanup=()=>{window.removeEventListener('message',onMessage);try{sessionStorage.removeItem(storageKey)}catch(_){}dialog.remove()};
+    close.onclick=()=>dialog.close();dialog.addEventListener('close',cleanup,{once:true});
+    try{
+      sessionStorage.setItem(storageKey,JSON.stringify(grant));
+      frame.src='/?staffParentPreview=1';
+      document.body.append(dialog);window.addEventListener('message',onMessage);
+      dialog.showModal();
+    }catch(error){cleanup();throw error}
+  }
+  $('previewParentButton').addEventListener('click',async()=>{const row=parentsCache[Number($('previewChildSelect').value)],button=$('previewParentButton'),status=$('previewParentStatus');if($('previewChildSelect').value===''||!row){status.textContent='Сначала выберите ребёнка.';return}button.disabled=true;status.textContent='Открываем панель…';try{const session=await ensureD1Fresh(),response=await fetch('/lab/parent-preview',{method:'POST',headers:{'content-type':'application/json','X-Medsi-Chat-Session':session.token},body:JSON.stringify({phone:row.phone}),cache:'no-store'}),result=await response.json();if(!response.ok||!result||!result.ok)throw new Error(result&&result.message||'Не удалось открыть профиль.');openEmbeddedParentPreview(result);status.textContent='';button.disabled=false}catch(error){status.textContent=String(error&&error.message||error);button.disabled=false}});
 
   $('btnParentChats').addEventListener('click',openChat);$('btnMorning').addEventListener('click',()=>openReport('morning'));$('btnEvening').addEventListener('click',()=>openReport('evening'));$('btnPsychology').addEventListener('click',openTherapy);$('btnParentPhones').addEventListener('click',openPhones);$('btnBack').addEventListener('click',showMenu);$('btnPhonesBack').addEventListener('click',showMenu);$('btnAgain').addEventListener('click',showMenu);$('btnSend').addEventListener('click',sendReport);$('tutorLoginBtn').addEventListener('click',submitLogin);$('tutorPassword').addEventListener('keydown',e=>{if(e.key==='Enter')submitLogin()});
   // The assistant uses the same authenticated operations as the existing panel.

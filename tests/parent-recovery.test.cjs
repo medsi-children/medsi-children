@@ -448,3 +448,38 @@ test('educator startup keeps chat and report prerequisites mandatory, passive ma
   assert.equal(slow.launches,1);assert.equal(slow.reloads,0);
   assert.ok(![...slow.timers.values()].some(t=>t.ms===1500));
 });
+
+test('embedded parent preview keeps the staff document and fails closed without its dedicated grant',()=>{
+ const tutor=fs.readFileSync(path.join(root,'tutors/full-web.js'),'utf8');
+ assert.match(tutor,/frame\.src='\/\?staffParentPreview=1'/);
+ assert.match(tutor,/event\.origin===location\.origin&&event\.source===frame\.contentWindow/);
+ assert.doesNotMatch(tutor,/location\.assign\('\/'\)/);
+ const env=environment(async()=>{throw Error('must not fetch saved parent account')});
+ env.storage.set('medsi_parent_phone','9990000011');
+ env.storage.set('medsi_parent_auth_session_v1','existing-parent-session');
+ env.ctx.location=env.ctx.window.location={href:'https://example.test/?staffParentPreview=1',search:'?staffParentPreview=1',origin:'https://example.test'};
+ env.ctx.window.parent={};
+ env.ctx.sessionStorage={getItem:()=>null};
+ env.ctx.document.body.append=()=>{};
+ const card=env.ctx.document.getElementById('appCard'),classes=new Set();card.classList.add=name=>classes.add(name);card.classList.contains=name=>classes.has(name);
+ vm.runInContext(fs.readFileSync(path.join(root,'parents/full-web.js'),'utf8'),env.ctx);
+ assert.equal(env.ctx.window.MedsiParentApp.ready,true);
+ assert.equal(env.elements.get('appCard').classList.contains('hidden'),true);
+ assert.equal(env.storage.get('medsi_parent_auth_session_v1'),'existing-parent-session');
+});
+
+test('embedded parent preview uses only the dedicated grant without changing parent storage',async()=>{
+ const env=environment(()=>new Promise(()=>{}));
+ env.storage.set('medsi_parent_phone','9990000011');env.storage.set('medsi_parent_auth_session_v1','existing-session');
+ const before=[...env.storage];
+ const grant={phone:'9991112233',parentSession:'preview-session',parentName:'Тестовый родитель',childName:'Тестовый ребёнок',expiresAt:Date.now()+900000};
+ env.ctx.location=env.ctx.window.location={href:'https://example.test/?staffParentPreview=1',search:'?staffParentPreview=1',origin:'https://example.test'};
+ env.ctx.window.parent={postMessage(){}};
+ env.ctx.sessionStorage={getItem:key=>{assert.equal(key,'medsi_staff_parent_preview_v1');return JSON.stringify(grant)}};
+ const create=env.ctx.document.createElement;env.ctx.document.createElement=()=>({...create(),querySelector:()=>({})});
+ const source=fs.readFileSync(path.join(root,'parents/full-web.js'),'utf8').replace('  boot();','  window.audit={warmD1};boot();');
+ vm.runInContext(source,env.ctx);
+ assert.equal(env.ctx.document.body.dataset.screen,'screenChoose');
+ assert.equal((await env.ctx.window.audit.warmD1()).token,grant.parentSession);
+ assert.deepEqual([...env.storage],before);
+});

@@ -457,7 +457,7 @@ test('embedded parent preview keeps the staff document and fails closed without 
  const env=environment(async()=>{throw Error('must not fetch saved parent account')});
  env.storage.set('medsi_parent_phone','9990000011');
  env.storage.set('medsi_parent_auth_session_v1','existing-parent-session');
- env.ctx.window.location={search:'?staffParentPreview=1',origin:'https://example.test'};
+ env.ctx.location=env.ctx.window.location={href:'https://example.test/?staffParentPreview=1',search:'?staffParentPreview=1',origin:'https://example.test'};
  env.ctx.window.parent={};
  env.ctx.sessionStorage={getItem:()=>null};
  env.ctx.document.body.append=()=>{};
@@ -473,7 +473,7 @@ test('embedded parent preview uses only the dedicated grant without changing par
  env.storage.set('medsi_parent_phone','9990000011');env.storage.set('medsi_parent_auth_session_v1','existing-session');
  const before=[...env.storage];
  const grant={phone:'9991112233',parentSession:'preview-session',parentName:'Тестовый родитель',childName:'Тестовый ребёнок',expiresAt:Date.now()+900000};
- env.ctx.window.location={search:'?staffParentPreview=1',origin:'https://example.test'};
+ env.ctx.location=env.ctx.window.location={href:'https://example.test/?staffParentPreview=1',search:'?staffParentPreview=1',origin:'https://example.test'};
  env.ctx.window.parent={postMessage(){}};
  env.ctx.sessionStorage={getItem:key=>{assert.equal(key,'medsi_staff_parent_preview_v1');return JSON.stringify(grant)}};
  const create=env.ctx.document.createElement;env.ctx.document.createElement=()=>({...create(),querySelector:()=>({})});

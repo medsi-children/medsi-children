@@ -1427,7 +1427,7 @@ test('common short name matches unique surname and stay without overriding confl
  const dir=path=>({type:'dir',path,name:path.split('/').at(-1)});
  const stat={type:'file',path,name:'План обследования.xlsx',sha256:hash(source)};
  const disk={list:async path=>path===root?[dir(folder)]:path===folder?[dir(sub)]:[stat],stat:async()=>stat,download:async()=>source};
- const patient={id:'a',childName:'Примерова Виктория',episode:'2026-11-27'};
+ const patient={id:'a',childName:'Примерова Виктория Алексеевна',episode:'2026-11-27'};
  const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[patient]});
  await scanner.start();scanner.stop();
  const result=scanner.get(patient.id,patient.episode);
@@ -1538,4 +1538,35 @@ test('folder-scoped surname alias requires given name and remains ambiguous with
  const scan=async patients=>{const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>patients});await scanner.start();scanner.stop();return scanner.get(patient.id,patient.episode)};
  const unique=await scan([patient]);assert.equal(unique.discharge,'2026-11-20');assert.equal(unique.targets.length,1);
  const duplicate=await scan([patient,{id:'b',childName:'Образцов Иван Андреевич',episode:'2026-11-02'}]);assert.equal(duplicate.targets.length,0);assert.equal(duplicate.reason,'ambiguousIdentity');
+});
+
+test('full registry name and short plan name in dated nested folder reconcile a stale job without uploading',{
+ skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT
+},async t=>{
+ const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),database:process.env.PGDATABASE||'postgres',max:2});
+ t.after(()=>pool.end());
+ const sql=createPostgresSql(pool),root='disk:/',folder=root+'Примерова Виктория, 12',sub=folder+'/госпитализация ноябрь 2026',path=sub+'/План обследования.xlsx',older=folder+'/План первичный.xlsx';
+ const patient={id:randomUUID().replaceAll('-','')+'synthetic00',childName:'Примерова Виктория Алексеевна',episode:'2026-11-25',registry:true};
+ const records=new Map([[path,book('27.11.2026-18.12.2026','Примерова Вика 13')],[older,book('01.10.2026-18.10.2026','Примерова Виктория 12')]]),backups=new Map();
+ const dir=path=>({type:'dir',path,name:path.split('/').at(-1)});
+ const stat=path=>({type:'file',path,name:path.split('/').at(-1),sha256:hash(records.get(path))});
+ const disk={list:async p=>p===root?[dir(folder)]:p===folder?[dir(sub),stat(older)]:[stat(path)],stat:async p=>stat(p),download:async p=>records.get(p),upload:async()=>assert.fail('matching date must not rewrite documents')};
+ const storage={configured:true,hasObject:async k=>backups.has(k),putBuffer:async(k,b)=>backups.set(k,b),sha256Object:async k=>hash(backups.get(k)),removeObject:async k=>{backups.delete(k);return true}};
+ const env={DOCTORS_DISK_ROOT:root,DOCTORS_DISK_TOKEN:'synthetic',DOCTORS_GREENWOOD_SHEET_ID:'synthetic-'+randomUUID(),DOCTORS_DISK_SMART_WRITE_ENABLED:'1',DOCTORS_DISK_CONCURRENT_EDIT_ACK:'1',DOCTORS_DISK_WRITE_EPOCH:'smart-synthetic-'+randomUUID()};
+ const listPatients=async()=>[patient],greenwood={configured:true,diagnostics:()=>({})};
+ const create=()=>{const scanner=createDoctorsDiskRead({env,sql,storage,disk,listPatients});const local=createDoctorsLocalDates({sql,greenwood,listPatients,diskRead:scanner});return {scanner,local}};
+ const cycle=async()=>{const app=create();await app.scanner.start();app.scanner.stop();return app};
+ const view=async(local,admin=true)=>local.dates(patient.id,patient,await local.readDiskDisplay([patient]),admin);
+ const first=await cycle(),before=await view(first.local);
+ assert.equal(before.admission,'2026-11-27');assert.equal(before.discharge,'2026-12-18');
+ assert.equal((await first.local.enqueue(patient.id,'2026-12-18',before.revision)).ok,true);
+ const [[row]]=await sql`SELECT id FROM doctor_discharge_changes WHERE patient_id=${patient.id}`;
+ await sql`UPDATE doctor_smart_write_jobs SET targets='[]'::jsonb,status='needsReview' WHERE id=${row.id}`;
+ const restarted=create(),waiting=await view(restarted.local);
+ assert.equal(waiting.syncIssue.targetCount,1);assert.deepEqual(waiting.syncIssue.planDates,['2026-12-18']);assert.notEqual(waiting.syncIssue.reason,'checking');
+ assert.equal((await view(restarted.local,false)).syncIssue,undefined);
+ const completed=await cycle(),after=await view(completed.local);
+ assert.equal(after.diskWriteStatus,'synced');assert.equal(after.syncIssue,undefined);
+ assert.equal(after.admission,'2026-11-27');assert.equal(after.discharge,'2026-12-18');
+ assert.equal(readPlanDates(records.get(older)).discharge,'2026-10-18');
 });

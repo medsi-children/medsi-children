@@ -67,7 +67,8 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
       if(!job){
         // Only the latest manual local date for the current stay, with fresh targets.
         // Never replay jobs from old write generations or inferred dates.
-        if(!backfill||latest.status!=='local')return null;
+        if(!backfill)return 'backfillDisabled';
+        if(latest.status!=='local')return 'backfillStatusBlocked';
         if(!readyPlan(plan,latest.desired))return 'backfillWaiting';
         if(!await stillCurrent())return 'backfillWaiting';
         await enqueue(tx,latest.id,patient,latest.desired,plan);
@@ -80,6 +81,22 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
       // A previously missing plan can become writable without a second doctor edit.
       // Never replace an already established baseline merely because a retry was requested.
       if(!readyPlan(plan,job.desired))return job.status==='synced'&&plan.reason==='reversedDischarge'?'recheckNeeded':job.status;
+      // Reconcile obsolete/empty target lists without rewriting a document when
+      // every currently verified target already contains the explicit saved date.
+      // Do not reopen an old policy generation or accept an ambiguous episode.
+      if(job.status!=='synced'&&plan.status!=='conflict'&&plan.targets.every(t=>t.discharge===job.desired)){
+        for(const target of plan.targets){
+          if(!allowedSmartPlanWritePath(root,target.path))return conflict('unsafePath');
+          const bytes=await source.download(target.path),version=diskVersion(await source.stat(target.path));
+          if(version!==target.version||!verifyDiskBytes(bytes,version))return 'fileChanged';
+          const dates=readPlanDates(bytes);
+          if(!owns(dates.patient,target.path)||dates.admission!==(target.admission||job.admission)||dates.discharge!==job.desired)return conflict('verificationMismatch');
+        }
+        if(!await stillCurrent())return 'registryChanged';
+        // Preserve historical backup references for cleanup; no bytes are uploaded.
+        await tx`UPDATE doctor_smart_write_jobs SET status='synced',reason=NULL WHERE id=${job.id}`;
+        return 'synced';
+      }
       // A newly recognized invalid-order file was invisible to older parsers. Extend
       // a known baseline only for reversed dates; never adopt an unrelated valid edit.
       // A completed job can be reopened only if all existing valid dates still agree.

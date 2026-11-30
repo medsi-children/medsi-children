@@ -129,7 +129,20 @@
     backfillDisabled:'Автоматический перенос ранее сохранённых дат отключён в настройках.',
     writeScopeChanged:'Настройки подключения к Диску изменились. Для безопасности дату нужно подтвердить заново.',
     conflictUnknown:'Предыдущая запись остановлена из-за конфликта. Повторите проверку, чтобы уточнить причину.',
-    checking:'Бот ещё проверяет актуальный план. Причина пока не подтверждена.'
+    scanRunning:'Идёт новая проверка документов. Результат появится после завершения проверки.',
+    scanNotStarted:'Сервер ещё не завершил первую проверку планов. Повторите синхронизацию, чтобы запустить проверку.',
+    scanRosterChanged:'Список пациентов изменился после проверки Диска. Нужна новая проверка актуального списка.',
+    scanPatientMissing:'В последней завершённой проверке нет результата для этого пациента. Запустите повторную проверку.',
+    scanExpired:'Последняя проверка устарела. Нужен свежий результат с Диска.',
+    writeQueued:'Актуальный план найден. Дата поставлена в очередь записи.',
+    writeRebased:'План изменился после предыдущей проверки. Бот обновил сведения о файле и повторит запись.',
+    writePending:'Дата сохранена в очереди записи. Бот проверит файл и перенесёт дату.',
+    writeNeedsReview:'Задание сохранено, но актуальные файлы ещё не привязаны к нему. Бот повторит проверку.',
+    writeBusy:'Дата сейчас обрабатывается другой операцией. Бот повторит запись после её завершения.',
+    writePlanNotReady:'Проверка плана завершена, но полный набор файлов для безопасной записи ещё не подтверждён.',
+    writeNotQueued:'План найден, но для сохранённой даты ещё не создано задание записи.',
+    backfillStatusBlocked:'У ранее сохранённой даты остался старый статус обработки. Нужна проверка очереди.',
+    checking:'Нет свежего результата проверки. Запустите повторную синхронизацию.'
   };
   function patientSource(source,issue,patient,panel){
     const info=node('details','patient-source');
@@ -145,6 +158,7 @@
       const status=node('p','patient-sync-reason',(issue.checking?'Бот проверяет документы… ':'')+(issueMessages[issue.reason]||'Причина пока не подтверждена. Повторите проверку.'));
       const title=node('strong','','Синхронизация с Яндекс Диском не завершена');
       const copy=node('div','patient-sync-copy');copy.append(title,status);
+      if(issue.targetCount>0){const evidence=['Найдено актуальных планов: '+issue.targetCount];if(issue.planAdmission)evidence.push('Поступление в плане: '+dateText(issue.planAdmission));if(issue.planDates?.length)evidence.push('Выписка в плане: '+issue.planDates.map(dateText).join(', '));if(patient.discharge)evidence.push('В боте: '+dateText(patient.discharge));copy.append(node('p','patient-sync-reason',evidence.join('. ')+'.'));}
       if(issue.foundAdmission&&issue.registryAdmission)copy.append(node('p','patient-sync-reason','В реестре: '+dateText(issue.registryAdmission)+'. В плане: '+dateText(issue.foundAdmission)+'.'));
       if(issue.confirmedDate&&issue.originalDate)copy.append(node('p','patient-sync-reason','В плане: '+dateText(issue.originalDate)+'. В боте уже сохранено: '+dateText(issue.confirmedDate)+'. Повторное подтверждение не требуется.'));
       if(issue.suggestion){

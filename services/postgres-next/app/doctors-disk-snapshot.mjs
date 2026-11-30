@@ -43,7 +43,11 @@ export function createDoctorsDiskSnapshot({sql,env,now}){
     const key=doctorRosterKey(patients);
     const dates=await read(key);
     const cutoff=now()-MAX_AGE_MS;
-    return {key,dates:new Map(Object.entries(dates).filter(([,value])=>value.checkedAt>=cutoff))};
+    return {key,dates:new Map(Object.entries(dates).flatMap(([id,value])=>{
+      const fresh=value.checkedAt>=cutoff,scanFresh=value.scan?.checkedAt>=cutoff;
+      if(fresh)return [[id,{...value,...(!scanFresh?{scan:undefined}:{})}]];
+      return scanFresh?[[id,{scan:value.scan}]]:[];
+    }))};
   }
   return {read,publish,forRoster};
 }

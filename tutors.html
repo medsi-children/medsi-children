@@ -74,7 +74,7 @@
       function has(obj,method){return !!obj&&typeof obj[method]==='function'}
       function coreAvailable(){
         var t=window.MedsiOverlayTransport;
-        return has(t,'chats')&&has(t,'thread')&&has(t,'parents')&&has(t,'sendMessage')&&
+        return typeof window.MedsiStaffPermissions?.can==='function'&&has(t,'chats')&&has(t,'thread')&&has(t,'parents')&&has(t,'sendMessage')&&
           has(t,'reportSubmit')&&has(t,'reportStatus')&&
           has(window.MedsiChatOverlay,'create')&&has(window.MedsiEducatorOverlayChat,'mount')&&
           window.MedsiEducatorOverlayChat.__medsiNewChatWrapped===true&&
@@ -324,7 +324,7 @@
   <script defer src="/tutors/qr-code.js?v=20261005-1"></script>
   <script defer src="/tutors/report-clarify.js?v=20261110-single-question-2"></script>
   <script defer src="/tutors/full-web.js?v=20261130-role-matrix-1"></script>
-  <script defer src="/tutors/team-accounts.js?v=20261130-team-1"></script>
+  <script defer src="/tutors/team-accounts.js?v=20261130-role-matrix-1"></script>
   <script defer src="/tutors/page-scroll.js?v=20261129-polish-2"></script>
   <script defer src="/tutors/report-ui.js?v=20260907-1"></script>
   <script defer src="/tutors/chat-opening.js?v=20260907-1"></script>

@@ -370,7 +370,8 @@
   byId('medsiTabRoster').addEventListener('click',()=>showTab('roster'));
   function renderRaw(data){
     const root=byId('medsiRawPane');root.replaceChildren();
-    for(const kind of ['morning','evening','psychology']){
+    const kinds=permissions.can(staffRole,'therapyView')?['morning','evening']:['morning','evening','psychology'];
+    for(const kind of kinds){
       const entry=data.raw?.[kind]||{},card=textNode('article','medsi-raw-report medsi-raw-'+kind,'');
       const header=textNode('header','medsi-raw-header',''),heading=textNode('div','medsi-raw-heading','');
       const sym=textNode('span','medsi-raw-symbol','');
@@ -477,7 +478,9 @@
         }):null));
         block.append(section);
       }
-      pane.append(block);
+      const history=textNode('button','staff-report-history-open','История отчётов');history.type='button';
+      history.onclick=()=>window.MedsiStaffReportHistory?.openChild({childId:child.childId,phone10:view.phone10,childName:[child.childName,child.surname].filter(Boolean).join(' '),parentName:views.length>1?view.parentName:''});
+      block.append(history);pane.append(block);
     }
     if(!views.length)pane.append(textNode('p','medsi-reports-empty','Для ребёнка пока нет распределённых отчётов.'));
   }

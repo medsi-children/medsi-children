@@ -1,0 +1,54 @@
+.report-history-list{width:100%}
+.report-history-empty{padding:24px 18px;text-align:center;color:var(--muted);border:1px dashed var(--stroke2);border-radius:17px;background:rgba(255,255,255,.64)}
+.report-calendar{overflow:hidden;padding:18px;border:1px solid rgba(36,211,218,.23);border-radius:22px;background:rgba(255,255,255,.86);box-shadow:0 16px 40px rgba(75,100,130,.08);backdrop-filter:blur(16px);animation:reportCalendarIn .28s cubic-bezier(.2,.82,.24,1) both}
+.report-calendar-nav{display:grid;grid-template-columns:42px 1fr 42px;align-items:center;gap:12px;margin-bottom:16px}
+.report-calendar-title{text-align:center;color:var(--medsi-dark);font-size:1.12rem;line-height:1.25;font-weight:850}
+.report-calendar-arrow{appearance:none;width:42px;height:42px;padding:9px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;border:1.5px solid rgba(22,184,192,.28);background:#f1fcfd;color:#16aeb7;cursor:pointer;transition:transform .16s ease,background .18s ease,opacity .18s ease}
+.report-calendar-arrow svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+.report-calendar-arrow:not(:disabled):active{transform:scale(.92)}
+.report-calendar-arrow:disabled{opacity:.28;cursor:default}
+.report-calendar-weekdays,.report-calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.report-calendar-weekdays{margin-bottom:6px;color:#7e9aa0;font-size:.76rem;font-weight:800;text-align:center}
+.report-calendar-weekdays span{padding:4px 0}
+.report-calendar-day,.report-calendar-blank{min-width:0;aspect-ratio:1/1}
+.report-calendar-day{appearance:none;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:4px;border:1.5px solid transparent;border-radius:14px;background:transparent;color:#789299;font:inherit;cursor:default;transition:transform .16s ease,background .18s ease,border-color .18s ease,box-shadow .18s ease}
+.report-calendar-day:disabled{opacity:1}
+.report-calendar-day.has-reports{background:#f4fcfc;border-color:rgba(25,183,191,.24);color:var(--medsi-dark);cursor:pointer;box-shadow:0 6px 16px rgba(22,174,183,.07)}
+.report-calendar-day.has-reports:active{transform:scale(.94)}
+.report-calendar-day.has-reports:hover{background:#eafafa;border-color:rgba(21,174,183,.45)}
+.report-calendar-day.is-selected{background:#e2f8f6;border-color:#22bda9;box-shadow:0 0 0 3px rgba(34,189,169,.12)}
+.report-calendar-number{font-size:.88rem;line-height:1;font-weight:750}
+.report-calendar-marks{height:14px;display:flex;align-items:center;justify-content:center;gap:3px;color:#15aeb7}
+.report-calendar-marks svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.report-calendar-marks img{width:13px;height:13px;display:block}
+.report-history-overlay{position:fixed;z-index:1200;inset:0;padding:18px;display:flex;align-items:center;justify-content:center;background:rgba(17,66,74,.38);backdrop-filter:blur(10px);animation:screenIn .2s ease both}
+.report-history-modal-card{width:min(660px,100%);max-height:min(86dvh,780px);display:flex;flex-direction:column;gap:14px;padding:18px;border-radius:22px;background:#fff;border:1px solid rgba(36,211,218,.22);box-shadow:0 24px 70px rgba(17,66,74,.24)}
+.report-history-modal-head h2{margin:3px 0 0;font-size:1.24rem;line-height:1.2}
+.report-history-kind{display:inline-block;color:#169ca5;font-size:.82rem;font-weight:850}
+.report-history-day-reports{min-height:0;overflow:auto;display:grid;gap:12px;padding-right:2px}
+.report-history-day-report{overflow:hidden;border:1px solid rgba(36,211,218,.2);border-radius:17px;background:#fff}
+.report-history-day-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-bottom:1px solid rgba(36,211,218,.15);background:#f4fcfc}
+.report-history-day-kind{display:flex;align-items:center;gap:8px;color:var(--medsi-dark);font-size:.94rem;font-weight:850}
+.report-history-day-kind svg{width:20px;height:20px;fill:none;stroke:#16aeb7;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.report-history-day-kind img{width:20px;height:20px;display:block}
+.report-history-day-text{padding:15px 16px;white-space:pre-wrap;word-break:break-word;color:var(--fg);font-size:.96rem;line-height:1.55;user-select:text;-webkit-user-select:text}
+.report-history-modal-card>.btn{min-height:48px;padding:11px}
+@keyframes reportCalendarIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media(max-width:560px){.report-calendar{padding:12px 9px;border-radius:18px}.report-calendar-nav{grid-template-columns:38px 1fr 38px;gap:7px;margin-bottom:12px}.report-calendar-arrow{width:38px;height:38px}.report-calendar-weekdays,.report-calendar-grid{gap:3px}.report-calendar-day{min-height:43px;aspect-ratio:auto;border-radius:11px;padding:3px}.report-calendar-number{font-size:.82rem}.report-calendar-marks{height:12px;gap:2px}.report-calendar-marks svg,.report-calendar-marks img{width:11px;height:11px}.report-history-overlay{padding:10px}.report-history-modal-card{max-height:90dvh;padding:14px;border-radius:18px}.report-history-day-text{padding:13px 14px;font-size:.92rem}.report-history-day-head{padding:9px 10px}}
+@media(prefers-reduced-motion:reduce){.report-history-overlay,.report-calendar{animation:none}}
+
+/* Staff reader uses the same calendar and day snapshots as the parent panel. */
+.staff-report-history-open,.staff-report-action{display:block;width:100%;margin:12px 0 0;padding:13px;border:1px solid rgba(22,184,192,.25);border-radius:14px;color:var(--medsi-dark,#168c95);background:var(--medsi-soft,#e9f8f9);font:inherit;font-weight:750;cursor:pointer}
+.staff-report-dialog,.staff-report-day-dialog{box-sizing:border-box;width:min(94vw,660px);max-height:90dvh;padding:18px;border:1px solid var(--stroke,#dcebed);border-radius:22px;background:var(--panel,#fff);color:var(--fg,#11424a);box-shadow:0 24px 70px rgba(17,66,74,.24);overflow:auto;overscroll-behavior:contain}
+.staff-report-dialog::backdrop,.staff-report-day-dialog::backdrop{background:rgba(17,66,74,.38);backdrop-filter:blur(8px)}
+.staff-report-dialog header{display:flex;align-items:center;gap:12px;margin-bottom:16px}.staff-report-dialog h2{flex:1;margin:0;text-align:center;font-size:1.2rem;color:var(--medsi-dark,#168c95)}.staff-report-back{border:0;background:transparent;color:var(--medsi-dark,#168c95);font:inherit;font-size:1.45rem;padding:6px;cursor:pointer}.staff-report-subtitle{margin:-6px 0 14px;text-align:center;color:var(--muted);font-size:.87rem}
+.staff-therapy-text{padding:16px;border:1px solid var(--stroke,#dcebed);border-radius:17px;background:var(--panel,#fff);overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.65}
+.staff-report-date{margin:0 0 12px;color:var(--muted);font-size:.86rem;text-align:center}
+.staff-report-day-dialog .report-history-modal-head{margin-bottom:14px}.staff-report-day-dialog .report-history-day-reports{overflow:visible}
+.staff-report-day-dialog .report-copy-btn{display:grid;place-items:center;flex:none;width:36px;height:36px;padding:8px;border:0;border-radius:10px;background:var(--medsi-soft,#e9f8f9);color:var(--medsi-dark,#168c95);cursor:pointer}.staff-report-day-dialog .report-copy-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.staff-report-edit{width:100%;min-height:180px;box-sizing:border-box;padding:12px;border:1px solid var(--stroke,#dcebed);border-radius:12px;background:var(--bg,#f7fbfc);color:var(--fg,#11424a);font:inherit;line-height:1.5}
+html[data-staff-theme="night"] :is(.staff-report-dialog,.staff-report-day-dialog) :is(.report-calendar,.report-history-day-report,.report-history-day-head,.report-history-empty,.psych-intro){background:var(--panel);border-color:var(--stroke)}
+html[data-staff-theme="night"] :is(.staff-report-dialog,.staff-report-day-dialog) :is(.psych-report,.psych-intro-value,.psych-paragraph,.psych-list li,.psych-subsection p){color:var(--fg)}
+html[data-staff-theme="night"] :is(.staff-report-dialog,.staff-report-day-dialog) .psych-subsection{background:var(--medsi-soft)}
+html[data-staff-theme="night"] :is(.staff-report-dialog,.staff-report-day-dialog) :is(.report-calendar-day.has-reports,.report-calendar-arrow){background:var(--medsi-soft);color:var(--medsi-dark)}
+@media(max-width:560px){.staff-report-dialog,.staff-report-day-dialog{padding:14px;width:calc(100vw - 20px);max-height:92dvh;border-radius:18px}.staff-therapy-text{padding:12px}}

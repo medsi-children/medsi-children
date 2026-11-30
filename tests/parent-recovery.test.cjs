@@ -401,6 +401,7 @@ test('educator startup keeps chat and report prerequisites mandatory, passive ma
     let n=0,reloads=0,launches=0;
     const stub=()=>{},window={
       addEventListener:(type,fn)=>{events[type]=fn},
+      MedsiStaffPermissions:require('../tutors/staff-permissions.js'),
       MedsiOverlayTransport:{chats:stub,thread:stub,parents:stub,sendMessage:stub,reportSubmit:stub,reportStatus:stub},
       MedsiChatOverlay:{create:stub},MedsiEducatorOverlayChat:{mount:stub,__medsiNewChatWrapped:true},
       MedsiReportValidation:{validate:stub},MedsiReportClarifier:{prepare:stub},
@@ -425,7 +426,7 @@ test('educator startup keeps chat and report prerequisites mandatory, passive ma
   assert.equal(healthy.classes.has('hidden'),true);
   assert.ok(![...healthy.timers.values()].some(t=>t.ms===500));
   healthy.events.online();assert.equal(healthy.reloads,0);assert.equal(healthy.launches,1);
-  for(const missing of ['MedsiOverlayTransport','MedsiReportValidation','MedsiReportClarifier','MedsiEducatorOverlayChat']){
+  for(const missing of ['MedsiStaffPermissions','MedsiOverlayTransport','MedsiReportValidation','MedsiReportClarifier','MedsiEducatorOverlayChat']){
     const broken=harness();delete broken.window[missing];broken.open();
     assert.equal(broken.launches,0);assert.equal(broken.classes.has('hidden'),true);
     broken.run(1500);assert.equal(broken.reloads,1);

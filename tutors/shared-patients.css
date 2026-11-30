@@ -152,3 +152,7 @@ body[data-screen="screenPatients"] {overflow:hidden}
 /* Keep the patient shortcut's touch target stable and allow ordinary scrolling. */
 :is(#tutorPatientsOpen,#doctorPatients){touch-action:manipulation}
 @media(hover:none) and (pointer:coarse){#screenChoose :is(#tutorPatientsOpen,#doctorPatients):active{transform:none!important}}
+
+.patient-source-toggle.patient-sync-warning{border:2px solid #e6a14e;background:#fff3df;color:#9e5d18;box-shadow:0 0 0 2px #e6a14e25}
+.patient-sync-panel{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border:1px solid #e4b776;border-radius:14px;background:#fff5e5;color:#704a1c}
+.patient-sync-panel.hidden{display:none!important}.patient-sync-copy{flex:1;min-width:0}.patient-sync-copy strong{font-size:13px}.patient-sync-reason{font-size:13px;line-height:1.45;margin:5px 0}.patient-sync-copy small{font-size:11px;color:inherit;opacity:.8}.patient-sync-retry{flex:none;color:inherit;background:transparent;border-color:currentColor}

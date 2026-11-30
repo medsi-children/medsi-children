@@ -211,8 +211,8 @@ test('Greenwood contacts require explicit episode-specific verified links',async
 });
 test('doctor routes require authorization; doctor cookie cannot publish psychotherapy',async t=>{
   const calls=[];
-  const service={sessions:{verifyWorker:async token=>token==='synthetic-psychologist'?{role:'psychologist'}:token==='synthetic-admin'?{role:'administrator'}:null},doctorsRoster:{list:async()=>[]},reports:{submit:async opts=>calls.push(opts)},
-    doctorsPlans:{diagnostics:()=>({mode:'read-only',counters:{patients:0}})}};
+  const service={sessions:{verifyWorker:async token=>token==='synthetic-psychologist'?{role:'psychologist'}:token==='synthetic-admin'?{role:'administrator'}:null},doctorsRoster:{list:async()=>[{id:'synthetic',diskWriteStatus:'needsReview',syncIssue:{reason:'noPlan'}}]},reports:{submit:async opts=>calls.push(opts)},
+    doctorsPlans:{diagnostics:()=>({mode:'read-only',counters:{patients:0}}),retry:async id=>({ok:true,id})}};
   const app=express();
   app.use('/doctors/api',createDoctorsRouter(service,{NEXT_TUTOR_LOGIN:'test',NEXT_TUTOR_PASSWORD:'test-pass',
     NEXT_SESSION_SECRET:'synthetic-key-that-is-more-than-32-characters',DOCTORS_LOCAL_HTTP:'1'}));
@@ -229,6 +229,11 @@ test('doctor routes require authorization; doctor cookie cannot publish psychoth
   const patientResponse=await fetch(base+'/patients',{headers:{cookie}});
   assert.equal(patientResponse.status,200);
   assert.equal(patientResponse.headers.get('cache-control'),'no-store');
+  assert.deepEqual((await patientResponse.json()).patients,[{id:'synthetic'}]);
+  const adminHeaders={'X-Medsi-Chat-Session':'synthetic-admin','content-type':'application/json'};
+  assert.equal((await (await fetch(base+'/patients',{headers:adminHeaders})).json()).patients[0].syncIssue.reason,'noPlan');
+  assert.equal((await fetch(base+'/discharge-retry',{method:'POST',headers:{cookie,'content-type':'application/json'},body:'{}'})).status,403);
+  assert.equal((await fetch(base+'/discharge-retry',{method:'POST',headers:adminHeaders,body:JSON.stringify({patientId:'synthetic'})})).status,200);
   const diagnostics=await fetch(base+'/diagnostics',{headers:{cookie}});
   assert.equal(diagnostics.headers.get('cache-control'),'no-store');
   assert.deepEqual(await diagnostics.json(),{ok:true,sync:{mode:'read-only',counters:{patients:0}}});
@@ -829,6 +834,13 @@ test('doctor edit writes verified folder and root plans, ignores older and unrel
   const fourth=create();await fourth.scanner.start();fourth.scanner.stop();
   assert.equal(writes.length,3,'independent edit prevents all further writes');
   assert.equal((await fourth.local.dates(id,patient)).diskWriteStatus,'conflict');
+  assert.equal((await fourth.local.dates(id,patient,undefined,true)).syncIssue.reason,'dateChanged');
+  // With the old baseline restored, conflict recovery is safe without a new edit.
+  records.set(final,book('01.02.2024-21.02.2024'));
+  const recovered=create();await recovered.scanner.start();recovered.scanner.stop();
+  const recoveredAgain=create();await recoveredAgain.scanner.start();recoveredAgain.scanner.stop();
+  assert.equal((await recoveredAgain.local.dates(id,patient,undefined,true)).diskWriteStatus,'synced');
+  assert.equal((await recoveredAgain.local.dates(id,patient,undefined,true)).syncIssue,undefined);
 });
 
 test('backfill migrates only saved current local dates and rebases unrelated workbook changes',{
@@ -909,6 +921,22 @@ test('backfill migrates only saved current local dates and rebases unrelated wor
   assert.equal((await conflict.local.dates(id,patient)).diskWriteStatus,'conflict');
   assert.equal(writes.length,6);
   await cycle('backfill');assert.equal(writes.length,6,'real date conflicts require explicit confirmation');
+  // Existing queued date when the plan has not yet been created.
+  disk.list=async path=>path===root?[]:[];
+  const noFolder=await cycle('backfill');
+  const noFolderDate=await noFolder.local.dates(id,patient,await noFolder.local.readDiskDisplay([patient]),true);
+  assert.equal(noFolderDate.syncIssue.reason,'noFolder');
+  assert.equal((await noFolder.local.enqueue(id,'2024-02-28',noFolderDate.revision)).ok,true);
+  disk.list=async path=>path===root?[dir(folder)]:[];
+  const noPlan=await cycle('backfill');
+  assert.equal((await noPlan.local.dates(id,patient,undefined,true)).syncIssue.reason,'noPlan');
+  disk.list=originalList;
+  const retry=await cycle('backfill');
+  assert.equal(retry.scanner.diagnostics().issues.writeQueuedAgain,1);
+  const afterRetry=await cycle('backfill');
+  assert.equal((await afterRetry.local.dates(id,patient,undefined,true)).diskWriteStatus,'synced');
+  assert.equal(readPlanDates(records.get(final)).discharge,'2024-02-28');
+  assert.equal((await afterRetry.local.dates(id,patient,undefined,true)).syncIssue,undefined);
 });
 
 test('display keeps its last complete Disk dates across failures and restarts without reusing write targets',{

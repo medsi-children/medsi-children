@@ -36,12 +36,21 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
       revision:createHash('sha256').update(JSON.stringify([patient.id,admission,registry,verified,candidate,plan?.status||null,livePlan?.writeReady?livePlan.targets:[],row?.id||null,writeStatus])).digest('hex'),
       syncConflict:false,editable:Boolean(patient.registry&&admission)};
   }
-  async function dates(id,patient,diskDisplay){
+  async function dates(id,patient,diskDisplay,includeSyncDiagnostics=false){
     if(!patient?.registry)return {admission:null,discharge:null,editable:false,syncConflict:false};
     await prepare();
     const row=await latest(sql,id);
-    return view({...patient,id},row,await writer?.status(sql,row?.id),diskDisplay,
-      diskRead?.get(id,patient.episode,diskDisplay?.key));
+    const live=diskRead?.get(id,patient.episode,diskDisplay?.key),status=await writer?.status(sql,row?.id);
+    const result=view({...patient,id},row,status,diskDisplay,live);
+    if(includeSyncDiagnostics&&result.dischargeSource==='doctor'&&status!=='synced'){
+      const job=await writer?.detail?.(sql,row?.id),failure=diskRead?.failure?.();
+      const reason=!writer?.enabled?(diskRead?.disabledReason?.()||'writeDisabled'):job?.reason==='writeScopeChanged'?'writeScopeChanged':
+        failure?.reason||live?.writeError||live?.reason||job?.reason||
+        (['fileChanged','registryChanged'].includes(live?.writeResult)?live.writeResult:null)||
+        (!writer?.backfillEnabled&&!job?'backfillDisabled':status==='conflict'?'conflictUnknown':'checking');
+      result.syncIssue={reason,checkedAt:failure?.checkedAt|| (live?.checkedAt?new Date(live.checkedAt).toISOString():null),checking:diskRead?.syncState?.(id)==='checking',retryable:Boolean(writer?.enabled&&diskRead?.diagnostics().enabled)};
+    }
+    return result;
   }
   async function enqueue(id,date,revision){
     if(typeof id!=='string'||!validIsoDate(date)||typeof revision!=='string')
@@ -72,7 +81,16 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
       return {ok:true};
     });
   }
-  return {dates,enqueue,readDiskDisplay:patients=>diskRead?.readDisplay?.(patients),diagnostics:()=>({mode:writer?.enabled?'google-disk-write-local':diskRead?'google-disk-read-local':'google-local',
+  async function retry(id){
+    if(typeof id!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(id))return {ok:false,status:400,message:'Некорректный пациент.'};
+    if(!writer?.enabled)return {ok:false,status:409,message:'Запись на Яндекс Диск отключена.'};
+    const patient=(await listPatients({fresh:true})).find(p=>p.id===id);
+    await prepare();const row=patient&&await latest(sql,id);
+    if(!patient?.registry||!row||row.admission!==patient.episode||!validIsoDate(row.desired)||row.desired<patient.episode)return {ok:false,status:404,message:'Нет актуальной даты для синхронизации.'};
+    if(await writer.status(sql,row.id)==='synced')return {ok:true};
+    return diskRead.retry(id)?{ok:true,queued:true}:{ok:false,status:503,message:'Яндекс Диск временно недоступен.'};
+  }
+  return {dates,enqueue,retry,readDiskDisplay:patients=>diskRead?.readDisplay?.(patients),diagnostics:()=>({mode:writer?.enabled?'google-disk-write-local':diskRead?'google-disk-read-local':'google-local',
     diskEnabled:Boolean(diskRead?.diagnostics().enabled),registryConfigured:greenwood.configured,
     ...greenwood.diagnostics(),...(diskRead?{disk:diskRead.diagnostics()}: {})})};
 }

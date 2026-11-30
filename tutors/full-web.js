@@ -384,6 +384,7 @@
     if(!patientPanel&&window.MedsiPatients){
       patientPanel=window.MedsiPatients.mount({
         canEdit:window.MedsiStaffPermissions.can(staffRole,'discharge'),
+        canDiagnose:administrator&&!staffPreview,
         onSnapshot:rows=>wardCalendar?.setPatients(rows),
         request:async(path,{body}={})=>{
           if(!educator)return MedsiOverlayTransport.request(await ensureD1Fresh(),'/doctors/api'+path,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:undefined,false);

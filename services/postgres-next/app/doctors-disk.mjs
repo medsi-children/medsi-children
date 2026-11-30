@@ -138,8 +138,10 @@ export function createDoctorsDisk(token, request=fetch, {writeRoot=null,allowRoo
     async upload(path,bytes){
       if(!(allowRootPlans?allowedSmartPlanWritePath(writeRoot,path):allowedPlanWritePath(writeRoot,path)))throw new Error('Disk upload outside authorized plan root');
       const url=await link('/upload',{path,overwrite:'true'});
-      const response=await request(url,{method:'PUT',body:bytes,redirect:'error',signal:AbortSignal.timeout(15000)});
-      if (!response.ok)throw new Error('Disk upload failed');
+      let response;
+      try{response=await request(url,{method:'PUT',body:bytes,redirect:'error',signal:AbortSignal.timeout(15000)});}
+      catch{throw transferError('uploadNetwork');}
+      if (!response.ok)throw transferError('upload_'+httpCode(response.status));
     }
   };
 }

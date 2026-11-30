@@ -148,6 +148,12 @@
       root.append(card);
     }
   }
+  // Compare exact displayed text independently for each report kind, never across children.
+  function groupChildReports(views,kind){
+    const groups=new Map();
+    for(const view of views){const current=view.reports?.[kind]||'';if(!groups.has(current))groups.set(current,[]);groups.get(current).push(view);}
+    return [...groups].map(([current,members])=>({current,members}));
+  }
   let childPageIndex=0;
   function renderChildren(data){
     const pane=byId('medsiChildrenPane');pane.replaceChildren();
@@ -170,7 +176,6 @@
     const details=textNode('div','medsi-child-deck-details','');
     const detailIcon={
       parent:icon('<circle cx="12" cy="7" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>'),
-      child:icon('<circle cx="12" cy="12" r="8"/><path d="M9 11h.01M15 11h.01M9 15c2 2 4 2 6 0"/>'),
       phone:icon('<path d="M7 3 4 5c-1 2 2 8 6 12s10 7 12 6l2-3-6-4-3 3c-4-2-7-5-9-9l3-3-2-4Z"/>')
     };
     const detailRow=(symbol,label,value)=>{
@@ -183,21 +188,21 @@
     };
     const linkedParents=Array.isArray(child.parents)?child.parents:[];
     for(const parent of linkedParents){
-      details.append(detailRow('parent',parent.relationship||'Родитель',String(parent.parentName||'').trim().split(/\s+/u)[0]||'—'));
-      if(parent.phone)details.append(detailRow('phone','',parent.phone));
+      const group=textNode('div','medsi-child-deck-parent','');
+      group.append(detailRow('parent',parent.relationship||'Родитель',String(parent.parentName||'').trim().split(/\s+/u)[0]||'—'));
+      if(parent.phone)group.append(detailRow('phone','',parent.phone));
+      details.append(group);
     }
-    details.append(detailRow('child','Ребёнок:',child.childName||'—'));
     if(!linkedParents.length)details.append(detailRow('parent','','Родитель не привязан'));
     identity.append(details);
     navigation.append(previous,identity,next);
     pane.append(navigation);
     pane.append(textNode('p','medsi-child-deck-progress',(childPageIndex+1)+' / '+children.length));
     const views=Array.isArray(child.parentViews)?child.parentViews:[];
-    for(const view of views){
+    if(views.length){
       const block=textNode('article','medsi-child-deck-reports','');
-      if(views.length>1)block.append(textNode('h4','medsi-view-parent',String(view.parentName||'').trim().split(/\s+/u)[0]||view.phone||'Родитель'));
       for(const kind of ['morning','evening']){
-        const current=view.reports?.[kind]||'';
+        const groups=groupChildReports(views,kind);
         const section=textNode('section','medsi-child-report-section medsi-child-report-section-'+kind,'');
         const heading=textNode('h5','medsi-child-report-pill',''),symbol=textNode('span','medsi-child-report-pill-icon','');
         symbol.innerHTML=kind==='morning'
@@ -205,7 +210,10 @@
           :icon('<path d="M20.5 15.5A9 9 0 0 1 8.5 3.5a9 9 0 1 0 12 12Z"/>');
         heading.append(symbol,document.createTextNode(reportTypeLabel(kind)));
         section.append(heading);
-        section.append(inlineReport(current,reportTypeLabel(kind),''));
+        for(const {current,members} of groups){
+          if(groups.length>1)section.append(textNode('h4','medsi-view-parent',members.map(view=>String(view.parentName||'').trim()||view.phone||'Родитель').join(' · ')));
+          section.append(inlineReport(current,reportTypeLabel(kind),''));
+        }
         block.append(section);
       }
       pane.append(block);

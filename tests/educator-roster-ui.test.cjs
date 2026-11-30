@@ -29,8 +29,8 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.doesNotMatch(css,/dark layered Settings tiles/);
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
-  assert.match(html,/next-settings\.css\?v=20261130-team-1/);
-  assert.match(html,/next-settings\.js\?v=20261130-history-1/);
+  assert.match(html,/next-settings\.css\?v=20261130-child-report-group-1/);
+  assert.match(html,/next-settings\.js\?v=20261130-child-report-group-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -354,7 +354,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261130-history-1/);
+  assert.match(html,/next-settings\.js\?v=20261130-child-report-group-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -913,4 +913,18 @@ test('shared calendar exposes optional multiline event descriptions safely',()=>
    assert.match(read(html),/ward-calendar\.css\?v=20261130-event-description-1/);
    assert.match(read(html),/ward-calendar\.js\?v=20261130-event-description-1/);
  }
+});
+
+test('child report cards group identical texts per kind, retain differences and separate parent details',()=>{
+ for(const source of ['tutors/next-settings.js','doctors/reports.js']){
+  const js=read(source),start=js.indexOf('  function groupChildReports('),end=js.indexOf('  let childPageIndex',start);
+  const group=new Function(js.slice(start,end)+';return groupChildReports;')();
+  const views=[{phone10:'9000000001',reports:{morning:'Same',evening:'First'}},{phone10:'9000000002',reports:{morning:'Same',evening:'Second'}}];
+  assert.deepEqual(group(views,'morning'),[{current:'Same',members:views}]);
+  assert.equal(group(views,'evening').length,2);
+  assert.equal(group([...views,{reports:{morning:''}}],'morning').length,2);
+  assert.doesNotMatch(js,/detailRow\('child','Ребёнок:'/);
+  assert.match(js,/medsi-child-deck-parent/);
+ }
+ assert.match(read('tutors/next-settings.js'),/phone10s:members\.map/);
 });

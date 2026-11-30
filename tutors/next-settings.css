@@ -524,3 +524,8 @@ html[data-staff-role="doctor"] .medsi-reports-switch{grid-template-columns:repea
 
 /* Logout remains last; the other role-specific cards keep their original colors. */
 .medsi-settings-next #medsiLogoutCard{order:99}
+
+/* Keep each parent's name and phone together, with a little breathing room between parents. */
+.medsi-child-deck-parent{display:grid;min-width:0;gap:inherit}
+.medsi-child-deck-parent+.medsi-child-deck-parent{margin-top:5px}
+.medsi-child-report-section .medsi-view-parent:not(:first-child){margin-top:8px;margin-bottom:4px}

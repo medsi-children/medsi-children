@@ -1,6 +1,6 @@
 (()=>{
   'use strict';
-  if(window.MedsiStaffRole!=='administrator')return;
+  if(!window.MedsiStaffPermissions.can(window.MedsiStaffRole,'accounts'))return;
   const trigger=document.getElementById('staffAccountsOpen');if(!trigger)return;
   trigger.hidden=false;
   const names={educator:'Воспитатели',doctor:'Врачи',psychologist:'Психологи',director:'Директор',administrator:'Администратор'};

@@ -122,7 +122,7 @@ export function wrapTeamSessions(base,{store,authEnv},env,{now=Date.now}={}){
     if(claims)return claims.role===role?renewTeam(token):{ok:false};
     return await legacyAllowed()?base.renewStaff(role,token):{ok:false};
   };
-  async function administrator(token){const claims=await verifyWorker(token);if(claims?.role!=='administrator'||claims.preview)throw Error('Unauthorized.');}
+  async function administrator(token){const claims=await verifyWorker(token);if(!permissions.can(claims?.role,'accounts')||claims.preview)throw Error('Unauthorized.');}
   async function teamProfiles(token){await administrator(token);const s=await store.read();return {ok:true,legacyEnabled:s.legacyEnabled,legacyCaptured:!!s.legacyCipher,reserveConfigured:!!reserveVersion(),profiles:profiles.map(profile=>({profile,login:s.profiles[profile]?.login||'',enabled:!!s.profiles[profile]?.enabled}))}}
   async function teamProfileSave(token,body){
     await administrator(token);

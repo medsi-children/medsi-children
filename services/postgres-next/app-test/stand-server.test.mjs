@@ -561,7 +561,7 @@ test('staff push controls authorize each staff role without granting parent or p
 });
 
 
-test('every staff role can clarify and submit all three new report kinds without expanding archive edits',async()=>{
+test('staff can clarify and submit only authorized report kinds without expanding archive edits',async()=>{
  const services=fakeServices(),calls=[];
  services.sessions.verifyWorker=async token=>['educator','doctor','psychologist','administrator','parent'].includes(token)?{role:token}:token==='preview'?{role:'doctor',preview:true}:null;
  services.reports={preview:async input=>{calls.push(['preview',input]);return {ok:true}},submit:async input=>{calls.push(['submit',input]);return {ok:true,status:'published'}}};
@@ -570,15 +570,38 @@ test('every staff role can clarify and submit all three new report kinds without
  try{
   for(const role of ['educator','doctor','psychologist','administrator'])for(const reportType of ['morning','evening','psychology']){
    const payload={reportType,text:'synthetic',submissionId:'synthetic_'+role+'_'+reportType};
-   assert.equal((await post('report-clarify',role,payload)).status,200);
-   assert.equal((await post('report-submit',role,payload)).status,200);
-   assert.equal(calls.at(-1)[1].kind,reportType);assert.ok(calls.at(-1)[1].authorId.startsWith(role+'_'));
+   const allowed=['educator','administrator'].includes(role)||reportType==='psychology';
+   assert.equal((await post('report-clarify',role,payload)).status,allowed?200:403);
+   assert.equal((await post('report-submit',role,payload)).status,allowed?200:403);
+   if(allowed){assert.equal(calls.at(-1)[1].kind,reportType);assert.ok(calls.at(-1)[1].authorId.startsWith(role+'_'));}
   }
-  assert.equal(calls.length,24);
+  assert.equal(calls.length,16);
   for(const role of ['parent','preview','invalid'])for(const route of ['report-clarify','report-submit'])assert.equal((await post(route,role,{reportType:'morning'})).status,401);
   assert.equal((await post('admin/reports/raw','doctor',{kind:'morning',publicationId:'synthetic'})).status,403);
   assert.equal((await post('admin/reports/raw','psychologist',{kind:'evening',publicationId:'synthetic'})).status,403);
   assert.equal((await post('report-clarify','doctor',{reportType:'morning',publicationId:'synthetic'})).status,403);
-  assert.equal(calls.length,24);
+  assert.equal(calls.length,16);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});
+
+test('hidden staff features reject direct API requests before reaching clinical services',async()=>{
+ const services=fakeServices(),calls=[];
+ services.sessions.verifyWorker=async token=>token==='director'?{role:'doctor',teamProfile:'director'}:['educator','doctor','psychologist','administrator'].includes(token)?{role:token}:null;
+ const called=name=>async()=>{calls.push(name);return {ok:true}};
+ services.chatOperations={listChats:called('chats'),thread:called('thread'),markRead:called('read'),pin:called('pin'),mutate:called('mutate'),listParents:called('phones')};
+ services.chatStore={send:called('send')};services.dashboard={readForEducator:called('archive')};
+ services.parentDirectory={list:called('directory')};services.roster={list:called('roster')};
+ services.doctorsRoster={list:async()=>[]};
+ const app=createNextStandApp(services,{env}),server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));const base='http://127.0.0.1:'+server.address().port;
+ const call=(role,route,body)=>fetch(base+route,{method:body?'POST':'GET',headers:{'X-Medsi-Chat-Session':role,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+ try{
+  for(const role of ['doctor','director','psychologist']){
+   const before=calls.length;
+   for(const [route,body] of [['/lab/chats'],['/lab/threads/9000000001'],['/lab/messages',{phone:'9000000001',text:'synthetic'}],['/lab/read/9000000001',{}],['/lab/unread/9000000001',{}],['/lab/pin/9000000001',{}],['/lab/edit/synthetic',{}],['/lab/reaction/synthetic',{}],['/lab/delete/synthetic',{}],['/lab/admin/roster']])assert.equal((await call(role,route,body)).status,403,role+' '+route);
+   assert.equal(calls.length,before);
+   assert.equal((await call(role,'/lab/parents')).status,200);
+   for(const route of ['/lab/admin/reports/dashboard','/lab/admin/parent-directory','/doctors/api/reports','/doctors/api/parent-directory'])assert.equal((await call(role,route)).status,role==='psychologist'?403:200,role+' '+route);
+  }
+  for(const role of ['educator','administrator'])assert.equal((await call(role,'/lab/chats')).status,200);
  }finally{await new Promise(resolve=>server.close(resolve));}
 });

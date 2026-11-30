@@ -209,7 +209,7 @@ test('Greenwood contacts require explicit episode-specific verified links',async
   const duplicate=createDoctorsRoster(sql,{...env,DOCTORS_VERIFIED_CONTACT_LINKS:JSON.stringify([[patient.id,bot.id],[patient.id,bot.id]])},{greenwood});
   assert.deepEqual((await duplicate.list())[0].parents,[]);
 });
-test('doctor routes require authorization and all authorized specialists can publish psychotherapy',async t=>{
+test('doctor routes require authorization; doctor cookie cannot publish psychotherapy',async t=>{
   const calls=[];
   const service={sessions:{verifyWorker:async token=>token==='synthetic-psychologist'?{role:'psychologist'}:token==='synthetic-admin'?{role:'administrator'}:null},doctorsRoster:{list:async()=>[]},reports:{submit:async opts=>calls.push(opts)},
     doctorsPlans:{diagnostics:()=>({mode:'read-only',counters:{patients:0}})}};
@@ -235,8 +235,8 @@ test('doctor routes require authorization and all authorized specialists can pub
   assert.equal((await fetch(base+'/parent-directory/import',{method:'POST',headers:{cookie,'content-type':'application/json'},body:'{}'})).status,404);
   const publication=await fetch(base+'/psychology',{method:'POST',headers:{cookie,'content-type':'application/json'},
     body:JSON.stringify({text:'Синтетический отчёт',submissionId:'report_fixture',reportType:'morning'})});
-  assert.equal(publication.status,200);
-  assert.equal(calls[0].kind,'psychology');assert.equal(calls[0].authorId,'doctor');
+  assert.equal(publication.status,403);
+  assert.equal(calls.length,0);
   for(const [token,role] of [['synthetic-psychologist','psychologist'],['synthetic-admin','administrator']]){
     const result=await fetch(base+'/psychology',{method:'POST',headers:{'X-Medsi-Chat-Session':token,'content-type':'application/json'},body:JSON.stringify({text:'Синтетический отчёт',submissionId:'report_fixture_'+role,reportType:'morning'})});
     assert.equal(result.status,200);

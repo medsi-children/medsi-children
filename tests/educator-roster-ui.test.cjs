@@ -30,7 +30,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
   assert.match(html,/next-settings\.css\?v=20261130-team-1/);
-  assert.match(html,/next-settings\.js\?v=20261130-role-matrix-1/);
+  assert.match(html,/next-settings\.js\?v=20261130-history-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -354,7 +354,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261130-role-matrix-1/);
+  assert.match(html,/next-settings\.js\?v=20261130-history-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -658,7 +658,7 @@ test('staff report cards open only the existing submission forms authorized for 
   const permissions=require('../tutors/staff-permissions.js');
   const open=new Function('window','staffRole','$','scheduleD1Warm','setScreen',fragment+';return openReport')({MedsiStaffPermissions:permissions},staffRole,get,()=>{},(...args)=>screens.push(args));
   for(const kind of ['morning','evening','psychology']){const before=screens.length;open(kind);const allowed=permissions.canSubmitReport(staffRole,kind);assert.equal(screens.length,before+Number(allowed));if(allowed){assert.equal(get('btnSend').dataset.type,kind);assert.equal(screens.at(-1)[0],'screenForm');}}
-  assert.equal(screens.length,['educator','administrator'].includes(staffRole)?3:1);
+  assert.equal(screens.length,['educator','administrator'].includes(staffRole)?3:staffRole==='psychologist'?1:0);
  }
  assert.doesNotMatch(source,/Посмотреть отчёт\./);
 });
@@ -870,4 +870,12 @@ test('shared role matrix is identical for browser and server and defaults to no 
  new Function('window','module',read('tutors/staff-permissions.js'))(window,undefined);
  for(const role of ['educator','doctor','psychologist','director','administrator','parent','unknown'])for(const feature of ['calendar','patients','discharge','phones','chats','dailyReports','therapy','archive','directory','manage','accounts','unknown'])assert.equal(window.MedsiStaffPermissions.can(role,feature),permissions.can(role,feature));
  assert.equal(permissions.can('director','chats'),false);assert.equal(permissions.can('director','accounts'),false);assert.equal(permissions.can('director','archive'),true);assert.equal(permissions.can('psychologist','archive'),false);assert.equal(permissions.can('parent','calendar'),false);assert.equal(permissions.can('constructor','chats'),false);
+});
+
+test('staff therapy reader and child history use parent formatting and role capabilities',()=>{
+ const p=require('../tutors/staff-permissions.js'),html=read('tutors.html'),main=read('tutors/full-web.js'),library=read('tutors/next-settings.js'),history=read('tutors/staff-report-history.js');
+ for(const role of ['doctor','director']){assert.equal(p.can(role,'therapyView'),true);assert.equal(p.canSubmitReport(role,'psychology'),false);}
+ assert.equal(p.can('administrator','therapyView'),true);assert.equal(p.canSubmitReport('administrator','psychology'),true);assert.equal(p.canSubmitReport('psychologist','psychology'),true);assert.equal(p.can('psychologist','therapyView'),false);
+ assert.match(html,/parents\/psychology-format\.js/);assert.match(main,/btnPsychology'\)\.addEventListener\('click',openTherapy\)/);assert.match(library,/История отчётов/);assert.match(library,/therapyView'\)\?\['morning','evening'\]/);
+ assert.match(history,/MedsiPsychologyFormatter\.render/);assert.match(history,/child-report-history/);assert.match(history,/staff\/therapy\/history/);assert.match(history,/report-calendar-day/);
 });

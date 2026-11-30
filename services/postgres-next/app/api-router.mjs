@@ -161,8 +161,10 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     return result.ok?result:res.status(404).json({ok:false,message:'Ребёнок или профиль не найден.'});
   }));
   router.get('/staff/therapy/current',run(async(req,res)=>{
-    if(!await allowed(req,res,'therapyView'))return;
-    return dashboard.therapyCurrent();
+    const auth=await allowed(req,res,'therapyView');if(!auth)return;
+    const result=await dashboard.therapyCurrent();
+    if(result.report&&!permissions.canEditReport(auth.role,'psychology')){const {rawText,...report}=result.report;return {...result,report};}
+    return result;
   }));
   router.get('/staff/therapy/history',run(async(req,res)=>{
     if(!await allowed(req,res,'therapyView'))return;

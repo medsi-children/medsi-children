@@ -117,7 +117,7 @@ test('specialist API retains authorized therapy publication and denies hidden op
    assert.equal((await req(role,'admin/reports/dashboard')).status,role==='doctor'?200:403);
    for(const path of ['parent-delete','admin/roster/edit','admin/reports/edit','broadcast/send','parent-preview'])assert.equal((await req(role,path,{})).status,401,path);
    assert.equal((await req(role,'admin/name-variants')).status,401);
-   for(const reportType of ['morning','evening','psychology'])assert.equal((await req(role,'report-submit',{reportType,text:'synthetic'})).status,reportType==='psychology'?200:403);
+   for(const reportType of ['morning','evening','psychology'])assert.equal((await req(role,'report-submit',{reportType,text:'synthetic'})).status,role==='psychologist'&&reportType==='psychology'?200:403);
    assert.equal((await req(role,'admin/reports/raw',{kind:'evening',text:'synthetic'})).status,403);
    const sent=await req(role,'messages',{phone:'9000000001',side:'educator',senderRole:'educator',type:'text',text:'synthetic',clientMessageId:'synthetic-0001'});
    assert.equal(sent.status,403);

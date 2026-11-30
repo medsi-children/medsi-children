@@ -461,8 +461,25 @@ test('embedded parent preview keeps the staff document and fails closed without 
  env.ctx.window.parent={};
  env.ctx.sessionStorage={getItem:()=>null};
  env.ctx.document.body.append=()=>{};
+ const card=env.ctx.document.getElementById('appCard'),classes=new Set();card.classList.add=name=>classes.add(name);card.classList.contains=name=>classes.has(name);
  vm.runInContext(fs.readFileSync(path.join(root,'parents/full-web.js'),'utf8'),env.ctx);
  assert.equal(env.ctx.window.MedsiParentApp.ready,true);
  assert.equal(env.elements.get('appCard').classList.contains('hidden'),true);
  assert.equal(env.storage.get('medsi_parent_auth_session_v1'),'existing-parent-session');
+});
+
+test('embedded parent preview uses only the dedicated grant without changing parent storage',async()=>{
+ const env=environment(()=>new Promise(()=>{}));
+ env.storage.set('medsi_parent_phone','9990000011');env.storage.set('medsi_parent_auth_session_v1','existing-session');
+ const before=[...env.storage];
+ const grant={phone:'9991112233',parentSession:'preview-session',parentName:'Тестовый родитель',childName:'Тестовый ребёнок',expiresAt:Date.now()+900000};
+ env.ctx.window.location={search:'?staffParentPreview=1',origin:'https://example.test'};
+ env.ctx.window.parent={postMessage(){}};
+ env.ctx.sessionStorage={getItem:key=>{assert.equal(key,'medsi_staff_parent_preview_v1');return JSON.stringify(grant)}};
+ const create=env.ctx.document.createElement;env.ctx.document.createElement=()=>({...create(),querySelector:()=>({})});
+ const source=fs.readFileSync(path.join(root,'parents/full-web.js'),'utf8').replace('  boot();','  window.audit={warmD1};boot();');
+ vm.runInContext(source,env.ctx);
+ assert.equal(env.ctx.document.body.dataset.screen,'screenChoose');
+ assert.equal((await env.ctx.window.audit.warmD1()).token,grant.parentSession);
+ assert.deepEqual([...env.storage],before);
 });

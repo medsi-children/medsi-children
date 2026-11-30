@@ -51,27 +51,33 @@ async function hashPassword(password){const salt=randomBytes(16),hash=await deri
 async function checkPassword(password,encoded){if(typeof encoded!=='string'||typeof password!=='string'||password.length>256)return false;const [salt,hash]=encoded.split('.');if(!salt||!hash)return false;const expected=Buffer.from(hash,'base64url'),actual=await derive(password,Buffer.from(salt,'base64url'),64);return expected.length===actual.length&&timingSafeEqual(expected,actual)}
 export function wrapTeamSessions(base,{store,authEnv},env,{now=Date.now}={}){
   const secret=env.NEXT_SESSION_SECRET;
-  const reserveVersion=()=>validReserve(env)?createHmac('sha256',secret).update(JSON.stringify(['team-reserve-v1',env.ADMINISTRATOR_LOGIN,env.ADMINISTRATOR_PASSWORD])).digest('base64url'):'';
+  const reserveVersion=()=>validReserve(env)&&[authEnv.NEXT_TUTOR_PASSWORD,authEnv.NEXT_LEGACY_TUTOR_PASSWORD,authEnv.DOCTORS_PASSWORD,authEnv.PSYCHOLOGY_PASSWORD,authEnv.DIRECTOR_PASSWORD].every(p=>!p||!equal(p,env.ADMINISTRATOR_PASSWORD))?createHmac('sha256',secret).update(JSON.stringify(['team-reserve-v1',env.ADMINISTRATOR_LOGIN,env.ADMINISTRATOR_PASSWORD])).digest('base64url'):'';
   const legacyAllowed=async()=>Boolean((await store.read()).legacyEnabled);
   const issue=(profile,version)=>{
     const role=profile==='reserve'?'administrator':roleOf(profile),expiresAt=now()+(role==='administrator'?DAY:30*DAY);
     const token=signCompatibleWorkerSession({role,phone10:'',exp:expiresAt,teamProfile:profile,teamVersion:version},secret);
     return {ok:true,token,d1Session:{token,expiresAt,staffRole:role,teamProfile:profile}};
   };
+  // Signed media grants and server-stored push grants share the same
+  // credential-generation check; old grants are governed by the legacy flag.
+  const authorizeStaffGrant=async claims=>{
+    if(!claims||claims.preview)return false;
+    if(!Object.hasOwn(claims,'teamProfile'))return legacyAllowed();
+    const profile=claims.teamProfile;
+    if(profile==='reserve')return Boolean(claims.role==='administrator'&&reserveVersion()&&equal(claims.teamVersion,reserveVersion()));
+    if(!profiles.includes(profile)||claims.role!==roleOf(profile))return false;
+    const entry=(await store.read()).profiles[profile];
+    return Boolean(entry?.enabled&&entry.version&&equal(entry.version,claims.teamVersion));
+  };
   const verifyTeamClaims=async token=>{
     const claims=verifyCompatibleWorkerSession(token,secret,now());
-    if(!claims||claims.preview||!claims.teamProfile)return null;
-    const profile=claims.teamProfile;
-    if(profile==='reserve')return claims.role==='administrator'&&reserveVersion()&&equal(claims.teamVersion,reserveVersion())?claims:null;
-    if(!profiles.includes(profile)||claims.role!==roleOf(profile))return null;
-    const entry=(await store.read()).profiles[profile];
-    return entry?.enabled&&entry.version&&equal(entry.version,claims.teamVersion)?claims:null;
+    return claims?.teamProfile&&await authorizeStaffGrant(claims)?claims:null;
   };
   const verifyWorker=async token=>{
     const signed=verifyCompatibleWorkerSession(token,secret,now());
     if(signed&&Object.hasOwn(signed,'teamProfile'))return verifyTeamClaims(token);
     const claims=await base.verifyWorker(token);
-    if(!claims)return null;
+    if(!claims||Object.hasOwn(claims,'teamProfile'))return null;
     if(claims.role==='parent')return claims;
     return await legacyAllowed()?claims:null;
   };
@@ -131,5 +137,5 @@ export function wrapTeamSessions(base,{store,authEnv},env,{now=Date.now}={}){
     });
   }
   async function teamLegacyRevoke(token){await administrator(token);if(!reserveVersion())throw Error('Invalid request. Сначала настройте резервного администратора в Timeweb.');return store.update(s=>{s.legacyEnabled=false;return {ok:true}})}
-  return {...base,verifyWorker,verifyTutor,renewTutor,loginTutor,loginStaff,renewStaff,loginTeam,renewTeam,teamProfiles,teamProfileSave,teamLegacyRevoke,legacyAllowed,legacyDoctorPair:{login:authEnv.NEXT_TUTOR_LOGIN||authEnv.DOCTORS_LOGIN,password:authEnv.NEXT_TUTOR_PASSWORD||authEnv.DOCTORS_PASSWORD}};
+  return {...base,verifyWorker,verifyTutor,renewTutor,loginTutor,loginStaff,renewStaff,loginTeam,renewTeam,teamProfiles,teamProfileSave,teamLegacyRevoke,legacyAllowed,authorizeStaffGrant,legacyDoctorPair:{login:authEnv.NEXT_TUTOR_LOGIN||authEnv.DOCTORS_LOGIN,password:authEnv.NEXT_TUTOR_PASSWORD||authEnv.DOCTORS_PASSWORD}};
 }

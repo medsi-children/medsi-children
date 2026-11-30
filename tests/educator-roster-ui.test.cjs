@@ -29,8 +29,8 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.doesNotMatch(css,/dark layered Settings tiles/);
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
-  assert.match(html,/next-settings\.css\?v=20261129-doctor-tabs-1/);
-  assert.match(html,/next-settings\.js\?v=20261129-doctor-tabs-1/);
+  assert.match(html,/next-settings\.css\?v=20261130-team-1/);
+  assert.match(html,/next-settings\.js\?v=20261130-team-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -45,10 +45,12 @@ test('deleting the final linked parent removes the child directory row',()=>{
   assert.match(js,/accepted!==true/);
   assert.doesNotMatch(js,/let parent=parents\[0\]/);
 });
-test('red settings tile retains the original child deletion picker',()=>{
+test('red settings tile signs out; child deletion remains in the roster',()=>{
   const js=read('tutors/next-settings.js');
-  assert.match(js,/<span class="medsi-tile-heading">Удалить ребёнка<\/span>/);
-  assert.match(js,/openPicker\('Удалить ребёнка', 'deleteChildSelect', 'settingsDeleteChild'\)/);
+  assert.match(js,/<span class="medsi-tile-heading">Выйти из панели<\/span>/);
+  assert.doesNotMatch(js,/medsiDeleteParentCard/);
+  assert.match(js,/window\.medsiLogoutTutor/);
+  assert.match(js,/Удалить ребёнка из справочника/);
 });
 
 test('roster status is shown above the corresponding icon instead of a global banner',()=>{
@@ -352,7 +354,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261129-doctor-tabs-1/);
+  assert.match(html,/next-settings\.js\?v=20261130-team-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -826,4 +828,28 @@ test('doctor-only login is stored separately and push never attaches a shared to
  new Function('window','localStorage','URL',auth)(window,{getItem:k=>k==='medsi_doctor_only_session_v1'?'doctor-only-token':k==='medsi_tutor_session_v1'?'shared-token':null},URL);
  await window.fetch('/push/subscribe',{body:JSON.stringify({role:'educator'})});
  assert.deepEqual(calls[0],{role:'educator',staffSession:'doctor-only-token'});
+});
+
+test('team entry chooses the authenticated role after reload and preserves old routes',()=>{
+ const html=read('tutors.html'),script=html.match(/<script>\s*\(function\(\)\{\s*var route=[\s\S]*?<\/script>/)[0].replace(/^<script>|<\/script>$/g,'');
+ for(const role of ['educator','doctor','psychologist','administrator']){
+  const window={},document={documentElement:{dataset:{}}};
+  new Function('window','document','location','localStorage',script)(window,document,{pathname:'/team'},{getItem:()=>JSON.stringify({role,token:'synthetic'})});
+  assert.equal(window.MedsiTeamRoute,true);assert.equal(window.MedsiStaffRole,role);
+ }
+ assert.match(html,/id="staffAccountsOpen"/);
+ const js=read('tutors/full-web.js');
+ assert.match(js,/verifyTeamAccess/);assert.match(js,/verifyTeamSession/);
+ assert.match(js,/location.replace\('\/team'\)/);
+ const accounts=read('tutors/team-accounts.js');
+ assert.match(accounts,/staffRole|MedsiStaffRole/);assert.match(accounts,/teamLegacyRevoke/);
+});
+test('chat eye directly toggles read state without exposing pin or child deletion actions',()=>{
+ const js=read('chat-overlay/educator-chat.js');
+ const controls=js.slice(js.indexOf('    function makeControls('),js.indexOf('    function makeCard('));
+ assert.match(controls,/controls.append\(makeReadToggle\(chat,isRead\)\)/);
+ assert.doesNotMatch(controls,/Pin|Delete|Menu/);
+ assert.match(js,/transport.markUnread\(session,chat.phone\)/);
+ assert.match(js,/transport.markRead\(session,'educator',chat.phone\)/);
+ assert.doesNotMatch(js,/childDeleteModal/);
 });

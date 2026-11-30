@@ -24,7 +24,7 @@ function validateSubscription(value) {
   return {endpoint,expirationTime:value.expirationTime||null,keys:{auth,p256dh}};
 }
 
-export function createPushService({sql,env=process.env,webpushClient=webpush}) {
+export function createPushService({sql,env=process.env,webpushClient=webpush,authorizeStaffGrant=null}) {
   if(!sql?.begin)throw new Error('PostgreSQL query client required.');
   const read=fn=>sql.begin({isolation:'snapshotReadOnly',idempotent:true},fn);
   const write=fn=>sql.begin({isolation:'serializableReadWrite',idempotent:true},fn);
@@ -75,9 +75,10 @@ export function createPushService({sql,env=process.env,webpushClient=webpush}) {
     webpushClient.setVapidDetails(env.VAPID_SUBJECT,env.VAPID_PUBLIC_KEY,env.VAPID_PRIVATE_KEY);
     configured=true;
   }
-  async function subscribe({role,phone10='',subscription}) {
+  async function subscribe({role,phone10='',subscription,staffGrant=null}) {
     if(!VALID_ROLES.has(role)||(role==='parent'&&!PHONE.test(phone10)))throw new Error('Invalid role or phone.');
     const data=validateSubscription(subscription);
+    if(role==='educator'&&staffGrant?.teamProfile)data.medsiStaffGrant=staffGrant;
     const id=sha(data.endpoint);
     return write(async tx=>{
       const [[prior]]=await tx`SELECT role,phone10,enabled,disabled_reason
@@ -184,7 +185,12 @@ export function createPushService({sql,env=process.env,webpushClient=webpush}) {
         delete notice._chatMessageKey;
         delete notice._chatSide;
         delete notice._deliveredSubscriptions;
-        await webpushClient.sendNotification(JSON.parse(target.subscription_json),
+        const subscription=JSON.parse(target.subscription_json);
+        if(job.role==='educator'&&authorizeStaffGrant&&!await authorizeStaffGrant(subscription.medsiStaffGrant||{role:'educator'})){
+          await write(async tx=>{await tx`UPDATE push_subscriptions SET enabled=${false},disabled_reason=${'staff_access_revoked'},updated_at=${nowUint()} WHERE subscription_id=${target.subscription_id}`});continue;
+        }
+        delete subscription.medsiStaffGrant;
+        await webpushClient.sendNotification(subscription,
           JSON.stringify(notice),{TTL:300,timeout:10000});
         delivered.add(target.subscription_id);
         await write(async tx=>{

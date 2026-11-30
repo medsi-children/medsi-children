@@ -482,5 +482,5 @@
       actions[kind]();
     }
   });
-  window.medsiForgetCachedChatToken=()=>{safeRemove(D1_KEY);d1Session=null;return true};window.medsiLogoutTutor=async()=>{try{if(window.MedsiPush&&await MedsiPush.getEnabled())await MedsiPush.toggle()}catch(_){}clearAuth();safeRemove(TEAM_KEY);location.replace('/team')};const launch=()=>{window.medsiTutorBootReady=true;verifySaved()};if(window.MedsiTutorBoot)window.MedsiTutorBoot.start(launch);else launch();
+  window.medsiForgetCachedChatToken=()=>{safeRemove(D1_KEY);d1Session=null;return true};window.medsiLogoutTutor=async()=>{try{await Promise.race([(async()=>{if(window.MedsiPush&&await MedsiPush.getEnabled())await MedsiPush.toggle()})(),new Promise(resolve=>setTimeout(resolve,1500))])}catch(_){}clearAuth();safeRemove(TEAM_KEY);location.replace('/team')};const launch=()=>{window.medsiTutorBootReady=true;verifySaved()};if(window.MedsiTutorBoot)window.MedsiTutorBoot.start(launch);else launch();
 })();

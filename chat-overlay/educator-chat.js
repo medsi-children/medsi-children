@@ -46,9 +46,6 @@
     }
     return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13.2c1.7 2.1 4.1 3.2 7 3.2s5.3-1.1 7-3.2"></path><path d="M7.2 15.2 5.8 17"></path><path d="M12 16.4v2.2"></path><path d="m16.8 15.2 1.4 1.8"></path></svg>';
   }
-  function getPinIconSvg(){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.72 5.5 6.07.88-4.4 4.28 1.04 6.04L12 16.84 6.57 19.7l1.04-6.04-4.4-4.28 6.07-.88L12 3"></path></svg>'}
-  function getCloseIconSvg(){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>'}
-  function getDeleteIconSvg(){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5V4h6v1"></path><path d="M4 7h16"></path><path d="M7 7v12c0 .6.4 1 1 1h8c.6 0 1-.4 1-1V7"></path><path d="M10 11v5"></path><path d="M14 11v5"></path></svg>'}
 
   function mount(overlay,state){
     const transport=window.MedsiOverlayTransport;
@@ -102,8 +99,6 @@
     scene.append(title,meta,screenChats,screenChatThread);frame.append(rim,scene);wrap.appendChild(frame);overlay.body.appendChild(wrap);
     if(window.MedsiChatListUI)window.MedsiChatListUI.install();
 
-    const childDeleteModal=document.createElement('div');childDeleteModal.id='childDeleteModal';childDeleteModal.className='link-modal-overlay hidden';childDeleteModal.setAttribute('role','dialog');childDeleteModal.setAttribute('aria-modal','true');childDeleteModal.innerHTML='<div class="link-modal" style="border-color:rgba(244,63,94,.38);"><h3 class="link-modal-title" style="color:#b91c35;">Внимание!</h3><p id="childDeleteText" class="link-modal-text"></p><div class="link-modal-actions child-delete-actions"><button id="childDeleteCancel" class="link-modal-cancel" type="button">Отмена</button><button id="childDeleteConfirm" class="link-modal-save link-modal-delete" type="button">Удалить</button></div></div>';
-    document.body.appendChild(childDeleteModal);
 
     let bucket='unread';
     let currentChats=[];
@@ -116,8 +111,6 @@
     let pendingMessageId='';
     let sending=false;
     let disposed=false;
-    let deleteTarget=null;
-    const deletionOperations=new Map();
     let threadRequestId=0;
     let chatsRequestId=0;
     let initialMessagesRendered=false;
@@ -176,14 +169,6 @@
         const w=document.createElement('div');w.style.cssText='text-align:center; margin-top:20px; padding:16px; border-top:1px solid rgba(36,211,218,0.18);';
         const b=document.createElement('button');b.className='btn';b.style.cssText='width:100%; max-width:100%;';b.textContent='Открыть прочитанные чаты';b.onclick=()=>{bucket='read';loadChats(false)};w.appendChild(b);chatList.appendChild(w);
       }
-    }
-    function removeDeletedChat(chat){
-      const targetPhone=phone10(chat&&chat.phone);if(!targetPhone)return;
-      currentChats=currentChats.filter(item=>phone10(item&&item.phone)!==targetPhone);threadCache.delete(targetPhone);
-      const card=[...chatList.querySelectorAll('.chat-card')].find(item=>phone10(item.dataset.phone)===targetPhone);
-      if(!card){renderList();return}
-      card.classList.add('medsi-chat-card-deleting');
-      setTimeout(()=>{if(!disposed&&document.body.dataset.screen==='screenChats')renderList()},220);
     }
     async function loadChats(spinner){
       const requestId=++chatsRequestId;
@@ -435,30 +420,6 @@
       drawFilePreview();
     };
     chatReplyPreview.querySelector('#chatReplyCancel').onclick=()=>setReply(null);
-    childDeleteModal.querySelector('#childDeleteCancel').onclick=()=>{deleteTarget=null;childDeleteModal.classList.add('hidden')};
-    async function confirmChildDeletion(){
-      if(!manage)return;
-      const confirmButton=childDeleteModal.querySelector('#childDeleteConfirm');
-      const cancelButton=childDeleteModal.querySelector('#childDeleteCancel');
-      if(!deleteTarget||confirmButton.disabled)return;
-      const target=deleteTarget;
-      const targetPhone=phone10(target.phone);
-      if(!deletionOperations.has(targetPhone))deletionOperations.set(targetPhone,'del_'+crypto.randomUUID().replace(/-/g,''));
-      confirmButton.disabled=true;cancelButton.disabled=true;
-      try{
-        if(typeof transport.parentDelete!=='function')throw new Error('Не загрузилось быстрое удаление. Обновите страницу и попробуйте ещё раз.');
-        const auth=window.MedsiTutorAdmin&&typeof window.MedsiTutorAdmin.session==='function'
-          ?await window.MedsiTutorAdmin.session():session;
-        const result=await transport.parentDelete(auth,{phone:target.phone,operationId:deletionOperations.get(targetPhone)});
-        if(!result||result.ok!==true||result.accepted!==true)throw new Error(result&&result.message||'Не удалось подтвердить удаление.');
-        deletionOperations.delete(targetPhone);
-        deleteTarget=null;childDeleteModal.classList.add('hidden');removeDeletedChat(target);
-        window.MedsiEducatorPrewarm?.clear();
-      }catch(err){overlay.showError(err.message)}
-      finally{confirmButton.disabled=false;cancelButton.disabled=false}
-    }
-    childDeleteModal.querySelector('#childDeleteConfirm').onclick=confirmChildDeletion;
-    childDeleteModal.onclick=e=>{if(e.target===childDeleteModal&&!childDeleteModal.querySelector('#childDeleteConfirm').disabled){deleteTarget=null;childDeleteModal.classList.add('hidden')}};
     document.addEventListener('click',closeMessageMenu);
 
     loadChats(false);
@@ -467,7 +428,7 @@
       document.removeEventListener('medsi:refresh-educator-chats',refreshChats);
       if(window.__medsiEducatorApplyThreadRefresh===applyLiveRows)delete window.__medsiEducatorApplyThreadRefresh;
       if(pendingUrl)URL.revokeObjectURL(pendingUrl);
-      contextMenu.remove();childDeleteModal.remove();
+      contextMenu.remove();
       overlay.root.classList.remove('educator-exact-clone');
       if(oldScreen)document.body.dataset.screen=oldScreen;else delete document.body.dataset.screen;
     };

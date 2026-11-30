@@ -146,7 +146,7 @@ export function createNextServices({sql,env=process.env,team=null}) {
   const nameVariants=createNameVariantsStore(sql);
   const reportEdits=createCurrentEducatorReportEditsStore(sql);
   const reportHistoryReview=createCurrentReportHistoryReview(sql);
-  const push=createPushService({sql,env});
+  const push=createPushService({sql,env,authorizeStaffGrant:sessions.authorizeStaffGrant});
   const parentRegistration=createCurrentParentRegistrationService({sql,sessions});
   const parentAccess=createParentAccessService({sql,sessions});
   const parentDirectory=createParentDirectory({sql});
@@ -300,10 +300,13 @@ export function createNextStandApp(services,{env=process.env,root=ROOT}={}) {
     if(payload.role==='educator'){
       if(payload.staffSession){
         const auth=await services.sessions.verifyWorker(String(payload.staffSession));
-        if(isSpecialist(auth?.role)&&!auth.preview)return {role:'educator',phone10:''};
+        if(isSpecialist(auth?.role)&&!auth.preview)return {role:'educator',phone10:'',...(auth.teamProfile?{staffGrant:{role:auth.role,teamProfile:auth.teamProfile,teamVersion:auth.teamVersion}}:{})};
         throw new Error('Unauthorized.');
       }
-      if(await services.sessions.verifyTutor(String(payload.tutorToken||'')))return {role:'educator',phone10:''};
+      if(await services.sessions.verifyTutor(String(payload.tutorToken||''))){
+        const auth=await services.sessions.verifyWorker(String(payload.tutorToken||''));
+        return {role:'educator',phone10:'',...(auth?.teamProfile?{staffGrant:{role:auth.role,teamProfile:auth.teamProfile,teamVersion:auth.teamVersion}}:{})};
+      }
     }
     throw new Error('Unauthorized.');
   }

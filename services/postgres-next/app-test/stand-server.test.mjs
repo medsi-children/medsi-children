@@ -516,7 +516,7 @@ test('all staff entry routes serve the shared authenticated panel',async()=>{
  const app=createNextStandApp(services,{env:{...env,DOCTORS_ENABLED:'1',DOCTORS_LOGIN:'synthetic-doctor',DOCTORS_PASSWORD:'synthetic-doctor-pass',PSYCHOLOGY_LOGIN:'synthetic-psychologist',PSYCHOLOGY_PASSWORD:'synthetic-psychologist-pass',ADMINISTRATOR_LOGIN:'synthetic-admin',ADMINISTRATOR_PASSWORD:'synthetic-admin-password'}});
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
  const base='http://127.0.0.1:'+server.address().port;
- try{for(const route of ['/tutors','/doctors','/psychology','/admin','/administrator']){const response=await fetch(base+route);assert.equal(response.status,200,route);const html=await response.text();assert.ok(html.includes('MedsiStaffRole'),route);assert.ok(html.includes('Панель воспитателей, психологов и врачей для связи с родителями, отчётов и списка пациентов'),route);}
+ try{for(const route of ['/tutors','/doctors','/psychology','/admin','/administrator','/team']){const response=await fetch(base+route);assert.equal(response.status,200,route);const html=await response.text();assert.ok(html.includes('MedsiStaffRole'),route);assert.ok(html.includes('Панель воспитателей, психологов и врачей для связи с родителями, отчётов и списка пациентов'),route);}
  const manifest=await fetch(base+'/staff-manifest.json?role=administrator');assert.equal(manifest.status,200);assert.equal((await manifest.json()).start_url,'/admin');
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
@@ -529,7 +529,7 @@ test('installable staff pages declare their own manifest in initial HTML even be
  const base='http://127.0.0.1:'+server.address().port;
  try{
   const ids=new Set();
-  for(const [route,file,id] of [['/tutors','/tutors-manifest.json','/tutors'],['/doctors','/doctors-manifest.json','/doctors'],['/psychology','/psychology-manifest.json','/psychology'],['/admin','/admin-manifest.json','/administrator']]){
+  for(const [route,file,id] of [['/tutors','/tutors-manifest.json','/tutors'],['/doctors','/doctors-manifest.json','/doctors'],['/psychology','/psychology-manifest.json','/psychology'],['/admin','/admin-manifest.json','/administrator'],['/team','/team-manifest.json','/team']]){
    const page=await fetch(base+route);assert.equal(page.status,200);
    const html=await page.text();assert.deepEqual([...html.matchAll(/<link[^>]*rel="manifest"[^>]*href="([^"]+)"/g)].map(m=>m[1]),[file]);
    const response=await fetch(base+file);assert.equal(response.status,200);assert.match(response.headers.get('content-type'),/application\/manifest\+json/);

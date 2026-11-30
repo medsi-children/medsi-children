@@ -533,7 +533,7 @@ test('staff cards use balanced responsive typography with a modest full-width hi
   assert.doesNotMatch(wide,/\.grid2/);
   assert.match(css,/\.grid2 \.menu-card-title\{\s*font-size:clamp\(12px,3\.55vw,17px\)!important/);
   assert.match(css,/\.menu-card-text\{font-size:clamp\(12\.5px,3\.4vw,15\.5px\)!important/);
-  assert.match(read('tutors.html'),/home-card-concept-v4\.css\?v=20261130-staff-theme-2/);
+  assert.match(read('tutors.html'),/home-card-concept-v4\.css\?v=20261130-admin-toolbar-1/);
   assert.match(read('doctors.html'),/home-card-concept-v4\.css\?v=20261129-shared-palette-4/);
 });
 
@@ -852,4 +852,14 @@ test('chat eye directly toggles read state without exposing pin or child deletio
  assert.match(js,/transport.markUnread\(session,chat.phone\)/);
  assert.match(js,/transport.markRead\(session,'educator',chat.phone\)/);
  assert.doesNotMatch(js,/childDeleteModal/);
+});
+
+test('administrator toolbar balances two controls on each side at both viewport sizes',()=>{
+ const home=read('tutors/home-card-concept-v4.css'),accounts=read('tutors/team-accounts.css'),theme=read('tutors/staff-theme.css');
+ assert.ok(home.includes('.staff-view-open{left:auto;right:64px;'));
+ assert.ok(home.includes('@media(max-width:560px){.staff-view-open{right:57px}}'));
+ assert.ok(home.includes('.staff-view-open.is-preview{color:#319da7}'));
+ assert.ok(accounts.includes('.staff-accounts-open{left:64px;'));
+ assert.ok(accounts.includes('.staff-accounts-open{left:57px}'));
+ assert.ok(theme.includes('.staff-theme-open{left:auto!important;right:8px;'));
 });

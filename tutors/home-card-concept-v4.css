@@ -134,15 +134,15 @@ html:is([data-staff-theme="scandi"],[data-staff-role="doctor"]:not([data-staff-t
 html:is([data-staff-theme="scandi"],[data-staff-role="doctor"]:not([data-staff-theme]),[data-staff-view="doctor"]:not([data-staff-theme])) body[data-screen="screenChoose"] #screenChoose .educator-actions .menu-card-reports{background-image:linear-gradient(128deg,#e9bd82,#d4a364)!important;--medsi-home-wave:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20560%20190%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20fill%3D%22%23f8e2bf%22%20fill-opacity%3D%220.32%22%20d%3D%22M0%20190%20C110%20189%20167%20176%20227%20172%20C342%20164%20398%20114%20470%20112%20C506%20110%20535%20117%20560%20103%20L560%20190Z%22%2F%3E%3Cpath%20fill%3D%22%23fff%22%20fill-opacity%3D%220.23%22%20d%3D%22M0%20190%20C128%20190%20200%20187%20276%20182%20C365%20177%20447%20158%20560%20145%20L560%20190Z%22%2F%3E%3Cpath%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-opacity%3D%220.22%22%20stroke-width%3D%221.2%22%20d%3D%22M0%20190%20C110%20189%20167%20176%20227%20172%20C342%20164%20398%20114%20470%20112%20C506%20110%20535%20117%20560%20103%22%2F%3E%3C%2Fsvg%3E");}
 html:is([data-staff-theme="scandi"],[data-staff-role="doctor"]:not([data-staff-theme]),[data-staff-view="doctor"]:not([data-staff-theme])) body[data-screen="screenChoose"] #screenChoose .educator-actions .menu-card-directory{background-image:linear-gradient(128deg,#b1c2d0,#93a9bd)!important;--medsi-home-wave:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20560%20190%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20fill%3D%22%23e2eaf0%22%20fill-opacity%3D%220.32%22%20d%3D%22M0%20190%20C110%20189%20167%20176%20227%20172%20C342%20164%20398%20114%20470%20112%20C506%20110%20535%20117%20560%20103%20L560%20190Z%22%2F%3E%3Cpath%20fill%3D%22%23fff%22%20fill-opacity%3D%220.23%22%20d%3D%22M0%20190%20C128%20190%20200%20187%20276%20182%20C365%20177%20447%20158%20560%20145%20L560%20190Z%22%2F%3E%3Cpath%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-opacity%3D%220.22%22%20stroke-width%3D%221.2%22%20d%3D%22M0%20190%20C110%20189%20167%20176%20227%20172%20C342%20164%20398%20114%20470%20112%20C506%20110%20535%20117%20560%20103%22%2F%3E%3C%2Fsvg%3E");}
 #screenChoose .educator-actions [hidden],#staffViewOpen[hidden],#tutorSettingsOpen[hidden]{display:none!important}
-.staff-view-open{left:64px;color:#8ebbc0}
+.staff-view-open{left:auto;right:64px;color:#8ebbc0}
 .staff-view-open svg{width:28px;height:28px}
-.staff-view-open.is-preview{left:8px;color:#319da7}
+.staff-view-open.is-preview{color:#319da7}
 .staff-view-picker{width:min(90vw,250px);padding:16px}
 .staff-view-choices{display:flex;gap:12px;justify-content:center;align-items:center}
 .staff-view-choice{appearance:none;display:grid;place-items:center;width:52px;height:52px;flex:none;border:1px solid var(--staff-view-color);border-radius:50%;background:var(--staff-view-color);color:#fff;cursor:pointer}
 .staff-view-choice svg{width:26px;height:26px}
 .staff-view-choice:focus-visible{outline:2px solid var(--staff-view-color);outline-offset:3px}
-@media(max-width:560px){.staff-view-open{left:57px}.staff-view-open.is-preview{left:5px}}
+@media(max-width:560px){.staff-view-open{right:57px}}
 html[data-staff-role="administrator"][data-staff-view="doctor"] #btnParentChats,html[data-staff-role="administrator"][data-staff-view="psychologist"] #btnParentChats{display:none!important}
 
 /* Teal design uses the approved individual wave shapes. */

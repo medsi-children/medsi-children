@@ -629,7 +629,7 @@ test('shared staff login storage is separate from admin and background calls can
  assert.match(source,/const D1_KEY='medsi_d1_educator_session_v1'\+roleSuffix/);
  const fragment=source.slice(source.indexOf('  function requestFreshD1(){'),source.indexOf('  function scheduleD1Warm(){'));
  let calls=0,cleared=0,saved=0,resolve;
- const harness=new Function('callApi','clearAuth','showGate','extractD1','saveAuth',`let authReady=false,tutorToken='',d1RefreshPromise=null; ${fragment};return {requestFreshD1,login(t){authReady=true;tutorToken=t},logout(){authReady=false;tutorToken=''}}`)(()=>{calls++;return new Promise(r=>resolve=r)},()=>cleared++,()=>{},r=>r.d1Session,()=>saved++);
+ const harness=new Function('callApi','clearAuth','showGate','extractD1','saveAuth',`const staffPreview=false;let authReady=false,tutorToken='',d1RefreshPromise=null; ${fragment};return {requestFreshD1,login(t){authReady=true;tutorToken=t},logout(){authReady=false;tutorToken=''}}`)(()=>{calls++;return new Promise(r=>resolve=r)},()=>cleared++,()=>{},r=>r.d1Session,()=>saved++);
  await assert.rejects(harness.requestFreshD1(),/AUTH_REQUIRED/);assert.equal(calls,0);
  harness.login('old');const pending=harness.requestFreshD1();harness.login('new');resolve({ok:false});await assert.rejects(pending,/AUTH_CHANGED/);assert.equal(cleared,0);assert.equal(saved,0);
  const good=harness.requestFreshD1();resolve({ok:true,d1Session:{token:'role-token'}});assert.equal((await good).token,'role-token');assert.equal(saved,1);

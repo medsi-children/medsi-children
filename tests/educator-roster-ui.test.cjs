@@ -671,7 +671,7 @@ test('specialist dashboards keep patient-first order and a role-scoped turquoise
  assert.doesNotMatch(main,/configureStaffHome|host\.insertBefore\(patients,chat\)/);
  assert.ok(css.includes("html:is([data-staff-theme=\"scandi\"],[data-staff-role=\"doctor\"]:not([data-staff-theme]),[data-staff-view=\"doctor\"]:not([data-staff-theme])) body[data-screen=\"screenChoose\"] #screenChoose .educator-actions .menu-card{background-image:linear-gradient(128deg,#83dbd2,#3cb9c5)"));
  const calendar=read('tutors/ward-calendar.js');
- assert.match(calendar,/\['doctor','psychologist'\]\.includes\(role\)/);
+ assert.match(calendar,/const specialist=!permissions\.can\(role,'chats'\)/);
  assert.match(calendar,/extraGrid\.append\(reportsCard,directoryCard,therapyCard,phonesCard\)/);
  assert.match(calendar,/secondaryGrid\.append\(therapyCard,phonesCard\)/);
  assert.match(calendar,/host\.insertBefore\(patientsCard,chatCard\)/);

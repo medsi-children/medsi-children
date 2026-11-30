@@ -45,7 +45,7 @@
       const permissions=window.MedsiStaffPermissions,doctor=role==='doctor';
       const specialist=!permissions.can(role,'chats');
       if(!chatCard||!patientsCard||!reportsGrid||!secondaryGrid||!extraGrid)return;
-      chatCard.hidden=!permissions.can(role,'chats');reportsGrid.hidden=!permissions.can(role,'dailyReports');extraGrid.hidden=!doctor;
+      chatCard.hidden=!permissions.can(role,'chats');reportsGrid.hidden=!permissions.can(role,'dailyReports');extraGrid.hidden=!doctor&&!(specialist&&(permissions.can(role,'archive')||permissions.can(role,'directory')));
       reportsCard.hidden=!permissions.can(role,'archive');directoryCard.hidden=!permissions.can(role,'directory');therapyCard.hidden=!permissions.can(role,'therapy');
       const phoneDescription=phonesCard?.querySelector('.menu-card-text');
       if(phoneDescription)phoneDescription.textContent=doctor?'Связаться с родителем.':'Дать ребёнку позвонить родителю.';

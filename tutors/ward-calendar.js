@@ -48,7 +48,7 @@
       chatCard.hidden=!permissions.can(role,'chats');reportsGrid.hidden=!permissions.can(role,'dailyReports');extraGrid.hidden=!doctor&&!(specialist&&(permissions.can(role,'archive')||permissions.can(role,'directory')));
       reportsCard.hidden=!permissions.can(role,'archive');directoryCard.hidden=!permissions.can(role,'directory');therapyCard.hidden=!permissions.can(role,'therapy');
       const therapyDescription=therapyCard?.querySelector('.menu-card-text');
-      if(therapyDescription)therapyDescription.textContent=permissions.can(role,'therapyView')?'Просмотр отчётов по групповой терапии.':'Отправить отчёт по групповой терапии.';
+      if(therapyDescription)therapyDescription.textContent=permissions.canSubmitReport(role,'psychology')?'Отправить отчёт по групповой терапии.':'Просмотр отчётов по групповой терапии.';
       const phoneDescription=phonesCard?.querySelector('.menu-card-text');
       if(phoneDescription)phoneDescription.textContent=doctor?'Связаться с родителем.':'Дать ребёнку позвонить родителю.';
       if(specialist)host.insertBefore(patientsCard,chatCard);else host.append(patientsCard);

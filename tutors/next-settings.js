@@ -370,7 +370,7 @@
   byId('medsiTabRoster').addEventListener('click',()=>showTab('roster'));
   function renderRaw(data){
     const root=byId('medsiRawPane');root.replaceChildren();
-    const kinds=permissions.can(staffRole,'therapyView')?['morning','evening']:['morning','evening','psychology'];
+    const kinds=permissions.can(staffRole,'therapyView')&&!permissions.canSubmitReport(staffRole,'psychology')?['morning','evening']:['morning','evening','psychology'];
     for(const kind of kinds){
       const entry=data.raw?.[kind]||{},card=textNode('article','medsi-raw-report medsi-raw-'+kind,'');
       const header=textNode('header','medsi-raw-header',''),heading=textNode('div','medsi-raw-heading','');

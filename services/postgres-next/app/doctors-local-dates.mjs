@@ -42,17 +42,20 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
     const row=await latest(sql,id);
     const live=diskRead?.get(id,patient.episode,diskDisplay?.key),status=await writer?.status(sql,row?.id);
     const result=view({...patient,id},row,status,diskDisplay,live);
-    if(includeSyncDiagnostics&&result.dischargeSource==='doctor'&&status!=='synced'){
+    const manual=result.dischargeSource==='doctor';
+    const suggestion=!manual&&live?.monthSuggestion&&live.writeReady?live.monthSuggestion:null;
+    const observedIssue=['reversedDischarge','currentFolderAdmissionMismatch','admissionMismatch','patientMismatch','ambiguousIdentity'].includes(live?.reason);
+    if(includeSyncDiagnostics&&((manual&&(status!=='synced'||live?.reason==='reversedDischarge'))||(!manual&&observedIssue))){
       const job=await writer?.detail?.(sql,row?.id),failure=diskRead?.failure?.();
-      const reason=!writer?.enabled?(diskRead?.disabledReason?.()||'writeDisabled'):job?.reason==='writeScopeChanged'?'writeScopeChanged':
+      const reason=!manual?live.reason:!writer?.enabled?(diskRead?.disabledReason?.()||'writeDisabled'):job?.reason==='writeScopeChanged'?'writeScopeChanged':
         failure?.reason||live?.writeError||live?.reason||job?.reason||
         (['fileChanged','registryChanged'].includes(live?.writeResult)?live.writeResult:null)||
         (!writer?.backfillEnabled&&!job?'backfillDisabled':status==='conflict'?'conflictUnknown':'checking');
-      result.syncIssue={reason,checkedAt:failure?.checkedAt|| (live?.checkedAt?new Date(live.checkedAt).toISOString():null),checking:diskRead?.syncState?.(id)==='checking',retryable:Boolean(writer?.enabled&&diskRead?.diagnostics().enabled)};
+      result.syncIssue={reason,...(suggestion?{suggestion}:{}),...(manual&&live?.monthSuggestion?{confirmedDate:result.discharge,originalDate:live.monthSuggestion.original}:{}),...(['currentFolderAdmissionMismatch','admissionMismatch'].includes(reason)&&validIsoDate(live?.foundAdmission)?{foundAdmission:live.foundAdmission,registryAdmission:patient.episode}:{}),checkedAt:failure?.checkedAt|| (live?.checkedAt?new Date(live.checkedAt).toISOString():null),checking:diskRead?.syncState?.(id)==='checking',retryable:Boolean(diskRead?.diagnostics().enabled),canConfirm:Boolean(suggestion&&result.editable)};
     }
     return result;
   }
-  async function enqueue(id,date,revision){
+  async function enqueue(id,date,revision,{confirmSuggestion=false}={}){
     if(typeof id!=='string'||!validIsoDate(date)||typeof revision!=='string')
       return {ok:false,status:400,message:'Укажите корректную дату выписки.'};
     if(!greenwood.configured)return {ok:false,status:503,message:'Реестр не подключён.'};
@@ -71,6 +74,8 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
       const current=view(patient,row,writeStatus,diskDisplay,livePlan);
       if(current.revision!==revision)
         return {ok:false,status:409,message:'Данные изменились. Обновите карточку пациента.'};
+      if(confirmSuggestion&&(current.dischargeSource==='doctor'||!livePlan?.writeReady||livePlan.monthSuggestion?.date!==date||!await diskRead.validateSuggestion(id,patient.episode,diskDisplay?.key,date)))
+        return {ok:false,status:409,message:'Подсказка уже не актуальна. Обновите карточку пациента.'};
       if(current.dischargeSource==='doctor'&&current.discharge===date&&(!writer?.enabled||['pending','synced'].includes(writeStatus)))return {ok:true};
       await tx`UPDATE doctor_discharge_changes SET status='superseded'
         WHERE patient_id=${id} AND status='pending'`;
@@ -81,16 +86,19 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
       return {ok:true};
     });
   }
+  async function confirmSuggestion(id,date,revision){
+    const result=await enqueue(id,date,revision,{confirmSuggestion:true});
+    if(result.ok)diskRead?.retry?.(id);
+    return result;
+  }
   async function retry(id){
     if(typeof id!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(id))return {ok:false,status:400,message:'Некорректный пациент.'};
-    if(!writer?.enabled)return {ok:false,status:409,message:'Запись на Яндекс Диск отключена.'};
+    if(!diskRead?.diagnostics().enabled)return {ok:false,status:409,message:'Яндекс Диск не подключён.'};
     const patient=(await listPatients({fresh:true})).find(p=>p.id===id);
-    await prepare();const row=patient&&await latest(sql,id);
-    if(!patient?.registry||!row||row.admission!==patient.episode||!validIsoDate(row.desired)||row.desired<patient.episode)return {ok:false,status:404,message:'Нет актуальной даты для синхронизации.'};
-    if(await writer.status(sql,row.id)==='synced')return {ok:true};
+    if(!patient?.registry||!validIsoDate(patient.episode))return {ok:false,status:404,message:'Пациент больше не в актуальном реестре.'};
     return diskRead.retry(id)?{ok:true,queued:true}:{ok:false,status:503,message:'Яндекс Диск временно недоступен.'};
   }
-  return {dates,enqueue,retry,readDiskDisplay:patients=>diskRead?.readDisplay?.(patients),diagnostics:()=>({mode:writer?.enabled?'google-disk-write-local':diskRead?'google-disk-read-local':'google-local',
+  return {dates,enqueue,retry,confirmSuggestion,readDiskDisplay:patients=>diskRead?.readDisplay?.(patients),diagnostics:()=>({mode:writer?.enabled?'google-disk-write-local':diskRead?'google-disk-read-local':'google-local',
     diskEnabled:Boolean(diskRead?.diagnostics().enabled),registryConfigured:greenwood.configured,
     ...greenwood.diagnostics(),...(diskRead?{disk:diskRead.diagnostics()}: {})})};
 }

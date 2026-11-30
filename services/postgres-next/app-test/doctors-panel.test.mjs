@@ -20,7 +20,7 @@ import {doctorNameParts,doctorNameOptions,createDoctorNameMatcher,resolveDoctorF
 import {createDoctorsDisk,DOCTORS_TEST_ROOT,directDiskChild,validDiskRoot,diskVersion,verifyDiskBytes,testDiskWriteEnabled,diskWritePolicy,allowedPlanWritePath,allowedSmartPlanWritePath,MAX_PLAN_SUBFOLDER_DEPTH} from '../app/doctors-disk.mjs';
 import {createGreenwoodSource,decodeGreenwood} from '../app/doctors-greenwood.mjs';
 import {createDoctorsRoster} from '../app/doctors-roster.mjs';
-import {readPlanDates,updatePlanDischarge} from '../app/doctors-xlsx.mjs';
+import {readPlanDates,updatePlanDischarge,suggestDischargeMonth} from '../app/doctors-xlsx.mjs';
 import {probeDoctorsDisk} from '../../../scripts/probe-doctors-disk.mjs';
 
 const MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -212,7 +212,7 @@ test('Greenwood contacts require explicit episode-specific verified links',async
 test('doctor routes require authorization; doctor cookie cannot publish psychotherapy',async t=>{
   const calls=[];
   const service={sessions:{verifyWorker:async token=>token==='synthetic-psychologist'?{role:'psychologist'}:token==='synthetic-admin'?{role:'administrator'}:null},doctorsRoster:{list:async()=>[{id:'synthetic',diskWriteStatus:'needsReview',syncIssue:{reason:'noPlan'}}]},reports:{submit:async opts=>calls.push(opts)},
-    doctorsPlans:{diagnostics:()=>({mode:'read-only',counters:{patients:0}}),retry:async id=>({ok:true,id})}};
+    doctorsPlans:{diagnostics:()=>({mode:'read-only',counters:{patients:0}}),retry:async id=>({ok:true,id}),confirmSuggestion:async(id,date,revision)=>({ok:true,id,date,revision})}};
   const app=express();
   app.use('/doctors/api',createDoctorsRouter(service,{NEXT_TUTOR_LOGIN:'test',NEXT_TUTOR_PASSWORD:'test-pass',
     NEXT_SESSION_SECRET:'synthetic-key-that-is-more-than-32-characters',DOCTORS_LOCAL_HTTP:'1'}));
@@ -234,6 +234,9 @@ test('doctor routes require authorization; doctor cookie cannot publish psychoth
   assert.equal((await (await fetch(base+'/patients',{headers:adminHeaders})).json()).patients[0].syncIssue.reason,'noPlan');
   assert.equal((await fetch(base+'/discharge-retry',{method:'POST',headers:{cookie,'content-type':'application/json'},body:'{}'})).status,403);
   assert.equal((await fetch(base+'/discharge-retry',{method:'POST',headers:adminHeaders,body:JSON.stringify({patientId:'synthetic'})})).status,200);
+  const proposal={patientId:'synthetic',date:'2026-12-06',revision:'synthetic-revision'};
+  assert.equal((await fetch(base+'/discharge-suggestion',{method:'POST',headers:{cookie,'content-type':'application/json'},body:JSON.stringify(proposal)})).status,403);
+  assert.equal((await fetch(base+'/discharge-suggestion',{method:'POST',headers:adminHeaders,body:JSON.stringify(proposal)})).status,200);
   const diagnostics=await fetch(base+'/diagnostics',{headers:{cookie}});
   assert.equal(diagnostics.headers.get('cache-control'),'no-store');
   assert.deepEqual(await diagnostics.json(),{ok:true,sync:{mode:'read-only',counters:{patients:0}}});
@@ -930,6 +933,7 @@ test('backfill migrates only saved current local dates and rebases unrelated wor
   disk.list=async path=>path===root?[dir(folder)]:[];
   const noPlan=await cycle('backfill');
   assert.equal((await noPlan.local.dates(id,patient,undefined,true)).syncIssue.reason,'noPlan');
+  records.set(ordinary,book('01.02.2024-01.01.2024'));
   disk.list=originalList;
   const retry=await cycle('backfill');
   assert.equal(retry.scanner.diagnostics().issues.writeQueuedAgain,1);
@@ -1370,4 +1374,105 @@ test('write generation survives removal or change of the old environment variabl
  assert.equal(await prepareDoctorWriteGeneration(sql,reduced),fresh);
  row='invalid';
  await assert.rejects(prepareDoctorWriteGeneration(sql,reduced),/Invalid persisted/);
+});
+
+test('alternate Excel layout reads only explicit fields and writes a separate discharge cell',()=>{
+ const zip=modifySyntheticBook(book('01/11/2026'),s=>s.replace('Дата, время:','Дата поступления:').replace('Ф.И.О. пациента, возраст:','ФИО пациента').replace('<row r="6">','<row r="6"><c r="B6" t="inlineStr"><is><t>Дата выписки:</t></is></c><c r="C6" t="inlineStr"><is><t>20/11/2026</t></is></c>'));
+ zip.updateFile('xl/workbook.xml',Buffer.from(zip.readAsText('xl/workbook.xml').replace('ДЕТСКИЙ СТАЦИОНАР','План обследования и лечения')));
+ const source=zip.toBuffer(),before=readPlanDates(source);
+ assert.deepEqual(before,{admission:'2026-11-01',discharge:'2026-11-20',patient:'Тестов Пациент 15 лет'});
+ const after=updatePlanDischarge(source,'2026-11-27',{allowNative:true});
+ assert.equal(readPlanDates(after).discharge,'2026-11-27');
+ assert.match(new AdmZip(after).readAsText('xl/worksheets/sheet1.xml'),/27\/11\/2026/);
+ assert.deepEqual(new AdmZip(after).readFile('xl/sharedStrings.xml'),zip.readFile('xl/sharedStrings.xml'));
+ assert.match(new AdmZip(after).readAsText('xl/worksheets/sheet1.xml'),/<f>C6\*D6<\/f>/);
+ const empty=modifySyntheticBook(source,s=>s.replace('<is><t>20/11/2026</t></is>','<is><t></t></is>')).toBuffer();
+ assert.equal(readPlanDates(empty).discharge,null);
+ assert.equal(readPlanDates(updatePlanDischarge(empty,'2026-11-27',{allowNative:true})).discharge,'2026-11-27');
+ const missing=modifySyntheticBook(source,s=>s.replace('<c r="C6" t="inlineStr"><is><t>20/11/2026</t></is></c>','')).toBuffer();
+ assert.throws(()=>readPlanDates(missing),error=>error.planCode==='missingPlanFields');
+ const admissionOnly=modifySyntheticBook(book('01.11.2026'),s=>s.replace('Дата, время:','Дата поступления:')).toBuffer();
+ assert.equal(readPlanDates(admissionOnly).admission,'2026-11-01');assert.throws(()=>updatePlanDischarge(admissionOnly,'2026-11-27',{allowNative:true}),/discharge field/);
+ const ambiguous=modifySyntheticBook(source,s=>s.replace('Дата поступления:','Дата, время:')).toBuffer();
+ assert.throws(()=>readPlanDates(ambiguous),/Ambiguous/);
+ assert.equal(readPlanDates(updatePlanDischarge(book('2026-11-01 – 2026-11-20'),'2026-11-27')).discharge,'2026-11-27');
+});
+test('dated hospitalization subfolder is searched, old plans excluded and mismatch distinguished',async()=>{
+ const root='disk:/',folder=root+'Тестов Пациент, 12',sub=folder+'/госпитализация ноябрь 2026',plan=sub+'/План обследования.xlsx',old=folder+'/План первичный.xlsx';
+ const records=new Map([[old,book('01.10.2026-16.10.2026')],[plan,book('01.11.2026-20.11.2026')]]);
+ const dir=path=>({type:'dir',path,name:path.split('/').at(-1)});
+ const stat=path=>({type:'file',path,name:path.split('/').at(-1),sha256:hash(records.get(path)),created:path===old?'2026-11-25T00:00:00Z':'2026-11-01T00:00:00Z'});
+ const disk={list:async path=>path===root?[dir(folder)]:path===folder?[dir(sub),stat(old)]:[stat(plan)],stat:async path=>stat(path),download:async path=>records.get(path)};
+ const patient={id:'a',childName:'Тестов Пациент',episode:'2026-11-01'};
+ const scan=async()=>{const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[patient]});await scanner.start();scanner.stop();return scanner.get(patient.id,patient.episode)};
+ const correct=await scan();assert.equal(correct.discharge,'2026-11-20');assert.deepEqual(correct.targets.map(x=>x.path),[plan]);
+ records.set(plan,book('05.11.2026-20.11.2026'));const mismatch=await scan();assert.equal(mismatch.reason,'currentFolderAdmissionMismatch');assert.equal(mismatch.foundAdmission,'2026-11-05');assert.equal(mismatch.targets.length,0);
+ records.set(plan,book('ноябрь'));const malformed=await scan();assert.equal(malformed.reason,'unsupportedDateFormat');assert.equal(malformed.targets.length,0);
+});
+
+test('reversed discharge range can be repaired only with an explicit validated date',()=>{
+ const source=book('26.11.2026-06.11.2026','Примерова Александра 11');
+ assert.throws(()=>readPlanDates(source),/Invalid plan date order/);
+ assert.deepEqual(readPlanDates(source,{allowReversed:true}),{admission:'2026-11-26',discharge:'2026-11-06',patient:'Примерова Александра 11'});
+ assert.equal(chooseReadOnlyPlan([{admission:'2026-11-26',discharge:'2026-11-06',rank:2}]).discharge,null);
+ assert.throws(()=>updatePlanDischarge(source,'2026-11-06',{allowReversed:true}));
+ const repaired=updatePlanDischarge(source,'2026-12-06',{allowNative:true,allowReversed:true});
+ assert.equal(readPlanDates(repaired).discharge,'2026-12-06');
+ assert.equal(readPlanDates(repaired).admission,'2026-11-26');
+ assert.deepEqual(new AdmZip(repaired).readFile('xl/sharedStrings.xml'),new AdmZip(source).readFile('xl/sharedStrings.xml'));
+});
+test('common short name matches unique surname and stay without overriding conflicting dictionary',async()=>{
+ const root='disk:/',folder=root+'Примерова Виктория, 12',sub=folder+'/госпитализация ноябрь 2026',path=sub+'/План обследования.xlsx';
+ const source=book('27.11.2026-18.12.2026','Примерова Вика 13');
+ const dir=path=>({type:'dir',path,name:path.split('/').at(-1)});
+ const stat={type:'file',path,name:'План обследования.xlsx',sha256:hash(source)};
+ const disk={list:async path=>path===root?[dir(folder)]:path===folder?[dir(sub)]:[stat],stat:async()=>stat,download:async()=>source};
+ const patient={id:'a',childName:'Примерова Виктория',episode:'2026-11-27'};
+ const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[patient]});
+ await scanner.start();scanner.stop();
+ const result=scanner.get(patient.id,patient.episode);
+ assert.equal(result.discharge,'2026-12-18');assert.equal(result.targets.length,1);
+ const matcher=createDoctorNameMatcher([{baseKey:'вероника',preferredName:'Вероника',variants:['Вика']}]);
+ assert.equal(matcher.matchesOptions('Примерова Вика',doctorNameOptions(patient.childName)),false);
+});
+
+test('month typo suggestion is exact, never guesses another day or an already valid date',()=>{
+ assert.equal(suggestDischargeMonth('2026-11-26','2026-11-06'),'2026-12-06');
+ assert.equal(suggestDischargeMonth('2026-12-26','2026-12-06'),'2027-01-06');
+ assert.equal(suggestDischargeMonth('2026-11-26','2026-10-06'),null);
+ assert.equal(suggestDischargeMonth('2026-11-26','2026-12-06'),null);
+});
+
+test('administrator confirms a month typo once; confirmed date repairs a newly recognized file after sync',{
+ skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT
+},async t=>{
+ const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),database:process.env.PGDATABASE||'postgres',max:2});
+ t.after(()=>pool.end());
+ const sql=createPostgresSql(pool),root='disk:/',folder=root+'Примерова Александра',path=folder+'/План.xlsx',second=folder+'/План дополнительный.xlsx';
+ const patient={id:randomUUID().replaceAll('-','')+'synthetic00',childName:'Примерова Александра',episode:'2026-11-26',registry:true};
+ const bad=()=>book('26.11.2026-06.11.2026','Примерова Александра 11');
+ const records=new Map([[path,bad()]]),backups=new Map(),writes=[];
+ const stat=path=>({type:'file',path,name:path.split('/').at(-1),sha256:hash(records.get(path))});
+ const disk={list:async path=>path===root?[{type:'dir',path:folder,name:'Примерова Александра'}]:[...records.keys()].map(stat),stat:async p=>stat(p),download:async p=>records.get(p),upload:async(p,b)=>{writes.push(p);records.set(p,b)}};
+ const storage={configured:true,hasObject:async k=>backups.has(k),putBuffer:async(k,b)=>backups.set(k,b),sha256Object:async k=>hash(backups.get(k)),removeObject:async k=>{backups.delete(k);return true}};
+ const env={DOCTORS_DISK_ROOT:root,DOCTORS_DISK_TOKEN:'synthetic',DOCTORS_GREENWOOD_SHEET_ID:'synthetic',DOCTORS_DISK_SMART_WRITE_ENABLED:'1',DOCTORS_DISK_CONCURRENT_EDIT_ACK:'1',DOCTORS_DISK_WRITE_EPOCH:'smart-synthetic-'+randomUUID()};
+ const listPatients=async()=>[patient],greenwood={configured:true,diagnostics:()=>({})};
+ const cycle=async()=>{const scanner=createDoctorsDiskRead({env,sql,storage,disk,listPatients});const local=createDoctorsLocalDates({sql,greenwood,listPatients,diskRead:scanner});await scanner.start();scanner.stop();return {scanner,local}};
+ const view=async(local,admin=true)=>local.dates(patient.id,patient,await local.readDiskDisplay([patient]),admin);
+ const first=await cycle(),before=await view(first.local);
+ assert.deepEqual(before.syncIssue.suggestion,{original:'2026-11-06',date:'2026-12-06'});
+ assert.equal((await view(first.local,false)).syncIssue,undefined);
+ assert.equal(writes.length,0);
+ assert.equal((await first.local.confirmSuggestion(patient.id,'2026-12-07',before.revision)).ok,false);
+ records.set(path,book('26.11.2026-07.11.2026','Примерова Александра 11'));
+ assert.equal((await first.local.confirmSuggestion(patient.id,'2026-12-06',before.revision)).ok,false,'stale source must not confirm');
+ records.set(path,bad());
+ assert.equal((await first.local.confirmSuggestion(patient.id,'2026-12-06',before.revision)).ok,true);
+ assert.equal((await first.local.confirmSuggestion(patient.id,'2026-12-06',before.revision)).ok,false);
+ const pending=await view(first.local);assert.equal(pending.discharge,'2026-12-06');assert.equal(pending.syncIssue.suggestion,undefined);
+ const completed=await cycle();assert.equal((await view(completed.local)).syncIssue,undefined);assert.equal(readPlanDates(records.get(path)).discharge,'2026-12-06');
+ records.set(second,bad());
+ const reopened=await cycle();assert.equal((await view(reopened.local)).diskWriteStatus,'pending');assert.equal((await view(reopened.local)).syncIssue.suggestion,undefined);
+ const repaired=await cycle();assert.equal((await view(repaired.local)).diskWriteStatus,'synced');assert.equal((await view(repaired.local)).syncIssue,undefined);
+ assert.equal(readPlanDates(records.get(second)).discharge,'2026-12-06');assert.deepEqual(writes,[path,second]);assert.equal(backups.size,0);
 });

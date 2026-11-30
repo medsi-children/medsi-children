@@ -1,4 +1,5 @@
 (function(){
+  if(window.MedsiStaffPreview)return;
   const transport=window.MedsiOverlayTransport;
   if(!transport||transport.__medsiPrewarmWrapped)return;
   transport.__medsiPrewarmWrapped=true;

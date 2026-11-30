@@ -57,7 +57,7 @@ test('simultaneous educator session renewals share one authorization request', a
   const full=fs.readFileSync(path.join(__dirname,'..','tutors','full-web.js'),'utf8');
   const helper=full.slice(full.indexOf('  function requestFreshD1()'),full.indexOf('  function scheduleD1Warm()'));
   let calls=0,resolve;
-  const context={callApi:async()=>{calls++;return new Promise(r=>{resolve=r})},extractD1:x=>x.d1Session,saveAuth(){},tutorToken:'synthetic',authReady:true,d1RefreshPromise:null};
+  const context={staffPreview:false,callApi:async()=>{calls++;return new Promise(r=>{resolve=r})},extractD1:x=>x.d1Session,saveAuth(){},tutorToken:'synthetic',authReady:true,d1RefreshPromise:null};
   vm.runInNewContext(helper+';globalThis.renew=requestFreshD1;',context);
   const first=context.renew(),second=context.renew();
   assert.equal(first,second);assert.equal(calls,1);
@@ -209,4 +209,12 @@ test('multipart initialization failure keeps the former direct-upload path for s
   },{get:async()=>({token:'educator'})});
   await chat.upload({token:'educator'},'9991112233',{size:30*MiB,type:'video/mp4',name:'test.mp4'});
   assert.deepEqual(calls,['init','direct']);
+});
+
+test('preview never renews as a normal employee session',async()=>{
+ const full=fs.readFileSync(path.join(__dirname,'..','tutors','full-web.js'),'utf8');
+ const helper=full.slice(full.indexOf('  function requestFreshD1()'),full.indexOf('  function scheduleD1Warm()'));
+ const context={staffPreview:true,callApi:async()=>{throw Error('Must not contact ordinary login')},tutorToken:'preview-token',authReady:true,d1RefreshPromise:null};
+ vm.runInNewContext(helper+';globalThis.renew=requestFreshD1;',context);
+ await assert.rejects(context.renew(),/Время просмотра истекло/);
 });

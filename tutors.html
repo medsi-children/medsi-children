@@ -17,12 +17,27 @@
       var role=(route==='/admin'||route==='/administrator')?'administrator':route==='/doctors'?'doctor':route==='/psychology'?'psychologist':'educator';
       window.MedsiTeamRoute=route==='/team';
       if(window.MedsiTeamRoute)try{var saved=JSON.parse(localStorage.getItem('medsi_team_session_v1')||'null');if(saved&&saved.token&&['educator','doctor','psychologist','administrator'].includes(saved.role))role=saved.role}catch(_){}
+      // Only a dedicated, server-validated preview grant may start a preview.
+      window.MedsiStaffPreview=false;
+      if((window.MedsiTeamRoute||role==='administrator')&&/(?:^|[?&])staffPreview=1(?:&|$)/.test(location.search||'')){
+        window.MedsiStaffPreview=true;
+        role='educator';
+        try{
+          var preview=JSON.parse(sessionStorage.getItem('medsi_staff_preview_v1')||'null');
+          if(preview&&['educator','doctor','psychologist','director'].includes(preview.profile)){
+            role=preview.profile==='director'?'doctor':preview.profile;
+            window.MedsiStaffPreviewGrant=preview;
+          }
+        }catch(_){}
+        document.documentElement.dataset.staffPreview='1';
+      }
       window.MedsiStaffRole=role;
       document.documentElement.dataset.staffRole=role;
     })();
   </script>
   <script src="/tutors/staff-permissions.js?v=20261130-history-1"></script>
-  <script src="/tutors/staff-theme.js?v=20261130-staff-theme-2"></script>
+  <script src="/tutors/staff-preview.js?v=20261130-live-preview-1"></script>
+  <script src="/tutors/staff-theme.js?v=20261130-live-preview-1"></script>
   <link rel="shortcut icon" href="/favicon.ico">
   <link rel="apple-touch-icon" href="/apple-touch-icon2.png">
   <link id="staffManifest" rel="manifest" href="/tutors-manifest.json">
@@ -140,7 +155,7 @@
   <link rel="stylesheet" href="/tutors/team-accounts.css?v=20261130-admin-toolbar-1">
   <link rel="stylesheet" href="/tutors/parent-directory.css?v=20261117-clean-cards-1">
   <link rel="stylesheet" href="/tutors/report-clarify.css?v=20261110-single-question-2">
-  <link rel="stylesheet" href="/tutors/home-card-concept-v4.css?v=20261130-admin-toolbar-1">
+  <link rel="stylesheet" href="/tutors/home-card-concept-v4.css?v=20261130-live-preview-1">
   <link rel="stylesheet" href="/tutors/shared-patients.css?v=20261129-first-tap-1">
   <link rel="preload" as="image" href="/parents/blob.webp" fetchpriority="high">
   <link rel="preload" as="image" href="/tutors/medsi-bot-qr.svg" fetchpriority="high">
@@ -159,12 +174,12 @@
   <script defer src="/tutors/shared-patients.js?v=20261129-first-tap-1"></script>
   <link rel="stylesheet" href="/tutors/ward-calendar.css?v=20261130-calendar-disclosure-1">
   <link rel="stylesheet" href="/tutors/staff-theme.css?v=20261130-staff-theme-2">
-  <script defer src="/tutors/ward-calendar.js?v=20261130-history-1"></script>
-  <script defer src="/tutors/push-auth.js?v=20261130-team-1"></script>
+  <script defer src="/tutors/ward-calendar.js?v=20261130-live-preview-1"></script>
+  <script defer src="/tutors/push-auth.js?v=20261130-live-preview-1"></script>
   <script defer src="/chat-overlay/transport.js?v=20261129-video-parts-1"></script>
   <script defer src="/chat-overlay/media-preload.js?v=20260907-1"></script>
   <script defer src="/chat-overlay/upload-ux.js?v=20261129-video-parts-1"></script>
-  <script defer src="/tutors/chat-prewarm.js?v=20261130-role-matrix-1"></script>
+  <script defer src="/tutors/chat-prewarm.js?v=20261130-live-preview-1"></script>
   <script defer src="/chat-overlay/interaction-fix.js?v=20260905-production"></script>
 <script defer src="/chat-overlay/gallery-ui.js?v=20261125-spinner-1"></script>
 <script defer src="/parents/smart-bot.js?v=20261127-shared-replies-1"></script>
@@ -325,12 +340,12 @@
   <script defer src="/tutors/report-validation.js?v=20261125-age-heading-1"></script>
   <script defer src="/tutors/qr-code.js?v=20261005-1"></script>
   <script defer src="/tutors/report-clarify.js?v=20261110-single-question-2"></script>
-  <script defer src="/tutors/full-web.js?v=20261130-history-1"></script>
+  <script defer src="/tutors/full-web.js?v=20261130-live-preview-1"></script>
   <script defer src="/tutors/team-accounts.js?v=20261130-role-matrix-1"></script>
   <script defer src="/tutors/page-scroll.js?v=20261129-polish-2"></script>
   <script defer src="/tutors/report-ui.js?v=20260907-1"></script>
   <script defer src="/tutors/chat-opening.js?v=20260907-1"></script>
-  <script defer src="/tutors/tutor-push-panel.js?v=20261129-staff-push-2"></script>
+  <script defer src="/tutors/tutor-push-panel.js?v=20261130-live-preview-1"></script>
   <script defer src="/parents/psychology-format.js?v=20261128-therapy-report-kind-1"></script>
   <script defer src="/tutors/staff-report-history.js?v=20261130-history-1"></script>
   <script defer src="/tutors/next-settings.js?v=20261130-history-1"></script>
@@ -344,7 +359,7 @@
   <script defer src="/chat-overlay/message-enhancements.js?v=20260907-recovery-1"></script>
   <script defer src="/chat-overlay/chat-motion.js?v=20260911-first-open-only-1"></script>
   <script defer src="/chat-overlay/bottom-lock.js?v=20260906-1"></script>
-  <script defer src="/tutors/live-chat-refresh.js?v=20261129-staff-roles-1"></script>
+  <script defer src="/tutors/live-chat-refresh.js?v=20261130-live-preview-1"></script>
   <script defer src="/chat-overlay/reaction-icons.js?v=20260907-twemoji-2"></script>
 
 </body>

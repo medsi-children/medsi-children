@@ -621,3 +621,37 @@ test('staff report history routes reject unsupported roles and use exact child/p
  assert.equal(calls.length,4);assert.ok(calls.every(args=>args[0]==='child_a'&&args[1]==='9000000001'));
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
+
+test('staff preview grants are restricted to role-specific read routes and cannot mutate or grant another preview',async()=>{
+ const services=fakeServices(),writes=[],reads=[];
+ services.sessions.verifyWorker=async token=>token==='admin'?{role:'administrator'}:token==='doctor'?{role:'doctor'}:null;
+ services.sessions.issueStaffPreview=async(token,profile)=>token==='admin'&&['educator','doctor','psychologist','director'].includes(profile)?{ok:true,token:'preview-'+profile,profile,staffRole:profile==='director'?'doctor':profile}: {ok:false};
+ services.sessions.verifyStaffPreview=async token=>{const profile=String(token).replace(/^preview-/,'');return token.startsWith('preview-')&&['educator','doctor','psychologist','director'].includes(profile)?{role:profile==='director'?'doctor':profile,profile,expiresAt:Date.now()+60000}:null;};
+ const read=name=>async()=>{reads.push(name);return {ok:true,reports:[],parents:[],chats:[]}};
+ const write=name=>async()=>{writes.push(name);return {ok:true}};
+ services.dashboard={readForEducator:read('archive'),therapyCurrent:read('therapy'),therapyHistory:read('history'),childHistory:read('child')};
+ services.chatOperations={listChats:read('chats'),thread:read('thread'),listParents:read('parents'),markRead:write('markRead')};
+ services.chatStore={send:write('send')};services.reports={submit:write('report')};
+ services.doctorsRoster={list:async()=>[],setHidden:write('hide')};
+ services.doctorsPlans={enqueue:write('discharge')};
+ services.wardCalendar={list:read('calendar'),getShift:read('shift'),save:write('calendar'),saveShift:write('shift')};
+ const app=createNextStandApp(services,{env}),server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));const base='http://127.0.0.1:'+server.address().port;
+ const request=(token,route,body)=>fetch(base+route,{method:body?'POST':'GET',headers:{'X-Medsi-Chat-Session':token,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+ try{
+  assert.equal((await request('admin','/lab/staff-preview',{profile:'director'})).status,200);
+  assert.equal((await request('doctor','/lab/staff-preview',{profile:'educator'})).status,403);
+  assert.equal((await request('preview-director','/lab/staff-preview',{profile:'educator'})).status,403);
+  assert.equal((await request('preview-director','/lab/staff-preview/session')).status,200);
+  assert.equal((await request('preview-director','/lab/staff/therapy/history')).status,200);
+  assert.equal((await request('preview-director','/lab/admin/reports/dashboard')).status,200);
+  assert.equal((await request('preview-director','/lab/chats')).status,403);
+  assert.equal((await request('preview-psychologist','/lab/admin/reports/dashboard')).status,403);
+  assert.equal((await request('preview-educator','/lab/chats')).status,200);
+  assert.equal((await request('preview-educator','/lab/threads/89000000001')).status,200);
+  assert.equal((await request('preview-educator','/doctors/api/educator-patients')).status,200);
+  assert.equal((await request('preview-director','/doctors/api/patients')).status,200);
+  assert.equal((await request('preview-director','/doctors/api/calendar?month=2026-11')).status,200);
+  for(const [token,route,body] of [['preview-educator','/lab/messages',{phone:'9000000001',text:'synthetic'}],['preview-educator','/lab/read/9000000001',{}],['preview-educator','/lab/report-submit',{reportType:'morning',text:'synthetic'}],['preview-director','/doctors/api/discharge',{}],['preview-director','/doctors/api/patient-visibility',{}],['preview-director','/doctors/api/calendar',{}],['preview-educator','/doctors/api/educator-calendar/shift',{}]])assert.ok([401,403].includes((await request(token,route,body)).status),route);
+  assert.equal(writes.length,0);
+ }finally{await new Promise(r=>server.close(r))}
+});

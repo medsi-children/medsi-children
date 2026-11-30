@@ -2,6 +2,7 @@ import express from 'express';
 import {createHash} from 'node:crypto';
 import {isStaff,isSpecialist,canManage} from './session-auth.mjs';
 import permissions from '../../../tutors/staff-permissions.js';
+import {allowStaffPreviewLab} from './staff-preview-policy.mjs';
 
 // Mount ONLY inside the independent test application until approved cutover.
 // app.use('/lab', createNextLabRouter(services)) is intentionally absent from
@@ -38,7 +39,8 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
   };
   const authenticate=async(req,res,role)=>{
     const token=String(req.get('X-Medsi-Chat-Session')||'');
-    const auth=await sessions.verifyWorker(token);
+    // Preview credentials are accepted only on explicitly listed read endpoints.
+    const auth=await sessions.verifyWorker(token)||(allowStaffPreviewLab(req.method,req.path)?await sessions.verifyStaffPreview?.(token):null);
     if(!auth||(role&&auth.role!==role)) {
       res.status(401).json({ok:false,message:'Требуется вход в систему.'});
       return null;
@@ -150,6 +152,17 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     if(rejectPreview(auth,res))return;
     const session=await sessions.issueParent(auth.phone10);
     return {ok:true,parentSession:session.token,expiresAt:session.expiresAt};
+  }));
+  router.post('/staff-preview',run(async(req,res)=>{
+    const token=String(req.get('X-Medsi-Chat-Session')||'');
+    const auth=await sessions.verifyWorker(token);
+    if(auth?.role!=='administrator'||auth.preview||req.get('sec-fetch-site')==='cross-site')return res.status(403).json({ok:false,message:'Недостаточно прав.'});
+    const result=await sessions.issueStaffPreview?.(token,req.body?.profile);
+    return result?.ok?result:res.status(403).json({ok:false,message:'Не удалось открыть просмотр.'});
+  }));
+  router.get('/staff-preview/session',run(async(req,res)=>{
+    const result=await sessions.verifyStaffPreview?.(String(req.get('X-Medsi-Chat-Session')||''));
+    return result?{ok:true,...result}:res.status(401).json({ok:false,message:'Просмотр завершён.'});
   }));
   router.get('/admin/reports/dashboard',run(async(req,res)=>{
     if(!await allowed(req,res,'archive'))return;

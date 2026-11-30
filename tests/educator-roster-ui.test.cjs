@@ -533,7 +533,7 @@ test('staff cards use balanced responsive typography with a modest full-width hi
   assert.doesNotMatch(wide,/\.grid2/);
   assert.match(css,/\.grid2 \.menu-card-title\{\s*font-size:clamp\(12px,3\.55vw,17px\)!important/);
   assert.match(css,/\.menu-card-text\{font-size:clamp\(12\.5px,3\.4vw,15\.5px\)!important/);
-  assert.match(read('tutors.html'),/home-card-concept-v4\.css\?v=20261130-admin-toolbar-1/);
+  assert.match(read('tutors.html'),/home-card-concept-v4\.css\?v=20261130-live-preview-1/);
   assert.match(read('doctors.html'),/home-card-concept-v4\.css\?v=20261129-shared-palette-4/);
 });
 
@@ -629,7 +629,7 @@ test('shared staff login storage is separate from admin and background calls can
  assert.match(source,/const D1_KEY='medsi_d1_educator_session_v1'\+roleSuffix/);
  const fragment=source.slice(source.indexOf('  function requestFreshD1(){'),source.indexOf('  function scheduleD1Warm(){'));
  let calls=0,cleared=0,saved=0,resolve;
- const harness=new Function('callApi','clearAuth','showGate','extractD1','saveAuth',`let authReady=false,tutorToken='',d1RefreshPromise=null; ${fragment};return {requestFreshD1,login(t){authReady=true;tutorToken=t},logout(){authReady=false;tutorToken=''}}`)(()=>{calls++;return new Promise(r=>resolve=r)},()=>cleared++,()=>{},r=>r.d1Session,()=>saved++);
+ const harness=new Function('callApi','clearAuth','showGate','extractD1','saveAuth',`const staffPreview=false;let authReady=false,tutorToken='',d1RefreshPromise=null; ${fragment};return {requestFreshD1,login(t){authReady=true;tutorToken=t},logout(){authReady=false;tutorToken=''}}`)(()=>{calls++;return new Promise(r=>resolve=r)},()=>cleared++,()=>{},r=>r.d1Session,()=>saved++);
  await assert.rejects(harness.requestFreshD1(),/AUTH_REQUIRED/);assert.equal(calls,0);
  harness.login('old');const pending=harness.requestFreshD1();harness.login('new');resolve({ok:false});await assert.rejects(pending,/AUTH_CHANGED/);assert.equal(cleared,0);assert.equal(saved,0);
  const good=harness.requestFreshD1();resolve({ok:true,d1Session:{token:'role-token'}});assert.equal((await good).token,'role-token');assert.equal(saved,1);
@@ -878,4 +878,26 @@ test('staff therapy reader and child history use parent formatting and role capa
  assert.equal(p.can('administrator','therapyView'),true);assert.equal(p.canSubmitReport('administrator','psychology'),true);assert.equal(p.canSubmitReport('psychologist','psychology'),true);assert.equal(p.can('psychologist','therapyView'),false);
  assert.match(html,/parents\/psychology-format\.js/);assert.match(main,/btnPsychology'\)\.addEventListener\('click',openTherapy\)/);assert.match(library,/История отчётов/);assert.match(library,/therapyView'\)\?\['morning','evening'\]/);
  assert.match(history,/MedsiPsychologyFormatter\.render/);assert.match(history,/child-report-history/);assert.match(history,/staff\/therapy\/history/);assert.match(history,/report-calendar-day/);
+});
+
+test('administrator eye opens four live role panels without replacing team authentication',()=>{
+ const html=read('tutors.html'),calendar=read('tutors/ward-calendar.js'),main=read('tutors/full-web.js'),preview=read('tutors/staff-preview.js');
+ const script=html.match(/<script>\s*\(function\(\)\{\s*var route=[\s\S]*?<\/script>/)[0].replace(/^<script>|<\/script>$/g,'');
+ const saved={role:'administrator',token:'admin-token'};
+ for(const path of ['/team','/admin','/administrator'])for(const profile of ['educator','doctor','psychologist','director']){
+  const window={},document={documentElement:{dataset:{}}},storage={getItem:()=>JSON.stringify({profile,token:'preview-token'})};
+  new Function('window','document','location','localStorage','sessionStorage',script)(window,document,{pathname:path,search:'?staffPreview=1'},{getItem:()=>JSON.stringify(saved)},storage);
+  assert.equal(window.MedsiStaffPreview,true);assert.equal(window.MedsiStaffRole,profile==='director'?'doctor':profile);assert.equal(window.MedsiStaffPreviewGrant.token,'preview-token');
+ }
+ const window={},document={documentElement:{dataset:{}}};
+ new Function('window','document','location','localStorage','sessionStorage',script)(window,document,{pathname:'/doctors',search:'?staffPreview=1'},{getItem:()=>JSON.stringify(saved)},{getItem:()=>JSON.stringify({profile:'director',token:'preview-token'})});
+ assert.equal(window.MedsiStaffPreview,false);
+ assert.match(calendar,/\['director','Директор','#555b63'/);
+ assert.match(calendar,/if\(actualRole!=='administrator'\)return/);
+ assert.match(calendar,/fetch\('\/lab\/staff-preview'/);
+ assert.match(main,/fetch\('\/lab\/staff-preview\/session'/);
+ assert.match(main,/function safeSet\(key,val\)\{if\(staffPreview\)return/);
+ assert.match(preview,/method!=='GET'&&method!=='HEAD'/);
+ assert.match(preview,/headers.set\('X-Medsi-Chat-Session',grant\?\.token/);
+ assert.match(read('tutors/tutor-push-panel.js'),/if\(window.MedsiStaffPreview\)return/);
 });

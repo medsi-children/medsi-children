@@ -76,12 +76,32 @@ export function wrapTeamSessions(base,{store,authEnv},env,{now=Date.now}={}){
   };
   const verifyWorker=async token=>{
     const signed=verifyCompatibleWorkerSession(token,secret,now());
+    if(signed?.staffPreview)return null;
     if(signed&&Object.hasOwn(signed,'teamProfile'))return verifyTeamClaims(token);
     const claims=await base.verifyWorker(token);
     if(!claims||Object.hasOwn(claims,'teamProfile'))return null;
     if(claims.role==='parent')return claims;
     return await legacyAllowed()?claims:null;
   };
+  const previewProfiles=['educator','doctor','psychologist','director'];
+  const previewSealKey='medsi-staff-preview-v1:'+secret;
+  async function issueStaffPreview(adminToken,profile){
+    const admin=await verifyWorker(adminToken);
+    if(admin?.role!=='administrator'||admin.preview||!previewProfiles.includes(profile))return {ok:false};
+    const expiresAt=Math.min(Number(admin.exp),now()+30*60*1000),role=roleOf(profile);
+    if(expiresAt<=now())return {ok:false};
+    const token=signCompatibleWorkerSession({role,phone10:'',exp:expiresAt,preview:true,staffPreview:true,viewProfile:profile,adminGrant:seal({token:adminToken},previewSealKey)},secret);
+    return {ok:true,token,expiresAt,staffRole:role,profile};
+  }
+  async function verifyStaffPreview(token){
+    const claims=verifyCompatibleWorkerSession(token,secret,now());
+    if(!claims?.staffPreview||claims.preview!==true||!previewProfiles.includes(claims.viewProfile)||claims.role!==roleOf(claims.viewProfile)||typeof claims.adminGrant!=='string')return null;
+    let adminToken;try{adminToken=unseal(claims.adminGrant,previewSealKey).token;}catch{return null;}
+    if(typeof adminToken!=='string')return null;
+    const admin=await verifyWorker(adminToken);
+    if(admin?.role!=='administrator'||admin.preview)return null;
+    return {role:claims.role,profile:claims.viewProfile,expiresAt:Number(claims.exp)};
+  }
   const resume=claims=>({ok:true,d1Session:{token:null,expiresAt:Number(claims.exp),staffRole:claims.role,teamProfile:claims.teamProfile}});
   const renewTeam=async token=>{const claims=await verifyTeamClaims(token);if(!claims)return {ok:false};const result=resume(claims);result.d1Session.token=token;return result};
   const loginTeam=async(login,password,expectedRole)=>{
@@ -138,5 +158,5 @@ export function wrapTeamSessions(base,{store,authEnv},env,{now=Date.now}={}){
     });
   }
   async function teamLegacyRevoke(token){await administrator(token);if(!reserveVersion())throw Error('Invalid request. Сначала настройте резервного администратора в Timeweb.');return store.update(s=>{s.legacyEnabled=false;return {ok:true}})}
-  return {...base,verifyWorker,verifyTutor,renewTutor,loginTutor,loginStaff,renewStaff,loginTeam,renewTeam,teamProfiles,teamProfileSave,teamLegacyRevoke,legacyAllowed,authorizeStaffGrant,legacyDoctorPair:{login:authEnv.NEXT_TUTOR_LOGIN||authEnv.DOCTORS_LOGIN,password:authEnv.NEXT_TUTOR_PASSWORD||authEnv.DOCTORS_PASSWORD}};
+  return {...base,verifyWorker,verifyTutor,renewTutor,loginTutor,loginStaff,renewStaff,loginTeam,renewTeam,teamProfiles,teamProfileSave,teamLegacyRevoke,legacyAllowed,authorizeStaffGrant,issueStaffPreview,verifyStaffPreview,legacyDoctorPair:{login:authEnv.NEXT_TUTOR_LOGIN||authEnv.DOCTORS_LOGIN,password:authEnv.NEXT_TUTOR_PASSWORD||authEnv.DOCTORS_PASSWORD}};
 }

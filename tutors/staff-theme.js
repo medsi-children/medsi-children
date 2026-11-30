@@ -26,7 +26,7 @@
   function choose(value){
     const role=viewedRole();
     if(!available(role).includes(value))return false;
-    temporary[role]=value;try{localStorage.setItem(key(role),value)}catch(_){}
+    temporary[role]=value;try{if(!window.MedsiStaffPreview)localStorage.setItem(key(role),value)}catch(_){}
     sync();return true;
   }
   sync();

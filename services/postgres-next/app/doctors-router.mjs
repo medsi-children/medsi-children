@@ -4,6 +4,7 @@ import {createDoctorsRoster} from './doctors-roster.mjs';
 import {createWardCalendar} from './ward-calendar.mjs';
 import {isSpecialist} from './session-auth.mjs';
 import permissions from '../../../tutors/staff-permissions.js';
+import {allowStaffPreviewDoctors} from './staff-preview-policy.mjs';
 
 const COOKIE = 'medsi_doctor';
 const SESSION_SECONDS = 30*86400;
@@ -60,7 +61,7 @@ export function createDoctorsRouter(services, env) {
       const token=String(req.get('X-Medsi-Chat-Session')||'');
       const legacy=String(req.get('X-Medsi-Tutor-Session')||'');
       const auth=token&&token.length<=8192&&services.sessions?.verifyWorker
-        ?await services.sessions.verifyWorker(token):null;
+        ?(await services.sessions.verifyWorker(token)||(allowStaffPreviewDoctors(req.method,req.path)?await services.sessions.verifyStaffPreview?.(token):null)):null;
       const allowed=token?auth?.role==='educator'&&!auth.preview:
         !!(legacy&&legacy.length<=8192&&services.sessions?.verifyTutor&&await services.sessions.verifyTutor(legacy));
       if(!allowed)return fail(res,401,'Войдите в панель воспитателей.');
@@ -96,7 +97,7 @@ export function createDoctorsRouter(services, env) {
   const educatorCalendar=action=>async(req,res)=>{
     try{
       const token=String(req.get('X-Medsi-Chat-Session')||'');
-      const auth=token&&token.length<=8192?await services.sessions?.verifyWorker?.(token):null;
+      const auth=token&&token.length<=8192?(await services.sessions?.verifyWorker?.(token)||(allowStaffPreviewDoctors(req.method,req.path)?await services.sessions?.verifyStaffPreview?.(token):null)):null;
       if(auth?.role!=='educator'||auth.preview)return fail(res,401,'Войдите в панель воспитателей.');
       return calendarRun('educator',action)(req,res);
     }catch{return fail(res,503,'Календарь временно недоступен.');}
@@ -112,7 +113,7 @@ export function createDoctorsRouter(services, env) {
     const staffToken=String(req.get('X-Medsi-Chat-Session')||'');
     if(staffToken){
       try{
-        const auth=await services.sessions?.verifyWorker?.(staffToken);
+        const auth=await services.sessions?.verifyWorker?.(staffToken)||(allowStaffPreviewDoctors(req.method,req.path)?await services.sessions?.verifyStaffPreview?.(staffToken):null);
         if(!isSpecialist(auth?.role)||auth.preview)return fail(res,401,'Войдите в панель сотрудника.');
         req.staffRole=auth.role;return next();
       }catch{return fail(res,503,'Сервис временно недоступен.');}

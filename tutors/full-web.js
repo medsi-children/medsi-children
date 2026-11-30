@@ -1,7 +1,7 @@
 (function(){
   const APP_BASE_URL='/__session/api';
   const staffRole=window.MedsiStaffRole||'educator',educator=staffRole==='educator',administrator=staffRole==='administrator',manage=educator||administrator;
-  const roleSuffix=educator?'':'_'+staffRole;
+  const roleSuffix=educator?'':'_'+staffRole,staffPreview=window.MedsiStaffPreview===true;
   const TUTOR_KEY='medsi_tutor_session_v1'+(administrator?'_administrator':'');
   const DIRECTOR_KEY='medsi_doctor_only_session_v1';
   const TEAM_KEY='medsi_team_session_v1',PROFILE_KEY='medsi_team_profile_session_v1'+roleSuffix,unified=window.MedsiTeamRoute===true;
@@ -23,9 +23,9 @@
   let reportAttempt=null;
   let deletionStatusTimer=null;
 
-  function safeGet(key){try{return localStorage.getItem(key)||''}catch(_){return''}}
-  function safeSet(key,val){try{localStorage.setItem(key,val)}catch(_){}}
-  function safeRemove(key){try{localStorage.removeItem(key)}catch(_){}}
+  function safeGet(key){if(staffPreview)return '';try{return localStorage.getItem(key)||''}catch(_){return''}}
+  function safeSet(key,val){if(staffPreview)return;try{localStorage.setItem(key,val)}catch(_){}}
+  function safeRemove(key){if(staffPreview)return;try{localStorage.removeItem(key)}catch(_){}}
   function savedDeletionIds(){try{const value=JSON.parse(safeGet(DELETION_KEY)||'[]');return Array.isArray(value)?value:[]}catch(_){return[]}}
   function saveDeletionIds(ids){safeSet(DELETION_KEY,JSON.stringify((ids||[]).slice(-20)))}
   function loadD1(){try{const s=JSON.parse(safeGet(D1_KEY)||'null');return s&&s.token&&Number(s.expiresAt||0)>Date.now()+30000?s:null}catch(_){return null}}
@@ -86,6 +86,7 @@
   }
 
   function requestFreshD1(){
+    if(staffPreview)return Promise.reject(Error('Время просмотра истекло. Вернитесь в панель администратора.'));
     if(!authReady||!tutorToken)return Promise.reject(new Error('AUTH_REQUIRED'));
     if(d1RefreshPromise)return d1RefreshPromise;
     const requestedToken=tutorToken;
@@ -119,6 +120,16 @@
     }
   }
   async function verifySaved(){
+    if(staffPreview){
+      if(authReady||authVerifyInFlight)return;
+      authVerifyInFlight=true;showGate(true);setCheckingText('Открываем панель для просмотра…');
+      try{const grant=window.MedsiStaffPreviewGrant;if(!grant?.token)throw Error('Нет доступа к просмотру.');
+        const response=await fetch('/lab/staff-preview/session',{headers:{'X-Medsi-Chat-Session':grant.token},cache:'no-store'}),result=await response.json();
+        if(!response.ok||!result.ok||result.role!==staffRole||result.profile!==grant.profile)throw Error('Сессия просмотра завершилась.');
+        tutorToken=grant.token;d1Session={token:grant.token,expiresAt:result.expiresAt};authReady=true;if(!enterApp())authReady=false;
+      }catch(error){setCheckingText('Не удалось открыть просмотр. Вернитесь в панель администратора.');}
+      finally{authVerifyInFlight=false;}return;
+    }
     if(authVerifyInFlight||authBusy||authReady)return;
     if(authRetryTimer){clearTimeout(authRetryTimer);authRetryTimer=null}
     authStorageKey=staffRole==='doctor'&&safeGet(DIRECTOR_KEY)?DIRECTOR_KEY:TUTOR_KEY;
@@ -159,6 +170,7 @@
   }
 
   async function submitLogin(){
+    if(staffPreview)return;
     if(authBusy||authVerifyInFlight||authReady)return;const login=$('tutorLogin').value.trim(),password=$('tutorPassword').value;
     if(!login||!password){setAuthError('Введите логин и пароль.');return}
     authBusy=true;$('tutorLoginBtn').disabled=true;$('tutorLoginBtn').textContent='Проверяем…';setAuthError('');
@@ -298,7 +310,7 @@
     });
   }
   async function refreshDeletionJobs(){
-    if(!manage)return;
+    if(!manage||staffPreview)return;
     if(deletionStatusTimer){clearTimeout(deletionStatusTimer);deletionStatusTimer=null}
     try{
       const session=await ensureD1Fresh();const result=await MedsiOverlayTransport.parentDeletePending(session);const jobs=result&&result.operations||[];
@@ -436,7 +448,7 @@
   const settingsDialog=$('tutorSettingsDialog');
   function fillSettingsSelect(select,rows,placeholder){select.replaceChildren();const first=document.createElement('option');first.value='';first.textContent=placeholder;select.appendChild(first);rows.forEach((row,index)=>{const option=document.createElement('option');option.value=String(index);option.textContent=[row.childName||'Без имени',row.parentName?'— '+row.parentName:'',row.relationship&&row.relationship!=='Родитель'?'('+row.relationship+')':''].filter(Boolean).join(' ');select.appendChild(option)})}
   async function refreshSettings(){const status=$('previewParentStatus');status.textContent='';$('previewChildSelect').innerHTML='<option value="">Загружаем список…</option>';$('deleteChildSelect').innerHTML='<option value="">Загружаем список…</option>';try{const rows=await refreshPhones();fillSettingsSelect($('previewChildSelect'),rows,'Выберите ребёнка');fillSettingsSelect($('deleteChildSelect'),rows,'Выберите ребёнка')}catch(error){fillSettingsSelect($('previewChildSelect'),[],'Не удалось загрузить список');fillSettingsSelect($('deleteChildSelect'),[],'Не удалось загрузить список');status.textContent=String(error&&error.message||error)}}
-  async function updatePushControl(){const button=$('tutorPushToggle'),status=$('tutorPushStatus');button.disabled=false;button.dataset.enabled='';try{if(!window.MedsiPush)throw new Error('Управление уведомлениями ещё загружается.');const enabled=await MedsiPush.getEnabled();button.textContent=enabled?'Отключить уведомления':'Включить уведомления';button.dataset.enabled=enabled?'1':'0';status.textContent=Notification.permission==='denied'&&!enabled?'Разрешите уведомления в настройках браузера.':''}catch(error){button.textContent='Уведомления недоступны';button.disabled=true;status.textContent=String(error&&error.message||'Не удалось проверить уведомления.')}}
+  async function updatePushControl(){const button=$('tutorPushToggle'),status=$('tutorPushStatus');if(staffPreview){button.textContent='Уведомления';button.disabled=true;status.textContent='В режиме просмотра настройки не изменяются.';return;}button.disabled=false;button.dataset.enabled='';try{if(!window.MedsiPush)throw new Error('Управление уведомлениями ещё загружается.');const enabled=await MedsiPush.getEnabled();button.textContent=enabled?'Отключить уведомления':'Включить уведомления';button.dataset.enabled=enabled?'1':'0';status.textContent=Notification.permission==='denied'&&!enabled?'Разрешите уведомления в настройках браузера.':''}catch(error){button.textContent='Уведомления недоступны';button.disabled=true;status.textContent=String(error&&error.message||'Не удалось проверить уведомления.')}}
   $('tutorSettingsOpen').addEventListener('click',()=>{settingsDialog.classList.remove('hidden');if(manage){refreshSettings();refreshDeletionJobs()}updatePushControl()});
   const closeSettings=()=>{settingsDialog.classList.add('hidden');if(deletionStatusTimer){clearTimeout(deletionStatusTimer);deletionStatusTimer=null}};
   $('tutorSettingsClose').addEventListener('click',closeSettings);
@@ -484,5 +496,5 @@
       actions[kind]();
     }
   });
-  window.medsiForgetCachedChatToken=()=>{safeRemove(D1_KEY);d1Session=null;return true};window.medsiLogoutTutor=async()=>{try{await Promise.race([(async()=>{if(window.MedsiPush&&await MedsiPush.getEnabled())await MedsiPush.toggle()})(),new Promise(resolve=>setTimeout(resolve,1500))])}catch(_){}clearAuth();safeRemove(TEAM_KEY);location.replace('/team')};const launch=()=>{window.medsiTutorBootReady=true;verifySaved()};if(window.MedsiTutorBoot)window.MedsiTutorBoot.start(launch);else launch();
+  window.medsiForgetCachedChatToken=()=>{safeRemove(D1_KEY);d1Session=null;return true};window.medsiLogoutTutor=async()=>{if(staffPreview){window.MedsiStaffPreviewExit?.();return;}try{await Promise.race([(async()=>{if(window.MedsiPush&&await MedsiPush.getEnabled())await MedsiPush.toggle()})(),new Promise(resolve=>setTimeout(resolve,1500))])}catch(_){}clearAuth();safeRemove(TEAM_KEY);location.replace('/team')};const launch=()=>{window.medsiTutorBootReady=true;verifySaved()};if(window.MedsiTutorBoot)window.MedsiTutorBoot.start(launch);else launch();
 })();

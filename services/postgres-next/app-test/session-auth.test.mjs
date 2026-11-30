@@ -229,6 +229,9 @@ test('team migration preserves legacy sessions across removed environment variab
  assert.equal((await first.issueStaffPreview(tokens.administrator,'administrator')).ok,false);
  const decoded=verifyCompatibleWorkerSession(previewGrants[0].token,secret,now);
  assert.equal(decoded.staffPreview,true);
+ assert.equal(typeof decoded.adminGrant,'string');
+ assert.ok(!JSON.stringify(decoded).includes(tokens.administrator));
+ assert.equal(await first.verifyStaffPreview(signCompatibleWorkerSession({...decoded,adminGrant:'invalid'},secret)),null);
  assert.equal(await first.verifyStaffPreview(signCompatibleWorkerSession({...decoded,exp:now-1},secret)),null);
  await first.teamProfileSave(reserve.token,{profile:'administrator',login:'profile-administrator',password:'synthetic-changed-admin-password'});
  for(const grant of previewGrants)assert.equal(await first.verifyStaffPreview(grant.token),null);

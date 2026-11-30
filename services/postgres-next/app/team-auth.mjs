@@ -84,18 +84,21 @@ export function wrapTeamSessions(base,{store,authEnv},env,{now=Date.now}={}){
     return await legacyAllowed()?claims:null;
   };
   const previewProfiles=['educator','doctor','psychologist','director'];
+  const previewSealKey='medsi-staff-preview-v1:'+secret;
   async function issueStaffPreview(adminToken,profile){
     const admin=await verifyWorker(adminToken);
     if(admin?.role!=='administrator'||admin.preview||!previewProfiles.includes(profile))return {ok:false};
     const expiresAt=Math.min(Number(admin.exp),now()+30*60*1000),role=roleOf(profile);
     if(expiresAt<=now())return {ok:false};
-    const token=signCompatibleWorkerSession({role,phone10:'',exp:expiresAt,preview:true,staffPreview:true,viewProfile:profile,adminGrant:admin},secret);
+    const token=signCompatibleWorkerSession({role,phone10:'',exp:expiresAt,preview:true,staffPreview:true,viewProfile:profile,adminGrant:seal({token:adminToken},previewSealKey)},secret);
     return {ok:true,token,expiresAt,staffRole:role,profile};
   }
   async function verifyStaffPreview(token){
     const claims=verifyCompatibleWorkerSession(token,secret,now());
-    if(!claims?.staffPreview||claims.preview!==true||!previewProfiles.includes(claims.viewProfile)||claims.role!==roleOf(claims.viewProfile)||claims.adminGrant?.role!=='administrator'||claims.adminGrant.preview||claims.adminGrant.staffPreview)return null;
-    const admin=await verifyWorker(signCompatibleWorkerSession(claims.adminGrant,secret));
+    if(!claims?.staffPreview||claims.preview!==true||!previewProfiles.includes(claims.viewProfile)||claims.role!==roleOf(claims.viewProfile)||typeof claims.adminGrant!=='string')return null;
+    let adminToken;try{adminToken=unseal(claims.adminGrant,previewSealKey).token;}catch{return null;}
+    if(typeof adminToken!=='string')return null;
+    const admin=await verifyWorker(adminToken);
     if(admin?.role!=='administrator'||admin.preview)return null;
     return {role:claims.role,profile:claims.viewProfile,expiresAt:Number(claims.exp)};
   }

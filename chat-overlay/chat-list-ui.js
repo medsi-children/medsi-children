@@ -11,7 +11,7 @@
       const [unreadRes,readRes]=await Promise.all([baseChats(session,'unread',options),baseChats(session,'read',options)]),merged=new Map();let order=0;
       const add=(chat,source)=>{if(!chat)return;const phone=phone10(chat.phone);if(!phone||(merged.has(phone)&&source==='read'))return;sourceBucketByPhone.set(phone,source);const copy={...chat,__medsiSourceBucket:source,__medsiOrder:order++};if(source==='read')copy.hasUnread=false;if(copy.pinnedBucket)copy.pinnedBucket='unread';merged.set(phone,copy)};
       (Array.isArray(unreadRes&&unreadRes.chats)?unreadRes.chats:[]).forEach(chat=>add(chat,'unread'));(Array.isArray(readRes&&readRes.chats)?readRes.chats:[]).forEach(chat=>add(chat,'read'));
-      const chats=[...merged.values()].sort((a,b)=>Number(!!b.pinnedBucket)-Number(!!a.pinnedBucket)||Number(b.lastTimestamp||0)-Number(a.lastTimestamp||0)||Number(a.__medsiOrder||0)-Number(b.__medsiOrder||0));return {...(unreadRes||{}),chats,medsiUnified:true};
+      const chats=[...merged.values()].sort((a,b)=>Number(b.lastTimestamp||0)-Number(a.lastTimestamp||0)||Number(a.__medsiOrder||0)-Number(b.__medsiOrder||0));return {...(unreadRes||{}),chats,medsiUnified:true};
     };
     if(basePin)transport.pin=async function(session,phone,bucket){const source=sourceBucketByPhone.get(phone10(phone));return basePin(session,phone,bucket==='unread'&&source==='read'?'read':bucket)};
   }

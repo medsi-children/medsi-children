@@ -4,6 +4,7 @@
   const roleSuffix=educator?'':'_'+staffRole;
   const TUTOR_KEY='medsi_tutor_session_v1'+(administrator?'_administrator':'');
   const DIRECTOR_KEY='medsi_doctor_only_session_v1';
+  const TEAM_KEY='medsi_team_session_v1',PROFILE_KEY='medsi_team_profile_session_v1'+roleSuffix,unified=window.MedsiTeamRoute===true;
   const D1_KEY='medsi_d1_educator_session_v1'+roleSuffix;
   const DELETION_KEY='medsi_parent_deletions_v1'+roleSuffix;
   const $=id=>document.getElementById(id);
@@ -29,8 +30,8 @@
   function saveDeletionIds(ids){safeSet(DELETION_KEY,JSON.stringify((ids||[]).slice(-20)))}
   function loadD1(){try{const s=JSON.parse(safeGet(D1_KEY)||'null');return s&&s.token&&Number(s.expiresAt||0)>Date.now()+30000?s:null}catch(_){return null}}
   function extractD1(res){if(!res)return null;if(res.d1Session&&res.d1Session.token)return res.d1Session;if(res.session&&res.session.token)return res.session;if(res.token)return res;return null}
-  function saveAuth(token,session){tutorToken=String(token||'');if(tutorToken){authStorageKey=staffRole==='doctor'&&!tutorToken.startsWith('tutor1.')?DIRECTOR_KEY:TUTOR_KEY;safeSet(authStorageKey,tutorToken);if(staffRole==='doctor'&&authStorageKey===TUTOR_KEY)safeRemove(DIRECTOR_KEY);}if(session&&session.token){if(d1Session)Object.assign(d1Session,session);else d1Session={...session};safeSet(D1_KEY,JSON.stringify(d1Session))}}
-  function clearAuth(){authReady=false;tutorToken='';d1Session=null;d1RefreshPromise=null;if(d1WarmTimer){clearTimeout(d1WarmTimer);d1WarmTimer=null}if(authRetryTimer){clearTimeout(authRetryTimer);authRetryTimer=null}safeRemove(authStorageKey);safeRemove(D1_KEY);authStorageKey=TUTOR_KEY}
+  function saveAuth(token,session){tutorToken=String(token||'');if(tutorToken){if(unified){authStorageKey=TEAM_KEY;safeSet(TEAM_KEY,JSON.stringify({role:staffRole,token:tutorToken}));}else if(session?.teamProfile){authStorageKey=PROFILE_KEY;safeSet(PROFILE_KEY,tutorToken);}else{authStorageKey=staffRole==='doctor'&&!tutorToken.startsWith('tutor1.')?DIRECTOR_KEY:TUTOR_KEY;safeSet(authStorageKey,tutorToken);if(staffRole==='doctor'&&authStorageKey===TUTOR_KEY)safeRemove(DIRECTOR_KEY);}}if(session&&session.token){if(d1Session)Object.assign(d1Session,session);else d1Session={...session};safeSet(D1_KEY,JSON.stringify(d1Session))}}
+  function clearAuth(){authReady=false;tutorToken='';d1Session=null;d1RefreshPromise=null;if(d1WarmTimer){clearTimeout(d1WarmTimer);d1WarmTimer=null}if(authRetryTimer){clearTimeout(authRetryTimer);authRetryTimer=null}safeRemove(authStorageKey);safeRemove(D1_KEY);window.MedsiEducatorPrewarm?.clear();window.MedsiOverlayFastCache?.clear();authStorageKey=TUTOR_KEY}
   function phone10(v){return String(v||'').replace(/\D+/g,'').slice(-10)}
   function displayPhone(v){const p=phone10(v);return p?'8'+p:''}
   function parentSig(rows){return (rows||[]).map(r=>[phone10(r.phone),r.parentName||'',r.childName||'',r.relationship||''].join('|')).sort().join('~')}
@@ -53,8 +54,8 @@
       const controller=new AbortController();
       const timer=setTimeout(()=>controller.abort(),sessionMethod?Math.max(timeoutMs||0,method==='verifyTutorAccess'?30000:22000):(timeoutMs||15000));
       try{
-        const wireMethod=!educator&&method==='verifyTutorAccess'?'verifyStaffAccess':!educator&&method==='verifyTutorSession'?'verifyStaffSession':method;
-        const wireArgs=wireMethod===method?(args||[]):[staffRole,...(args||[])];
+        const wireMethod=unified&&method==='verifyTutorAccess'?'verifyTeamAccess':unified&&method==='verifyTutorSession'?'verifyTeamSession':!educator&&method==='verifyTutorAccess'?'verifyStaffAccess':!educator&&method==='verifyTutorSession'?'verifyStaffSession':method;
+        const wireArgs=['verifyStaffAccess','verifyStaffSession'].includes(wireMethod)?[staffRole,...(args||[])]:(args||[]);
         const body=JSON.stringify({action:'api',method:wireMethod,args:wireArgs});
         const r=await fetch(APP_BASE_URL,{method:'POST',headers:{'content-type':'text/plain;charset=UTF-8'},body,cache:'no-store',signal:controller.signal});
         const raw=await r.text();let p;try{p=JSON.parse(raw)}catch(_){throw new Error('Сервер вернул некорректный ответ.')}
@@ -91,7 +92,7 @@
     d1RefreshPromise=(async()=>{
       const result=await callApi('verifyTutorSession',[requestedToken],17000);
       if(!authReady||tutorToken!==requestedToken)throw new Error('AUTH_CHANGED');
-      if(result&&result.ok===false){clearAuth();showGate(false);throw new Error('Сохранённый вход завершился. Введите логин и пароль.');}
+      if(result&&result.ok===false){clearAuth();if(unified)location.reload();else showGate(false);throw new Error('Сохранённый вход завершился. Введите логин и пароль.');}
       const session=extractD1(result);
       if(!session||!session.token)throw new Error('Не удалось обновить сессию чата.');
       saveAuth(tutorToken,session);return session;
@@ -121,9 +122,11 @@
     if(authVerifyInFlight||authBusy||authReady)return;
     if(authRetryTimer){clearTimeout(authRetryTimer);authRetryTimer=null}
     authStorageKey=staffRole==='doctor'&&safeGet(DIRECTOR_KEY)?DIRECTOR_KEY:TUTOR_KEY;
-    tutorToken=String(safeGet(authStorageKey)||'');d1Session=loadD1();
+    if(safeGet(PROFILE_KEY))authStorageKey=PROFILE_KEY;
+    if(unified){authStorageKey=TEAM_KEY;try{const saved=JSON.parse(safeGet(TEAM_KEY)||'null');tutorToken=saved?.role===staffRole?String(saved.token||''):''}catch(_){tutorToken=''}d1Session=null;}
+    else {tutorToken=String(safeGet(authStorageKey)||'');d1Session=authStorageKey===PROFILE_KEY?null:loadD1();}
     if(!tutorToken){showGate(false);return}
-    if(educator&&d1Session&&d1Session.token){
+    if(educator&&!unified&&authStorageKey!==PROFILE_KEY&&d1Session&&d1Session.token){
       authReady=true;
       if(enterApp()&&Number(d1Session.expiresAt||0)<=Date.now()+10*60*1000){
         refreshSavedSessionInBackground();
@@ -133,7 +136,7 @@
     // A saved tutor token is enough to restore the lightweight menu shell.
     // Do not keep the whole panel behind a blank checking screen while the
     // D1 session is refreshed through a slower mobile connection.
-    if(educator){
+    if(educator&&!unified&&authStorageKey!==PROFILE_KEY){
       authReady=true;
       if(enterApp()){refreshSavedSessionInBackground();return;}
       authReady=false;
@@ -142,10 +145,11 @@
     showGate(true);setCheckingText('Проверяем сохранённый вход…');authVerifyInFlight=true;
     try{
       const res=await callApi('verifyTutorSession',[tutorToken],17000);
-      if(res&&res.ok===false){clearAuth();showGate(false);setAuthError('Сохранённый вход завершился. Введите логин и пароль.');return}
+      if(res&&res.ok===false){clearAuth();if(unified){location.reload();return}showGate(false);setAuthError('Сохранённый вход завершился. Введите логин и пароль.');return}
       if(!res||res.ok!==true)throw new Error('Не удалось проверить сохранённый вход.');
       const session=extractD1(res);
       if(!session||!session.token)throw new Error('Не удалось восстановить сессию.');
+      if(unified&&session.staffRole!==staffRole){clearAuth();location.reload();return;}
       saveAuth(tutorToken,session);authReady=true;
       if(enterApp())scheduleD1Warm();
     }catch(_){
@@ -162,6 +166,7 @@
       const res=await callApi('verifyTutorAccess',[login,password],30000);
       if(!res||!res.ok||!res.token)throw new Error((res&&res.message)||'Не удалось войти.');
       const session=extractD1(res);if(!session||!session.token)throw new Error('Не удалось создать сессию.');
+      if(unified){safeSet(TEAM_KEY,JSON.stringify({role:session.staffRole,token:String(res.token)}));location.reload();return;}
       saveAuth(String(res.token),session);authReady=true;$('tutorPassword').value='';
       if(enterApp())scheduleD1Warm();
     }catch(e){setAuthError(String(e&&e.message||e)==='TIMEOUT'?'Сервер долго не отвечает. Попробуйте ещё раз.':String(e&&e.message||e))}
@@ -477,5 +482,5 @@
       actions[kind]();
     }
   });
-  window.medsiForgetCachedChatToken=()=>{safeRemove(D1_KEY);d1Session=null;return true};window.medsiLogoutTutor=()=>{clearAuth();location.reload()};const launch=()=>{window.medsiTutorBootReady=true;verifySaved()};if(window.MedsiTutorBoot)window.MedsiTutorBoot.start(launch);else launch();
+  window.medsiForgetCachedChatToken=()=>{safeRemove(D1_KEY);d1Session=null;return true};window.medsiLogoutTutor=async()=>{try{if(window.MedsiPush&&await MedsiPush.getEnabled())await MedsiPush.toggle()}catch(_){}clearAuth();safeRemove(TEAM_KEY);location.replace('/team')};const launch=()=>{window.medsiTutorBootReady=true;verifySaved()};if(window.MedsiTutorBoot)window.MedsiTutorBoot.start(launch);else launch();
 })();

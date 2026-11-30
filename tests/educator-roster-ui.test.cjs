@@ -572,7 +572,7 @@ test('settings restore the historic six-tile order',()=>{
  const html=read('tutors/next-settings.js');
  const grid=html.slice(html.indexOf('root.innerHTML'),html.indexOf('settingsBody.prepend'));
  const order=[...grid.matchAll(/<button type="button" id="([^"]+)"/g)].map(m=>m[1]);
- assert.deepEqual(order,['medsiOpenReportLibrary','medsiPushCard','medsiParentPreviewCard','medsiDeleteParentCard','medsiBroadcastCard','medsiParentDirectoryCard']);
+ assert.deepEqual(order,['medsiOpenReportLibrary','medsiPushCard','medsiParentPreviewCard','medsiBroadcastCard','medsiParentDirectoryCard','medsiLogoutCard']);
 });
 test('calendar manual event titles and custom icon precedence',()=>{
  const source=read('tutors/ward-calendar.js');
@@ -604,9 +604,9 @@ test('staff home uses the approved calendar summary and universal subtitle for e
  assert.match(css,/\.ward-calendar-summary\[hidden\]\{display:none!important/);
 });
 
-test('all staff settings preserve the push tile and do not add a logout tile',async()=>{
+test('all staff settings preserve the push tile and add a logout tile',async()=>{
  const settings=read('tutors/next-settings.js'),main=read('tutors/full-web.js'),panel=read('tutors/tutor-push-panel.js'),auth=read('tutors/push-auth.js');
- assert.doesNotMatch(settings,/Выйти из панели|medsiPushCard'\)\.classList\.add\('hidden'\)|\['medsiPushCard',/);
+ assert.match(settings,/Выйти из панели/);assert.doesNotMatch(settings,/medsiPushCard'\)\.classList\.add\('hidden'\)|\['medsiPushCard',/);
  assert.match(main,/if\(manage\)\{refreshSettings\(\);refreshDeletionJobs\(\)\}updatePushControl\(\)/);
  assert.doesNotMatch(panel,/MedsiStaffRole.*return/);
  for(const role of ['educator','doctor','psychologist','administrator']){
@@ -823,7 +823,7 @@ test('doctor-only login is stored separately and push never attaches a shared to
  assert.match(source,/safeRemove\(authStorageKey\);safeRemove\(D1_KEY\)/);
  const auth=read('tutors/push-auth.js'),calls=[];
  const window={MedsiStaffRole:'doctor',location:{origin:'https://example.test'},fetch:async(input,init)=>{calls.push(JSON.parse(init.body));return {ok:true}}};
- new Function('window','localStorage','URL',auth)(window,{getItem:k=>k==='medsi_doctor_only_session_v1'?'doctor-only-token':'shared-token'},URL);
+ new Function('window','localStorage','URL',auth)(window,{getItem:k=>k==='medsi_doctor_only_session_v1'?'doctor-only-token':k==='medsi_tutor_session_v1'?'shared-token':null},URL);
  await window.fetch('/push/subscribe',{body:JSON.stringify({role:'educator'})});
  assert.deepEqual(calls[0],{role:'educator',staffSession:'doctor-only-token'});
 });

@@ -25,6 +25,7 @@ import {createDoctorsLocalDates} from './doctors-local-dates.mjs';
 import {createDoctorsDiskRead} from './doctors-disk-read.mjs';
 import {createDoctorsRouter} from './doctors-router.mjs';
 import {createSessionService,configuredStaffRoles,isSpecialist} from './session-auth.mjs';
+import {prepareTeamAuth,wrapTeamSessions} from './team-auth.mjs';
 import {createCurrentParentReportReader} from './current-parent-report-reader.mjs';
 import {prepareCurrentChildSchema} from './current-child-schema.mjs';
 import {createCurrentReportSubmissionService} from './current-report-submission-service.mjs';
@@ -61,7 +62,8 @@ function requireEnv(env) {
   // The PostgreSQL stand is opt-in and never falls back to a legacy proxy.
   if(env.MEDSI_NEXT_STAND!=='1' || env.MEDSI_NEXT_PG_ENABLED!=='1')
     throw new Error('PostgreSQL NEXT stand mode must be explicitly enabled.');
-  for(const field of ['NEXT_SESSION_SECRET','NEXT_TUTOR_LOGIN','NEXT_TUTOR_PASSWORD','NEXT_TUTOR_VERSION']){
+  const fields=env.ADMINISTRATOR_LOGIN&&String(env.ADMINISTRATOR_PASSWORD||'').length>=12?['NEXT_SESSION_SECRET']:['NEXT_SESSION_SECRET','NEXT_TUTOR_LOGIN','NEXT_TUTOR_PASSWORD','NEXT_TUTOR_VERSION'];
+  for(const field of fields){
     if(!String(env[field]||'').trim())throw new Error('NEXT stand missing '+field);
   }
   if(String(env.NEXT_SESSION_SECRET).length<32)throw new Error('NEXT session secret must be at least 32 characters.');
@@ -122,16 +124,18 @@ export async function checkCurrentChildSchema(sql) {
   }
   return {ok:true};
 }
-export function createNextServices({sql,env=process.env}) {
+export function createNextServices({sql,env=process.env,team=null}) {
   requireEnv(env);
   // Only registered-child identity is used by live routes. The former
   // admission-based services are retained in source temporarily for older
   // test fixtures but never instantiated by this server.
-  const sessions=createSessionService({
-    sql,secret:env.NEXT_SESSION_SECRET,login:env.NEXT_TUTOR_LOGIN,
-    password:env.NEXT_TUTOR_PASSWORD,tutorVersion:env.NEXT_TUTOR_VERSION,
-    currentChildMode:true,staffCredentials:configuredStaffRoles(env),...readLegacyAuthConfig(env)
+  const authEnv=team?.authEnv||env;
+  const legacySessions=createSessionService({
+    sql,secret:env.NEXT_SESSION_SECRET,login:authEnv.NEXT_TUTOR_LOGIN,
+    password:authEnv.NEXT_TUTOR_PASSWORD,tutorVersion:authEnv.NEXT_TUTOR_VERSION,
+    currentChildMode:true,staffCredentials:configuredStaffRoles(authEnv),...readLegacyAuthConfig(authEnv)
   });
+  const sessions=team?wrapTeamSessions(legacySessions,team,env):legacySessions;
   const reportReader=createCurrentParentReportReader(sql);
   // Disabled push means no new queue rows. Reports and chats still save normally.
   const queuePush=shouldDispatchPush(env);
@@ -264,7 +268,7 @@ export function createNextStandApp(services,{env=process.env,root=ROOT}={}) {
     let payload;
     try{payload=JSON.parse(String(req.body||''));}catch(_){throw new Error('Invalid legacy payload.');}
     if(payload?.action!=='api')throw new Error('Invalid legacy action.');
-    if(payload.method==='verifyStaffAccess'){
+    if(['verifyStaffAccess','verifyTeamAccess','verifyTutorAccess'].includes(payload.method)){
       if(req.get('sec-fetch-site')==='cross-site')throw Error('Unauthorized.');
       const now=Date.now(),key=String(req.ip||req.socket?.remoteAddress||'unknown');
       for(const [k,v] of staffLoginAttempts)if(v.until<=now)staffLoginAttempts.delete(k);
@@ -272,6 +276,7 @@ export function createNextStandApp(services,{env=process.env,root=ROOT}={}) {
       const limit=staffLoginAttempts.get(key)||{until:now+60000,count:0};staffLoginAttempts.set(key,limit);
       if(++limit.count>15)return {ok:true,result:{ok:false,message:'Повторите вход через минуту.'}};
     }
+    if(['teamProfiles','teamProfileSave','teamLegacyRevoke'].includes(payload.method)&&req.get('sec-fetch-site')==='cross-site')throw Error('Unauthorized.');
     return {ok:true,result:await legacy(payload.method,payload.args||[])};
   }));
   if(!services.media?.grantCookie||!services.media?.upload||!services.media?.open){
@@ -341,7 +346,8 @@ export function createNextStandApp(services,{env=process.env,root=ROOT}={}) {
     educator:{url:'/tutors',id:'/tutors',manifest:'/tutors-manifest.json',name:'Воспитатели'},
     doctor:{url:'/doctors',id:'/doctors',manifest:'/doctors-manifest.json',name:'Врачи'},
     psychologist:{url:'/psychology',id:'/psychology',manifest:'/psychology-manifest.json',name:'Психологи'},
-    administrator:{url:'/admin',id:'/administrator',manifest:'/admin-manifest.json',name:'Администратор'}
+    administrator:{url:'/admin',id:'/administrator',manifest:'/admin-manifest.json',name:'Администратор'},
+    team:{url:'/team',id:'/team',manifest:'/team-manifest.json',name:'Команда'}
   });
   const staffManifest=role=>handler(async(_req,res)=>{
     const entry=staffApps[role];
@@ -367,6 +373,7 @@ export function createNextStandApp(services,{env=process.env,root=ROOT}={}) {
     return res.type('html').send(page);
   });
   app.get(['/','/index.html'],send('index.html'));
+  app.get(['/team','/team/','/team.html'],sendStaff('team'));
   app.get(['/tutors','/tutors/','/tutors.html'],sendStaff('educator'));
   app.get(['/admin','/admin/','/admin.html','/administrator','/administrator/','/administrator.html'],sendStaff('administrator'));
   if(env.DOCTORS_ENABLED==='1'){
@@ -474,7 +481,8 @@ export async function startIsolatedStand(env=process.env,{
       if(prepared?.deferred)console.warn('MEDSI_ADMISSIONS_RETIREMENT_DEFERRED');
       else if(prepared?.ok)console.log('MEDSI_ADMISSIONS_RETIREMENT_COMPLETE');
       state.code='NEXT_SERVICES_PENDING';
-      const services=makeServices({sql:connection.sql,env});
+      const team=makeServices===createNextServices?await prepareTeamAuth(connection.sql,env):null;
+      const services=makeServices({sql:connection.sql,env,team});
       state.code='NEXT_ROUTER_PENDING';
       const actualApp=makeApp(services,{env});
       // Backend only becomes visible once its entire security middleware,

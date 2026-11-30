@@ -521,3 +521,6 @@ body.medsi-report-library-open {overflow:hidden}
 html[data-staff-role="doctor"] .medsi-reports-switch{grid-template-columns:repeat(2,minmax(0,1fr))}
 .medsi-reports-switch button.hidden{display:none!important}
 @media(max-width:650px){html[data-staff-role="doctor"] .medsi-reports-switch button{gap:5px;padding:8px 4px;font-size:clamp(11px,3.3vw,13px);line-height:1.2}html[data-staff-role="doctor"] .medsi-reports-switch button span{min-width:0}html[data-staff-role="doctor"] .medsi-reports-switch button svg{width:16px;height:16px}}
+
+/* Logout remains last; the other role-specific cards keep their original colors. */
+.medsi-settings-next #medsiLogoutCard{order:99}

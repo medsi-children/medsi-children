@@ -290,7 +290,7 @@ test('ambiguous therapy prose stays untouched rather than inventing stages',()=>
 test('therapy stylesheet and script refresh in both parent report and assistant shadow root',()=>{
  const read=relative=>fs.readFileSync(path.join(__dirname,'..',relative),'utf8');
  const main=read('index.html'),assistant=read('parents/smart-bot-widget.js');
- const version='20261128-therapy-report-kind-1';
+ const version='20261130-explicit-prose-1';
  for(const markup of [main,assistant]){
   assert.ok(markup.includes('/parents/psychology-format.js?v='+version));
   assert.ok(markup.includes('/parents/psychology-format.css?v='+version));
@@ -392,8 +392,8 @@ test('uncertain therapy parsing still renders an elegant complete report',()=>{
 test('therapy formatting assets refresh in parent report and assistant',()=>{
   const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
   for(const markup of [read('index.html'),read('parents/smart-bot-widget.js')]){
-    assert.ok(markup.includes('/parents/psychology-format.js?v=20261128-therapy-report-kind-1'));
-    assert.ok(markup.includes('/parents/psychology-format.css?v=20261128-therapy-report-kind-1'));
+    assert.ok(markup.includes('/parents/psychology-format.js?v=20261130-explicit-prose-1'));
+    assert.ok(markup.includes('/parents/psychology-format.css?v=20261130-explicit-prose-1'));
   }
 });
 
@@ -458,7 +458,7 @@ test('therapy attendance notice is pink, readable and only shown for group thera
  const main=read('index.html');
  assert.ok(main.includes('/parents/dashboard-ui.css?v=20261128-rose-banner-2'));
  assert.ok(main.includes('/parents/report-disclaimer.js?v=20261128-group-therapy-heading-1'));
- assert.ok(main.includes('/parents/full-web.js?v=20261128-therapy-report-kind-1'));
+ assert.ok(main.includes('/parents/full-web.js?v=20261130-explicit-prose-1'));
  const app=read('parents/full-web.js');
  const titleSource=app.match(/function reportTitle\(kind\)\{[^}]*\}/)?.[0];
  assert.ok(titleSource);
@@ -502,4 +502,23 @@ test('automatic therapy formatting follows report kind independently of the visi
  for(const name of ['Психотерапия','Групповая терапия']){
   title.textContent=name;reset();f.tryFormat();assert.equal(box.children[0].className,'psych-report');
  }
+});
+
+test('prose headings with periods preserve report order and render the structured flow',()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../parents/psychology-format.js'),'utf8');
+ const node=tag=>({tag,className:'',textContent:'',children:[],append(...items){this.children.push(...items)},appendChild(item){this.children.push(item)},replaceChildren(...items){this.children=items}});
+ const window={},document={readyState:'loading',addEventListener(){},createElement:node};
+ vm.runInNewContext(source,{window,document});
+ const f=window.MedsiPsychologyFormatter;
+ const fragments=['Отчёт по групповой психотерапии с подростками в стационаре','Тема и цели. Участники обсуждали вымышленное учебное задание.','Содержание работы. Команды составили план. Затем они сверили результаты.','Поведение участников. Участник А записал выводы. В целом группа завершила задание.'];
+ for(const separator of ['\n\n','\n',' ']){
+  const raw=fragments.join(separator),data=f.parse(raw);
+  assert.deepEqual(Array.from(data.sections.map(s=>s.title)),['Тема и цели','Содержание работы','Поведение участников']);
+  assert.ok(f.losslessView(raw,data));
+  const target=node('div');assert.equal(f.render(target,raw),true);
+  assert.equal(target.children[0].children[1].className,'psych-flow');
+  assert.equal(target.children[0].children[1].children.length,3);
+  assert.equal(data.preface[0].text,fragments[0]);
+ }
+ assert.deepEqual(Array.from(f.parse(fragments.join('\n').replace(/(Тема и цели|Содержание работы|Поведение участников)\./g,'$1:')).sections.map(s=>s.title)),['Тема и цели','Содержание работы','Поведение участников']);
 });

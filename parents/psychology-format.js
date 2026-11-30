@@ -28,7 +28,30 @@
     if(text.length<=90)return{title:cap(text),body:''};
     return{title:'Этап занятия',body:text}
   }
-  function parse(v){const chunks=insertBreaks(normalize(v)).split(/\n\s*\n+/).map(x=>x.trim()).filter(Boolean);const meta=[],sections=[],tail=[];let current=null;chunks.forEach(chunk=>{let m=chunk.match(/^(ТЕМА(?: групповой психотерапии| занятия)?|ЦЕЛЬ(?: групповой психотерапии| занятия)?|Возрастная категория|Начало группы)\s*:\s*([\s\S]*)$/i);if(m){meta.push({title:canonical(META,m[1]),body:cap(m[2])});current=null;return}m=chunk.match(/^Часть\s+([1-9])\s*:?\s*([\s\S]*)$/i);if(m){current={number:m[1],title:'Часть',parts:bodyParts(m[2])};sections.push(current);return}m=chunk.match(/^(?:([1-9])[.)]\s*)?(НАЧАЛО|Начало|Вводная часть|РАЗОГРЕВ|Разогрев|Интерактивная часть|Основная часть|Практическое упражнение|Заключительная часть|Заключение|Выводы|Рефлексия|В завершении|Завершение)\s*[:.]?\s*([\s\S]*)$/i);if(m){current={number:m[1]||'',title:canonical(SECTIONS,m[2]),parts:bodyParts(m[3])};sections.push(current);return}m=chunk.match(/^([1-9])[.)]\s*([\s\S]*)$/);if(m){const generic=splitNumberedHeading(m[2]);current={number:m[1],title:generic.title,parts:bodyParts(generic.body)};sections.push(current);return}const parts=bodyParts(chunk);if(current)current.parts.push.apply(current.parts,parts);else tail.push.apply(tail,parts)});return expandNarrativeCategories(expandNarrativeProse(v,expandStructuredTopicProse(expandNarrativeTopic({meta,sections,tail}))))}
+  // Explicit prose-style headings may end in a period rather than a colon.
+  // Handle these before narrative heuristics, keeping the authored title and
+  // all body paragraphs in their original order, including flattened storage.
+  function parseExplicitProse(v){
+    const source=String(v||'').replace(/\r\n?/g,'\n').trim();
+    const headings=['Тема и цели','Содержание работы','Поведение участников'];
+    const matches=[...source.matchAll(/(?:^|\s+)(Тема и цели|Содержание работы|Поведение участников)\s*[.:](?=\s|$)\s*/giu)];
+    if(matches.length<2)return null;
+    const prefix=source.slice(0,matches[0].index).trim();
+    if(prefix&&!/^Отч[её]т\s+(?:по|о)\s+групповой\s+психотерапии(?:\s+с\s+[^.!?\n]{1,120})?[.!?]?$/iu.test(prefix))return null;
+    const sections=[];
+    let previous=-1;
+    for(let i=0;i<matches.length;i++){
+      const m=matches[i],index=headings.findIndex(h=>h.toLocaleLowerCase('ru')===m[1].toLocaleLowerCase('ru'));
+      if(index<=previous)return null;
+      if(i&& !/[.!?]\s*$|\n\s*$/.test(source.slice(0,m.index))&&!/^\s*\n/.test(m[0]))return null;
+      const body=source.slice(m.index+m[0].length,matches[i+1]?.index??source.length).trim();
+      if(!body)return null;
+      sections.push({number:'',title:headings[index],parts:plainParts(body)});
+      previous=index;
+    }
+    return {meta:[],preface:prefix?[{type:'p',text:prefix}]:[],sections,tail:[]};
+  }
+  function parse(v){const explicit=parseExplicitProse(v);if(explicit)return explicit;const chunks=insertBreaks(normalize(v)).split(/\n\s*\n+/).map(x=>x.trim()).filter(Boolean);const meta=[],sections=[],tail=[];let current=null;chunks.forEach(chunk=>{let m=chunk.match(/^(ТЕМА(?: групповой психотерапии| занятия)?|ЦЕЛЬ(?: групповой психотерапии| занятия)?|Возрастная категория|Начало группы)\s*:\s*([\s\S]*)$/i);if(m){meta.push({title:canonical(META,m[1]),body:cap(m[2])});current=null;return}m=chunk.match(/^Часть\s+([1-9])\s*:?\s*([\s\S]*)$/i);if(m){current={number:m[1],title:'Часть',parts:bodyParts(m[2])};sections.push(current);return}m=chunk.match(/^(?:([1-9])[.)]\s*)?(НАЧАЛО|Начало|Вводная часть|РАЗОГРЕВ|Разогрев|Интерактивная часть|Основная часть|Практическое упражнение|Заключительная часть|Заключение|Выводы|Рефлексия|В завершении|Завершение)\s*[:.]?\s*([\s\S]*)$/i);if(m){current={number:m[1]||'',title:canonical(SECTIONS,m[2]),parts:bodyParts(m[3])};sections.push(current);return}m=chunk.match(/^([1-9])[.)]\s*([\s\S]*)$/);if(m){const generic=splitNumberedHeading(m[2]);current={number:m[1],title:generic.title,parts:bodyParts(generic.body)};sections.push(current);return}const parts=bodyParts(chunk);if(current)current.parts.push.apply(current.parts,parts);else tail.push.apply(tail,parts)});return expandNarrativeCategories(expandNarrativeProse(v,expandStructuredTopicProse(expandNarrativeTopic({meta,sections,tail}))))}
 
   // Older therapy notes can contain the entire chronology directly after "Тема:".
   // Only use explicit transitions; do not rewrite or invent clinical observations.

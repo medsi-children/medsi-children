@@ -80,25 +80,25 @@ const identityLabel=/^(?:Ф\.?\s*И\.?\s*О\.?\s*(?:пациента|реб[её
 const rangeLabel=/^(?:Дата\s*,\s*время|Дата и время|Дата\s*\/\s*время|Дата\s+и\s+время\s+госпитализации|Период госпитализации|Срок госпитализации|Даты госпитализации|Дата поступления\s*[-–—/]\s*(?:дата\s*)?выписки)$/iu;
 const admissionLabel=/^Дата\s+(?:поступления|госпитализации)(?:\s*[,;]\s*время)?$/iu;
 const dischargeLabel=/^(?:Планируемая\s+дата\s+выписки|Дата\s+(?:планируемой\s+)?выписки|Предполагаемая\s+дата\s+выписки)$/iu;
-function inspect(bytes) {
+function inspect(bytes,{allowReversed=false}={}) {
   if (bytes.length > 16 * 1024 * 1024) throw new Error('Oversized XLSX');
   const zip = new AdmZip(bytes);
   const workbook = readXml(zip, 'xl/workbook.xml');
   const allSheets=list(workbook,'sheet');
   const sheets=allSheets.filter(s=>labelText(s.getAttribute('name')).toLocaleUpperCase('ru')==='ДЕТСКИЙ СТАЦИОНАР');
   if(sheets.length>1)throw planError('ambiguousPlanSheet','Ambiguous plan sheet');
-  if(sheets.length===1)return inspectSheet(zip,workbook,sheets[0]);
+  if(sheets.length===1)return inspectSheet(zip,workbook,sheets[0],allowReversed);
   // Alternate sheet names: require exactly one sheet with explicit patient and date fields.
   const candidates=[],errors=[];
   for(const sheet of allSheets.slice(0,32)){
-    try{const parsed=inspectSheet(zip,workbook,sheet);if(parsed.patient)candidates.push(parsed);}
+    try{const parsed=inspectSheet(zip,workbook,sheet,allowReversed);if(parsed.patient)candidates.push(parsed);}
     catch(error){errors.push(error);}
   }
   if(candidates.length===1&&allSheets.length<=32)return candidates[0];
   if(candidates.length>1||allSheets.length>32)throw planError('ambiguousPlanSheet','Ambiguous plan sheet');
   throw errors.find(e=>e.planCode&&e.planCode!=='missingPlanFields')||planError('missingPlanFields','Missing plan sheet or fields');
 }
-function inspectSheet(zip,workbook,sheet){
+function inspectSheet(zip,workbook,sheet,allowReversed){
   const id = sheet.getAttributeNS(REL, 'id');
   const relationships = readXml(zip, 'xl/_rels/workbook.xml.rels');
   const link = list(relationships, 'Relationship', PACKAGE).find(r => r.getAttribute('Id') === id);
@@ -151,14 +151,14 @@ function inspectSheet(zip,workbook,sheet){
     try{
       const admission=match?toIso(match[2]):nativeDate(zip,workbook,cell,raw);
       const discharge=match?toIso(match[5]):null;
-      if(discharge&&discharge<admission)throw Error('Invalid plan date order');
+      if(discharge&&discharge<admission&&!allowReversed)throw Error('Invalid plan date order');
       return {admission,discharge,match};
     }catch(error){throw planError('unsupportedDateFormat',error.message);}
   };
   if(combined&&(admissionCell||dischargeCell))throw planError('ambiguousPlanFields','Ambiguous combined and separate date fields');
   if(admissionCell&&dischargeCell){
     const first=readDate(admissionCell),last=readDate(dischargeCell,true);
-    if(first.discharge||last.discharge||last.admission&&last.admission<first.admission)throw planError('unsupportedDateFormat','Invalid separate plan dates');
+    if(first.discharge||last.discharge||!allowReversed&&last.admission&&last.admission<first.admission)throw planError('unsupportedDateFormat','Invalid separate plan dates');
     return {zip,workbook,document,path,dates:dischargeCell,match:last.match,admission:first.admission,discharge:last.admission,patient:identity,separate:true};
   }
   // An admission-only label can contain a date range in existing templates.
@@ -170,13 +170,13 @@ function inspectSheet(zip,workbook,sheet){
   return {zip,workbook,document,path,dates,...parsed,patient:identity,admissionOnly};
 }
 
-export function readPlanDates(bytes) {
-  const {admission, discharge, patient} = inspect(bytes);
+export function readPlanDates(bytes,options) {
+  const {admission, discharge, patient} = inspect(bytes,options);
   return {admission, discharge, patient};
 }
 
-export function updatePlanDischarge(bytes, date, {allowNative=false}={}) {
-  const plan = inspect(bytes);
+export function updatePlanDischarge(bytes, date, {allowNative=false,allowReversed=false}={}) {
+  const plan = inspect(bytes,{allowReversed});
   if (!validIsoDate(date) || date < plan.admission) throw new Error('Invalid discharge date');
   if (date === plan.discharge) return bytes;
   if(plan.admissionOnly)throw planError('missingPlanFields','Missing separate discharge field');

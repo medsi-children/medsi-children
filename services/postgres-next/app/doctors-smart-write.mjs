@@ -83,12 +83,12 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
         const bytes=await source.download(target.path);
         const version=diskVersion(await source.stat(target.path));
         if(version!==current.version||!verifyDiskBytes(bytes,version))return 'fileChanged';
-        let dates;try{dates=readPlanDates(bytes);}catch{return conflict('invalidPlan');}
+        let dates;try{dates=readPlanDates(bytes,{allowReversed:true});}catch{return conflict('invalidPlan');}
         if(!owns(dates.patient)||dates.admission!==job.admission)return conflict('identityChanged');
         if(dates.discharge===job.desired){rebased.push(target);continue;}
         if(dates.discharge!==target.discharge)return conflict('dateChanged');
         let next;
-        try{next=updatePlanDischarge(bytes,job.desired,{allowNative:true});}catch(error){return conflict(['nativeDateWithTime','formulaPlanDate','ambiguousPlanFields','missingPlanFields','unsupportedDateFormat'].includes(error?.planCode)?error.planCode:'unsupportedLayout');}
+        try{next=updatePlanDischarge(bytes,job.desired,{allowNative:true,allowReversed:true});}catch(error){return conflict(['nativeDateWithTime','formulaPlanDate','ambiguousPlanFields','missingPlanFields','unsupportedDateFormat'].includes(error?.planCode)?error.planCode:'unsupportedLayout');}
         if(version!==target.version){
           rebased.push({...target,version,backupVersions:[...new Set([...(target.backupVersions||[]),target.version])]});
         }else rebased.push(target);

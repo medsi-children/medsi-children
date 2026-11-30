@@ -235,7 +235,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
                 try{
                   const bytes=await source.download(file.path);
                   if(diskVersion(await source.stat(file.path))!==version||!verifyDiskBytes(bytes,version))throw Error('hash');
-                  try{parsed={version,dates:readPlanDates(bytes)};}
+                  try{parsed={version,dates:readPlanDates(bytes,{allowReversed:true})};}
                   catch(error){parsed={version,invalid:true,reason:parseReasons.includes(error?.planCode)?error.planCode:'invalidPlan'};}
                 }catch(error){increment(patientCounts,'fileRead');increment(patientCounts,diskFailureReason(error));incomplete=true;continue;}
               }
@@ -260,6 +260,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
               if(owners.length!==1||owners[0].p.id!==p.id){
                 increment(patientCounts,owners.length>1?'ambiguousIdentity':'patientMismatch');unverified++;continue;
               }
+              if(validIsoDate(d.discharge)&&d.discharge<d.admission)increment(patientCounts,'reversedDischarge');
               plans.push(plan);
             }
           }

@@ -41,7 +41,12 @@ export function createDoctorNameMatcher(items=[]){
       groups.get(value).add(key);
     }
   }
-  const equivalent=(a,b)=>a===b ||
+  // Common short form, only when the configured dictionary does not contradict it.
+  const builtin=(a,b)=>{
+    if(!((a==='вика'&&b==='виктория')||(a==='виктория'&&b==='вика')))return false;
+    return [a,b].every(word=>!groups.has(word)||(groups.get(word).size===1&&['вика','виктория'].includes([...groups.get(word)][0])));
+  };
+  const equivalent=(a,b)=>a===b || builtin(a,b) ||
     (groups.get(a)?.size===1 && groups.get(b)?.size===1 &&
       [...groups.get(a)][0]===[...groups.get(b)][0]);
   function matches(value,parts){

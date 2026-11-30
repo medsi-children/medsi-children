@@ -930,6 +930,7 @@ test('backfill migrates only saved current local dates and rebases unrelated wor
   disk.list=async path=>path===root?[dir(folder)]:[];
   const noPlan=await cycle('backfill');
   assert.equal((await noPlan.local.dates(id,patient,undefined,true)).syncIssue.reason,'noPlan');
+  records.set(ordinary,book('01.02.2024-01.01.2024'));
   disk.list=originalList;
   const retry=await cycle('backfill');
   assert.equal(retry.scanner.diagnostics().issues.writeQueuedAgain,1);
@@ -1404,4 +1405,30 @@ test('dated hospitalization subfolder is searched, old plans excluded and mismat
  const correct=await scan();assert.equal(correct.discharge,'2026-11-20');assert.deepEqual(correct.targets.map(x=>x.path),[plan]);
  records.set(plan,book('05.11.2026-20.11.2026'));const mismatch=await scan();assert.equal(mismatch.reason,'currentFolderAdmissionMismatch');assert.equal(mismatch.foundAdmission,'2026-11-05');assert.equal(mismatch.targets.length,0);
  records.set(plan,book('ноябрь'));const malformed=await scan();assert.equal(malformed.reason,'unsupportedDateFormat');assert.equal(malformed.targets.length,0);
+});
+
+test('reversed discharge range can be repaired only with an explicit validated date',()=>{
+ const source=book('26.11.2026-06.11.2026','Примерова Александра 11');
+ assert.throws(()=>readPlanDates(source),/Invalid plan date order/);
+ assert.deepEqual(readPlanDates(source,{allowReversed:true}),{admission:'2026-11-26',discharge:'2026-11-06',patient:'Примерова Александра 11'});
+ assert.equal(chooseReadOnlyPlan([{admission:'2026-11-26',discharge:'2026-11-06',rank:2}]).discharge,null);
+ assert.throws(()=>updatePlanDischarge(source,'2026-11-06',{allowReversed:true}));
+ const repaired=updatePlanDischarge(source,'2026-12-06',{allowNative:true,allowReversed:true});
+ assert.equal(readPlanDates(repaired).discharge,'2026-12-06');
+ assert.equal(readPlanDates(repaired).admission,'2026-11-26');
+ assert.deepEqual(new AdmZip(repaired).readFile('xl/sharedStrings.xml'),new AdmZip(source).readFile('xl/sharedStrings.xml'));
+});
+test('common short name matches unique surname and stay without overriding conflicting dictionary',async()=>{
+ const root='disk:/',folder=root+'Примерова Виктория, 12',sub=folder+'/госпитализация ноябрь 2026',path=sub+'/План обследования.xlsx';
+ const source=book('27.11.2026-18.12.2026','Примерова Вика 13');
+ const dir=path=>({type:'dir',path,name:path.split('/').at(-1)});
+ const stat={type:'file',path,name:'План обследования.xlsx',sha256:hash(source)};
+ const disk={list:async path=>path===root?[dir(folder)]:path===folder?[dir(sub)]:[stat],stat:async()=>stat,download:async()=>source};
+ const patient={id:'a',childName:'Примерова Виктория',episode:'2026-11-27'};
+ const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[patient]});
+ await scanner.start();scanner.stop();
+ const result=scanner.get(patient.id,patient.episode);
+ assert.equal(result.discharge,'2026-12-18');assert.equal(result.targets.length,1);
+ const matcher=createDoctorNameMatcher([{baseKey:'вероника',preferredName:'Вероника',variants:['Вика']}]);
+ assert.equal(matcher.matchesOptions('Примерова Вика',doctorNameOptions(patient.childName)),false);
 });

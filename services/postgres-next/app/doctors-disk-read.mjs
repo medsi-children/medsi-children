@@ -62,7 +62,10 @@ function oneEdit(a,b){
 }
 export function candidateFolder(name,options,matcher){
   if(matcher.matchesOptions(name,options))return true;
-  if(options.some(parts=>parts.slice(0,2).some(word=>word.length>=4&&fullName(name)===word)))return true;
+  // Whole-word surname/name hints anywhere, including a parenthesized alternate surname.
+  // These only discover files: the document's own identity must still match.
+  const tokens=fullName(name).match(/\p{L}+(?:-\p{L}+)*/gu)||[];
+  if(options.some(parts=>parts.slice(0,2).some(word=>word.length>=3&&tokens.includes(word))))return true;
   const source=doctorNameOptions(name);
   return source.some(words=>options.some(parts=>{
     if(parts.length>3||words.length>3||parts[2]&&words[2]&&parts[2]!==words[2])return false;
@@ -209,7 +212,8 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
         let result={status:'noCurrentPlan',discharge:null};
         let incomplete=false;
         const owns=name=>{
-          const owners=identities.filter(x=>x.p.episode===p.episode&&matcher.matchesOptions(name,x.options));
+          const abbreviated=/\p{L}\s*\./u.test(name);
+          const owners=identities.filter(x=>(abbreviated||x.p.episode===p.episode)&&matcher.matchesOptions(name,x.options));
           return owners.length===1&&owners[0].p.id===p.id;
         };
         const candidates=options.length&&p.episode?folders.filter(f=>candidateFolder(f.name,options,matcher)):[];
@@ -221,7 +225,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
         else if(candidates.length>12)result.status='ambiguousFolder';
         else{
           stats.matched++;
-          const plans=[],near=[],monthMismatch=[];
+          let plans=[];const near=[],monthMismatch=[];
           let unverified=0,currentFolderParseReason=null;
           for(const folder of [...candidates,...(rootCandidates.length?[{path:root,root:true}]:[])]){
             let items;
@@ -255,17 +259,24 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
               const plan={...d,path:file.path,version,rank:rank(file.name),created:file.created,
                 modified:file.modified,nameDate:fileDate(file.name)};
               if(d.admission!==p.episode){
-                if(nearAdmission(d,p,options,identities,matcher)){
+                // A dated hospitalization folder corroborates the plan's admission month.
+                // A unique internal identity and a unique episode are still required.
+                if(inCurrentFolder&&d.admission.slice(0,7)===folderMonth){
+                  const owners=identities.filter(x=>matcher.matchesOptions(d.patient,x.options));
+                  if(owners.length===1&&owners[0].p.id===p.id)monthMismatch.push(plan);
+                  else{increment(patientCounts,owners.length>1?'ambiguousIdentity':'patientMismatch');unverified++;}
+                }else if(nearAdmission(d,p,options,identities,matcher)){
                   near.push(plan);increment(patientCounts,'admissionOffOneDay');
                 }else if(inCurrentFolder){
                   const owners=identities.filter(x=>x.p.episode===p.episode&&matcher.matchesOptions(d.patient,x.options));
-                  if(owners.length===1&&owners[0].p.id===p.id){increment(patientCounts,'currentFolderAdmissionMismatch');monthMismatch.push(plan);}
+                  if(owners.length===1&&owners[0].p.id===p.id){increment(patientCounts,'currentFolderAdmissionMismatch');}
                   else{increment(patientCounts,owners.length>1?'ambiguousIdentity':'patientMismatch');unverified++;}
                 }else if(matcher.matchesOptions(d.patient,options))increment(patientCounts,'otherEpisode');
                 else increment(patientCounts,'patientMismatch');
                 continue;
               }
-              const owners=identities.filter(x=>x.p.episode===d.admission&&matcher.matchesOptions(d.patient,x.options));
+              const abbreviated=/\p{L}\s*\./u.test(d.patient);
+              const owners=identities.filter(x=>(abbreviated||x.p.episode===d.admission)&&matcher.matchesOptions(d.patient,x.options));
               if(owners.length!==1||owners[0].p.id!==p.id){
                 increment(patientCounts,owners.length>1?'ambiguousIdentity':'patientMismatch');unverified++;continue;
               }
@@ -273,7 +284,20 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
               plans.push(plan);
             }
           }
+          // Keep the registry episode as the stable key for saved manual dates.
+          // Adopt the actual plan admission when the dated current folder identifies
+          // exactly one stay and no exact-stay document contradicts it.
+          let planAdmission=p.episode;
+          const datedAdmissions=new Set(monthMismatch.map(t=>t.admission));
+          const episodeConflict=datedAdmissions.size>1||plans.length>0&&datedAdmissions.size>0;
+          if(!plans.length&&datedAdmissions.size===1){
+            planAdmission=[...datedAdmissions][0];plans=monthMismatch;
+            // An undated/root near-match is not a second episode when it has the same admission.
+            for(let i=near.length-1;i>=0;i--)if(near[i].admission===planAdmission){plans.push(near[i]);near.splice(i,1);}
+            monthMismatch.length=0;delete patientCounts.admissionOffOneDay;
+          }
           result=chooseReadOnlyPlan(plans);
+          if(episodeConflict)result={status:'conflict',discharge:null};
           if(incomplete)result={status:'incomplete',discharge:null};
           // Never override a verified exact-stay date or an exact-stay conflict.
           // Near-stay dates are usable for display only.
@@ -282,12 +306,12 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
             result=selected.discharge?{status:'admissionMismatch',discharge:null,candidateDischarge:selected.discharge,kind:selected.kind}:selected;
           }
           if(!result.discharge&&!result.candidateDischarge&&unverified&&!incomplete&&result.status!=='conflict')result.status='unverified';
-          const reversed=plans.filter(t=>validIsoDate(t.discharge)&&t.discharge<p.episode);
-          const suggested=new Set(reversed.map(t=>suggestDischargeMonth(p.episode,t.discharge)));
+          const reversed=plans.filter(t=>validIsoDate(t.discharge)&&t.discharge<planAdmission);
+          const suggested=new Set(reversed.map(t=>suggestDischargeMonth(planAdmission,t.discharge)));
           const expected=suggested.size===1?[...suggested][0]:null;
-          const monthSuggestion=expected&&!incomplete&&!near.length&&!monthMismatch.length&&!unverified&&result.status!=='conflict'&&plans.every(t=>!t.discharge||t.discharge<p.episode||t.discharge===expected)?{original:reversed[0].discharge,date:expected}:null;
-          result={...result,episodeForCheck:p.episode,monthSuggestion,targets:plans.map(({path,version,discharge})=>({path,version,discharge})).sort((a,b)=>a.path.localeCompare(b.path)),
-            writeReady:!incomplete&&!near.length,unverified,currentFolderParseReason,
+          const monthSuggestion=expected&&!incomplete&&!near.length&&!monthMismatch.length&&!unverified&&result.status!=='conflict'&&plans.every(t=>!t.discharge||t.discharge<planAdmission||t.discharge===expected)?{original:reversed[0].discharge,date:expected}:null;
+          result={...result,episodeForCheck:planAdmission,planAdmission,monthSuggestion,targets:plans.map(({path,version,discharge,admission})=>({path,version,discharge,...(admission!==p.episode?{admission}:{})})).sort((a,b)=>a.path.localeCompare(b.path)),
+            writeReady:!incomplete&&!near.length&&!episodeConflict,unverified,currentFolderParseReason,
             ...(monthMismatch.length&&!plans.length?{foundAdmission:monthMismatch.sort((a,b)=>(Date.parse(b.created)||0)-(Date.parse(a.created)||0)||(Date.parse(b.modified)||0)-(Date.parse(a.modified)||0))[0].admission}:{}),
             ...(near.length&&!plans.length?{foundAdmission:near[0].admission}:{})};
         }
@@ -312,9 +336,9 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
         next.set(p.id,{...result,episode:p.episode,checkedAt});
         if(incomplete){
           if(Object.hasOwn(previous,p.id))display[p.id]=previous[p.id];
-        }else if(result.discharge||result.candidateDischarge){
-          const {status,discharge,candidateDischarge,kind}=result;
-          display[p.id]={status,discharge,candidateDischarge,kind,checkedAt};
+        }else if(result.discharge||result.candidateDischarge||result.writeReady&&result.targets?.length&&validIsoDate(result.planAdmission)){
+          const {status,discharge,candidateDischarge,kind,planAdmission}=result;
+          display[p.id]={status,discharge,candidateDischarge,kind,planAdmission,checkedAt};
         }
       }
       try{await writer?.cleanup();}catch{increment(counts,'cleanupFailed');}

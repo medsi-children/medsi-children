@@ -61,6 +61,16 @@ export function createDoctorNameMatcher(items=[]){
   }
   function matchesOptions(value,options,{literal=false}={}){
     if(!options.length)return false;
+    // Initials in the document are independent evidence, not a surname-only match.
+    // The scanner additionally requires unique ownership and a current episode.
+    const initials=/^(\p{L}{2,}(?:-\p{L}{2,})*)(?:\s*\(\s*(\p{L}{2,}(?:-\p{L}{2,})*)\s*\))?\s+(\p{L})\s*\.\s*(?:(\p{L})\s*\.)?$/u.exec(normalizeDoctorName(value));
+    if(initials&&!literal){
+      const [,surname,alternate,given,patronymic]=initials;
+      return options.some(parts=>parts.length>=2&&parts.length<=3&&
+        [[parts[0],parts[1]],[parts[1],parts[0]]].some(([last,first])=>
+          (last===surname||last===alternate)&&first.startsWith(given)&&
+          (!patronymic||!parts[2]||parts[2].startsWith(patronymic))));
+    }
     const source=doctorNameOptions(value);
     if(!source.length)return false;
     if(!literal&&source.length===1&&options.length===1)return matches(value,options[0]);

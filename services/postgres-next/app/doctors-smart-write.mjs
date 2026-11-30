@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {allowedSmartPlanWritePath,diskVersion,verifyDiskBytes,diskWritePolicy} from './doctors-disk.mjs';
-import {readPlanDates,updatePlanDischarge,validIsoDate,suggestDischargeMonth} from './doctors-xlsx.mjs';
+import {readPlanDates,updatePlanDischarge,validIsoDate} from './doctors-xlsx.mjs';
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const keyFor=(id,target)=>'doctor-plan-backups/'+hash(JSON.stringify([id,target.path,target.version]))+'.xlsx';
@@ -52,7 +52,7 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
       const [[latest]]=await tx`SELECT id,admission,desired,status FROM doctor_discharge_changes
         WHERE patient_id=${patient.id} ORDER BY created_at DESC,id DESC LIMIT 1`;
       if(!latest||!patient.registry||!validIsoDate(patient.episode)||latest.admission!==patient.episode||
-        !validIsoDate(latest.desired)||latest.desired<patient.episode)return null;
+        !validIsoDate(latest.desired)||latest.desired<(plan.planAdmission||patient.episode))return null;
       const [[job]]=await tx`SELECT * FROM doctor_smart_write_jobs WHERE id=${latest.id}`;
       if(!job){
         // Only the latest manual local date for the current stay, with fresh targets.
@@ -66,21 +66,22 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
       if(job.scope!==policy.scope)return job.status==='synced'&&plan.reason!=='reversedDischarge'?'synced':'needsReview';
       if(!['pending','needsReview','conflict','synced'].includes(job.status))return job.status;
       const conflict=async(reason)=>{await tx`UPDATE doctor_smart_write_jobs SET status='conflict',reason=${reason} WHERE id=${job.id}`;return 'conflict';};
-      if(patient.episode!==job.admission||job.desired!==latest.desired||job.desired<job.admission)return conflict('episodeChanged');
+      if(patient.episode!==job.admission||job.desired!==latest.desired||job.desired<(plan.planAdmission||job.admission))return conflict('episodeChanged');
       // A previously missing plan can become writable without a second doctor edit.
       // Never replace an already established baseline merely because a retry was requested.
       if(!readyPlan(plan))return job.status==='synced'&&plan.reason==='reversedDischarge'?'recheckNeeded':job.status;
       // A newly recognized invalid-order file was invisible to older parsers. Extend
       // a known baseline only for reversed dates; never adopt an unrelated valid edit.
       // A completed job can be reopened only if all existing valid dates still agree.
-      const reversed=t=>validIsoDate(t?.discharge)&&t.discharge<job.admission;
+      const targetAdmission=t=>t?.admission||job.admission;
+      const reversed=t=>validIsoDate(t?.discharge)&&t.discharge<targetAdmission(t);
       const oldPresent=job.targets.every(t=>plan.targets.some(c=>c.path===t.path));
       const additions=plan.targets.filter(t=>!job.targets.some(c=>c.path===t.path));
       if(job.status==='synced'){
         const errors=plan.targets.filter(reversed);
         if(!errors.length)return 'synced';
         if(!oldPresent||plan.targets.some(t=>!reversed(t)&&t.discharge!==job.desired))return conflict('targetSetChanged');
-        if(errors.some(t=>job.targets.some(c=>c.path===t.path)&&suggestDischargeMonth(job.admission,t.discharge)!==job.desired))return conflict('dateChanged');
+        if(errors.some(t=>job.targets.some(c=>c.path===t.path&&targetAdmission(c)!==targetAdmission(t))))return conflict('episodeChanged');
         if(!await stillCurrent())return 'registryChanged';
         const targets=plan.targets.map(t=>{const old=job.targets.find(c=>c.path===t.path);return old?{...t,backupVersions:[...new Set([...(old.backupVersions||[]),old.version])]}:t;});
         await tx`UPDATE doctor_smart_write_jobs SET targets=${JSON.stringify(targets)}::jsonb,status='pending',reason=NULL,cleanup_done=false WHERE id=${job.id}`;
@@ -106,10 +107,12 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
         const version=diskVersion(await source.stat(target.path));
         if(version!==current.version||!verifyDiskBytes(bytes,version))return 'fileChanged';
         let dates;try{dates=readPlanDates(bytes,{allowReversed:true});}catch{return conflict('invalidPlan');}
-        if(!owns(dates.patient)||dates.admission!==job.admission)return conflict('identityChanged');
+        if(!owns(dates.patient)||dates.admission!==targetAdmission(current)||dates.admission!==targetAdmission(target))return conflict('identityChanged');
         if(dates.discharge===job.desired){rebased.push(target);continue;}
         if(dates.discharge!==target.discharge){
-          if(suggestDischargeMonth(job.admission,dates.discharge)!==job.desired)return conflict('dateChanged');
+          // A reversed range cannot be an independently valid discharge decision.
+          // The already saved manual date is authoritative, even if it is not the guessed +1 month date.
+          if(!reversed({...current,discharge:dates.discharge}))return conflict('dateChanged');
           if(!await stillCurrent())return 'registryChanged';
           const targets=job.targets.map(t=>t.path===target.path?{...t,version,discharge:dates.discharge,backupVersions:[...new Set([...(t.backupVersions||[]),t.version])]}:t);
           await tx`UPDATE doctor_smart_write_jobs SET targets=${JSON.stringify(targets)}::jsonb,status='pending',reason=NULL WHERE id=${job.id}`;
@@ -153,7 +156,7 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
         const bytes=await source.download(target.path);
         if(!verifyDiskBytes(bytes,diskVersion(await source.stat(target.path))))return 'fileChanged';
         const dates=readPlanDates(bytes);
-        if(!owns(dates.patient)||dates.admission!==job.admission||dates.discharge!==job.desired)return conflict('verificationMismatch');
+        if(!owns(dates.patient)||dates.admission!==targetAdmission(target)||dates.discharge!==job.desired)return conflict('verificationMismatch');
       }
       await tx`UPDATE doctor_smart_write_jobs SET status='synced',reason=NULL WHERE id=${job.id}`;
       return 'synced';

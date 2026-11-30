@@ -212,7 +212,7 @@ test('Greenwood contacts require explicit episode-specific verified links',async
 test('doctor routes require authorization; doctor cookie cannot publish psychotherapy',async t=>{
   const calls=[];
   const service={sessions:{verifyWorker:async token=>token==='synthetic-psychologist'?{role:'psychologist'}:token==='synthetic-admin'?{role:'administrator'}:null},doctorsRoster:{list:async()=>[{id:'synthetic',diskWriteStatus:'needsReview',syncIssue:{reason:'noPlan'}}]},reports:{submit:async opts=>calls.push(opts)},
-    doctorsPlans:{diagnostics:()=>({mode:'read-only',counters:{patients:0}}),retry:async id=>({ok:true,id})}};
+    doctorsPlans:{diagnostics:()=>({mode:'read-only',counters:{patients:0}}),retry:async id=>({ok:true,id}),confirmSuggestion:async(id,date,revision)=>({ok:true,id,date,revision})}};
   const app=express();
   app.use('/doctors/api',createDoctorsRouter(service,{NEXT_TUTOR_LOGIN:'test',NEXT_TUTOR_PASSWORD:'test-pass',
     NEXT_SESSION_SECRET:'synthetic-key-that-is-more-than-32-characters',DOCTORS_LOCAL_HTTP:'1'}));
@@ -234,6 +234,9 @@ test('doctor routes require authorization; doctor cookie cannot publish psychoth
   assert.equal((await (await fetch(base+'/patients',{headers:adminHeaders})).json()).patients[0].syncIssue.reason,'noPlan');
   assert.equal((await fetch(base+'/discharge-retry',{method:'POST',headers:{cookie,'content-type':'application/json'},body:'{}'})).status,403);
   assert.equal((await fetch(base+'/discharge-retry',{method:'POST',headers:adminHeaders,body:JSON.stringify({patientId:'synthetic'})})).status,200);
+  const proposal={patientId:'synthetic',date:'2026-12-06',revision:'synthetic-revision'};
+  assert.equal((await fetch(base+'/discharge-suggestion',{method:'POST',headers:{cookie,'content-type':'application/json'},body:JSON.stringify(proposal)})).status,403);
+  assert.equal((await fetch(base+'/discharge-suggestion',{method:'POST',headers:adminHeaders,body:JSON.stringify(proposal)})).status,200);
   const diagnostics=await fetch(base+'/diagnostics',{headers:{cookie}});
   assert.equal(diagnostics.headers.get('cache-control'),'no-store');
   assert.deepEqual(await diagnostics.json(),{ok:true,sync:{mode:'read-only',counters:{patients:0}}});
@@ -1438,4 +1441,38 @@ test('month typo suggestion is exact, never guesses another day or an already va
  assert.equal(suggestDischargeMonth('2026-12-26','2026-12-06'),'2027-01-06');
  assert.equal(suggestDischargeMonth('2026-11-26','2026-10-06'),null);
  assert.equal(suggestDischargeMonth('2026-11-26','2026-12-06'),null);
+});
+
+test('administrator confirms a month typo once; confirmed date repairs a newly recognized file after sync',{
+ skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT
+},async t=>{
+ const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),database:process.env.PGDATABASE||'postgres',max:2});
+ t.after(()=>pool.end());
+ const sql=createPostgresSql(pool),root='disk:/',folder=root+'Примерова Александра',path=folder+'/План.xlsx',second=folder+'/План дополнительный.xlsx';
+ const patient={id:randomUUID().replaceAll('-','')+'synthetic00',childName:'Примерова Александра',episode:'2026-11-26',registry:true};
+ const bad=()=>book('26.11.2026-06.11.2026','Примерова Александра 11');
+ const records=new Map([[path,bad()]]),backups=new Map(),writes=[];
+ const stat=path=>({type:'file',path,name:path.split('/').at(-1),sha256:hash(records.get(path))});
+ const disk={list:async path=>path===root?[{type:'dir',path:folder,name:'Примерова Александра'}]:[...records.keys()].map(stat),stat:async p=>stat(p),download:async p=>records.get(p),upload:async(p,b)=>{writes.push(p);records.set(p,b)}};
+ const storage={configured:true,hasObject:async k=>backups.has(k),putBuffer:async(k,b)=>backups.set(k,b),sha256Object:async k=>hash(backups.get(k)),removeObject:async k=>{backups.delete(k);return true}};
+ const env={DOCTORS_DISK_ROOT:root,DOCTORS_DISK_TOKEN:'synthetic',DOCTORS_GREENWOOD_SHEET_ID:'synthetic',DOCTORS_DISK_SMART_WRITE_ENABLED:'1',DOCTORS_DISK_CONCURRENT_EDIT_ACK:'1',DOCTORS_DISK_WRITE_EPOCH:'smart-synthetic-'+randomUUID()};
+ const listPatients=async()=>[patient],greenwood={configured:true,diagnostics:()=>({})};
+ const cycle=async()=>{const scanner=createDoctorsDiskRead({env,sql,storage,disk,listPatients});const local=createDoctorsLocalDates({sql,greenwood,listPatients,diskRead:scanner});await scanner.start();scanner.stop();return {scanner,local}};
+ const view=async(local,admin=true)=>local.dates(patient.id,patient,await local.readDiskDisplay([patient]),admin);
+ const first=await cycle(),before=await view(first.local);
+ assert.deepEqual(before.syncIssue.suggestion,{original:'2026-11-06',date:'2026-12-06'});
+ assert.equal((await view(first.local,false)).syncIssue,undefined);
+ assert.equal(writes.length,0);
+ assert.equal((await first.local.confirmSuggestion(patient.id,'2026-12-07',before.revision)).ok,false);
+ records.set(path,book('26.11.2026-07.11.2026','Примерова Александра 11'));
+ assert.equal((await first.local.confirmSuggestion(patient.id,'2026-12-06',before.revision)).ok,false,'stale source must not confirm');
+ records.set(path,bad());
+ assert.equal((await first.local.confirmSuggestion(patient.id,'2026-12-06',before.revision)).ok,true);
+ assert.equal((await first.local.confirmSuggestion(patient.id,'2026-12-06',before.revision)).ok,false);
+ const pending=await view(first.local);assert.equal(pending.discharge,'2026-12-06');assert.equal(pending.syncIssue.suggestion,undefined);
+ const completed=await cycle();assert.equal((await view(completed.local)).syncIssue,undefined);assert.equal(readPlanDates(records.get(path)).discharge,'2026-12-06');
+ records.set(second,bad());
+ const reopened=await cycle();assert.equal((await view(reopened.local)).diskWriteStatus,'pending');assert.equal((await view(reopened.local)).syncIssue.suggestion,undefined);
+ const repaired=await cycle();assert.equal((await view(repaired.local)).diskWriteStatus,'synced');assert.equal((await view(repaired.local)).syncIssue,undefined);
+ assert.equal(readPlanDates(records.get(second)).discharge,'2026-12-06');assert.deepEqual(writes,[path,second]);assert.equal(backups.size,0);
 });

@@ -169,6 +169,13 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
     if(failed||now()-result.checkedAt>interval*3)return null;
     return result;
   };
+  async function validateSuggestion(id,episode,rosterKey,date){
+    const plan=get(id,episode,rosterKey);
+    if(!plan?.writeReady||plan.monthSuggestion?.date!==date||retryQueued.has(id)||activeRetries.has(id))return false;
+    try{for(const t of plan.targets)if(diskVersion(await source.stat(t.path))!==t.version)return false;}
+    catch{return false;}
+    return get(id,episode,rosterKey)===plan;
+  }
   async function cycle(){
     if(!enabled||stopped||running)return;
     running=true;
@@ -295,7 +302,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
               return doctorRosterKey(fresh)===rosterKey&&freshVariants.revision===variants.revision;
             };
             const status=await writer.run(p,result,owns,stillCurrent);
-            if(status){increment(counts,'write'+status[0].toUpperCase()+status.slice(1));result.writeResult=status;if(['queuedAgain','backfillQueued','rebased'].includes(status))followUp=true;if(status==='synced'){result.monthSuggestion=null;if(result.reason==='reversedDischarge')result.reason=null;}}
+            if(status){increment(counts,'write'+status[0].toUpperCase()+status.slice(1));result.writeResult=status;if(['queuedAgain','backfillQueued','rebased'].includes(status))followUp=true;if(status==='synced'&&result.reason==='reversedDischarge'){result.monthSuggestion=null;result.reason=null;}}
           }catch(error){increment(counts,'writeFailed');result.writeError=diskFailureReason(error);}
         }
         increment(counts,result.status);
@@ -317,5 +324,5 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
     finally{running=false;activeRetries.clear();if(!stopped){timer=setTimeout(cycle,retryQueued.size?0:followUp?Math.min(interval,30000):interval);timer.unref?.();}}
   }
   const syncState=id=>retryState(id)||(activeRetries.has(id)?'checking':null);
-  return {get,retry,syncState,disabledReason,failure:()=>failed?{reason:cycleError,checkedAt:failureAt}:null,readDisplay:patients=>snapshot?.forRoster(patients),writer,start:cycle,stop(){stopped=true;clearTimeout(timer);},diagnostics:()=>({enabled,writeEnabled:Boolean(writer?.enabled),backfillEnabled:Boolean(writer?.backfillEnabled),running,lastComplete,failed,counters,issues})};
+  return {get,retry,syncState,validateSuggestion,disabledReason,failure:()=>failed?{reason:cycleError,checkedAt:failureAt}:null,readDisplay:patients=>snapshot?.forRoster(patients),writer,start:cycle,stop(){stopped=true;clearTimeout(timer);},diagnostics:()=>({enabled,writeEnabled:Boolean(writer?.enabled),backfillEnabled:Boolean(writer?.backfillEnabled),running,lastComplete,failed,counters,issues})};
 }

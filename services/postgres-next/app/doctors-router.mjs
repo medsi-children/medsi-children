@@ -167,7 +167,7 @@ export function createDoctorsRouter(services, env) {
     if(!services.doctorsPlans)return fail(res,503,'Сохранение дат временно недоступно.');
     try{
       const {patientId,date,revision,confirmConflict}=req.body||{};
-      const result=await services.doctorsPlans.enqueue(patientId,date,revision);
+      const result=await services.doctorsPlans.enqueue(patientId,date,revision,confirmConflict===true);
       if(!result.ok)return fail(res,result.status,result.message);
       return res.json(result);
     }catch{return fail(res,503,'Не удалось подтвердить сохранение даты.');}

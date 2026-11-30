@@ -63,13 +63,13 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
         await enqueue(tx,latest.id,patient,latest.desired,plan);
         return 'backfillQueued';
       }
-      if(job.scope!==policy.scope)return job.status==='synced'?'synced':'needsReview';
+      if(job.scope!==policy.scope)return job.status==='synced'&&plan.reason!=='reversedDischarge'?'synced':'needsReview';
       if(!['pending','needsReview','conflict','synced'].includes(job.status))return job.status;
       const conflict=async(reason)=>{await tx`UPDATE doctor_smart_write_jobs SET status='conflict',reason=${reason} WHERE id=${job.id}`;return 'conflict';};
       if(patient.episode!==job.admission||job.desired!==latest.desired||job.desired<job.admission)return conflict('episodeChanged');
       // A previously missing plan can become writable without a second doctor edit.
       // Never replace an already established baseline merely because a retry was requested.
-      if(!readyPlan(plan))return job.status;
+      if(!readyPlan(plan))return job.status==='synced'&&plan.reason==='reversedDischarge'?'recheckNeeded':job.status;
       // A newly recognized invalid-order file was invisible to older parsers. Extend
       // a known baseline only for reversed dates; never adopt an unrelated valid edit.
       // A completed job can be reopened only if all existing valid dates still agree.
@@ -82,7 +82,8 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
         if(!oldPresent||plan.targets.some(t=>!reversed(t)&&t.discharge!==job.desired))return conflict('targetSetChanged');
         if(errors.some(t=>job.targets.some(c=>c.path===t.path)&&suggestDischargeMonth(job.admission,t.discharge)!==job.desired))return conflict('dateChanged');
         if(!await stillCurrent())return 'registryChanged';
-        await tx`UPDATE doctor_smart_write_jobs SET targets=${JSON.stringify(plan.targets)}::jsonb,status='pending',reason=NULL,cleanup_done=false WHERE id=${job.id}`;
+        const targets=plan.targets.map(t=>{const old=job.targets.find(c=>c.path===t.path);return old?{...t,backupVersions:[...new Set([...(old.backupVersions||[]),old.version])]}:t;});
+        await tx`UPDATE doctor_smart_write_jobs SET targets=${JSON.stringify(targets)}::jsonb,status='pending',reason=NULL,cleanup_done=false WHERE id=${job.id}`;
         return 'queuedAgain';
       }
       if(job.targets.length&&oldPresent&&additions.length&&additions.every(reversed)){

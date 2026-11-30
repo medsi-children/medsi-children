@@ -291,7 +291,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           const datedAdmissions=new Set(monthMismatch.map(t=>t.admission));
           const episodeConflict=datedAdmissions.size>1||plans.length>0&&datedAdmissions.size>0;
           if(!plans.length&&datedAdmissions.size===1){
-            planAdmission=[...datedAdmissions][0];plans=monthMismatch;
+            planAdmission=[...datedAdmissions][0];plans=[...monthMismatch];
             // An undated/root near-match is not a second episode when it has the same admission.
             for(let i=near.length-1;i>=0;i--)if(near[i].admission===planAdmission){plans.push(near[i]);near.splice(i,1);}
             monthMismatch.length=0;delete patientCounts.admissionOffOneDay;

@@ -14,7 +14,7 @@ import {createSessionService,signCompatibleWorkerSession} from '../app/session-a
 import {createDoctorsPlans,selectCurrentPlans} from '../app/doctors-plans.mjs';
 import {createDoctorsLocalDates} from '../app/doctors-local-dates.mjs';
 import {createDoctorsDiskRead,candidateFolder,candidateRootPlan,chooseReadOnlyPlan,nearAdmission,collectNestedPlans} from '../app/doctors-disk-read.mjs';
-import {smartWritePolicy} from '../app/doctors-smart-write.mjs';
+import {smartWritePolicy,repairableDischarge} from '../app/doctors-smart-write.mjs';
 import {prepareDoctorWriteGeneration} from '../app/doctors-write-generation.mjs';
 import {doctorNameParts,doctorNameOptions,createDoctorNameMatcher,resolveDoctorFolder} from '../app/doctors-names.mjs';
 import {createDoctorsDisk,DOCTORS_TEST_ROOT,directDiskChild,validDiskRoot,diskVersion,verifyDiskBytes,testDiskWriteEnabled,diskWritePolicy,allowedPlanWritePath,allowedSmartPlanWritePath,MAX_PLAN_SUBFOLDER_DEPTH} from '../app/doctors-disk.mjs';
@@ -1515,4 +1515,12 @@ test('dated current folder admission and saved manual date take precedence over 
  const repaired=await cycle();const after=await view(repaired.local);
  assert.equal(after.admission,'2026-11-27');assert.equal(after.discharge,'2026-12-15');assert.equal(after.diskWriteStatus,'synced');assert.equal(after.syncIssue,undefined);
  assert.deepEqual(writes,[path,path]);
+});
+
+test('saved date also repairs a plausible same-month typo, not unrelated valid edits',()=>{
+ assert.equal(repairableDischarge('2026-11-05','2026-11-12','2026-12-12'),true);
+ assert.equal(repairableDischarge('2026-11-20','2026-11-12','2026-12-15'),true);
+ assert.equal(repairableDischarge('2026-11-05','2026-11-13','2026-12-12'),false);
+ assert.equal(repairableDischarge('2026-11-05','2026-12-10','2026-12-12'),false);
+ assert.equal(repairableDischarge('2026-12-05','2026-12-12','2027-01-12'),true);
 });

@@ -19,12 +19,13 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
     return row;
   }
   function view(patient,row,writeStatus,diskDisplay,livePlan){
-    const admission=validIsoDate(patient.episode)?patient.episode:null;
+    const registryAdmission=validIsoDate(patient.episode)?patient.episode:null;
+    const plan=diskDisplay?diskDisplay.dates.get(patient.id):livePlan;
+    const admission=validIsoDate(plan?.planAdmission)?plan.planAdmission:registryAdmission;
     const registry=admission&&validIsoDate(patient.registryDischarge)&&patient.registryDischarge>=admission
       ?patient.registryDischarge:null;
-    const override=admission&&row?.admission===admission&&validIsoDate(row.desired)&&row.desired>=admission&&
+    const override=admission&&row?.admission===registryAdmission&&validIsoDate(row.desired)&&row.desired>=admission&&
       ['local','pending','conflict','synced'].includes(row.status)?row.desired:null;
-    const plan=diskDisplay?diskDisplay.dates.get(patient.id):livePlan;
     const verified=plan?.status==='verified'&&validIsoDate(plan.discharge)&&plan.discharge>=admission?plan.discharge:null;
     const candidate=plan?.status==='admissionMismatch'&&admission&&validIsoDate(plan.candidateDischarge)&&plan.candidateDischarge>=admission
       ?plan.candidateDischarge:null;
@@ -62,7 +63,7 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
     const patients=await listPatients({fresh:true});
     const patient=patients.find(p=>p.id===id);
     if(!patient?.registry)return {ok:false,status:404,message:'Пациент больше не в списке.'};
-    if(!validIsoDate(patient.episode)||date<patient.episode)
+    if(!validIsoDate(patient.episode))
       return {ok:false,status:400,message:'Проверьте дату поступления и выписки.'};
     const diskDisplay=await diskRead?.readDisplay?.(patients);
     await prepare();
@@ -72,6 +73,7 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
       const writeStatus=await writer?.status(tx,row?.id);
       const livePlan=diskRead?.get(id,patient.episode,diskDisplay?.key);
       const current=view(patient,row,writeStatus,diskDisplay,livePlan);
+      if(!current.admission||date<current.admission)return {ok:false,status:400,message:'Проверьте дату поступления и выписки.'};
       if(current.revision!==revision)
         return {ok:false,status:409,message:'Данные изменились. Обновите карточку пациента.'};
       if(confirmSuggestion&&(current.dischargeSource==='doctor'||!livePlan?.writeReady||livePlan.monthSuggestion?.date!==date||!await diskRead.validateSuggestion(id,patient.episode,diskDisplay?.key,date)))

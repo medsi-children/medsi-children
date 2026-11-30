@@ -14,9 +14,9 @@ import {createSessionService,signCompatibleWorkerSession} from '../app/session-a
 import {createDoctorsPlans,selectCurrentPlans} from '../app/doctors-plans.mjs';
 import {createDoctorsLocalDates} from '../app/doctors-local-dates.mjs';
 import {createDoctorsDiskRead,candidateFolder,candidateRootPlan,chooseReadOnlyPlan,nearAdmission,collectNestedPlans} from '../app/doctors-disk-read.mjs';
-import {smartWritePolicy} from '../app/doctors-smart-write.mjs';
+import {smartWritePolicy,repairableDischarge} from '../app/doctors-smart-write.mjs';
 import {prepareDoctorWriteGeneration} from '../app/doctors-write-generation.mjs';
-import {doctorNameParts,doctorNameOptions,createDoctorNameMatcher,resolveDoctorFolder} from '../app/doctors-names.mjs';
+import {doctorNameParts,doctorNameOptions,createDoctorNameMatcher,resolveDoctorFolder,folderSurnameOptions} from '../app/doctors-names.mjs';
 import {createDoctorsDisk,DOCTORS_TEST_ROOT,directDiskChild,validDiskRoot,diskVersion,verifyDiskBytes,testDiskWriteEnabled,diskWritePolicy,allowedPlanWritePath,allowedSmartPlanWritePath,MAX_PLAN_SUBFOLDER_DEPTH} from '../app/doctors-disk.mjs';
 import {createGreenwoodSource,decodeGreenwood} from '../app/doctors-greenwood.mjs';
 import {createDoctorsRoster} from '../app/doctors-roster.mjs';
@@ -1406,7 +1406,7 @@ test('dated hospitalization subfolder is searched, old plans excluded and mismat
  const patient={id:'a',childName:'Тестов Пациент',episode:'2026-11-01'};
  const scan=async()=>{const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[patient]});await scanner.start();scanner.stop();return scanner.get(patient.id,patient.episode)};
  const correct=await scan();assert.equal(correct.discharge,'2026-11-20');assert.deepEqual(correct.targets.map(x=>x.path),[plan]);
- records.set(plan,book('05.11.2026-20.11.2026'));const mismatch=await scan();assert.equal(mismatch.reason,'currentFolderAdmissionMismatch');assert.equal(mismatch.foundAdmission,'2026-11-05');assert.equal(mismatch.targets.length,0);
+ records.set(plan,book('05.11.2026-20.11.2026'));const mismatch=await scan();assert.equal(mismatch.reason,null);assert.equal(mismatch.planAdmission,'2026-11-05');assert.equal(mismatch.discharge,'2026-11-20');assert.equal(mismatch.targets[0].admission,'2026-11-05');
  records.set(plan,book('ноябрь'));const malformed=await scan();assert.equal(malformed.reason,'unsupportedDateFormat');assert.equal(malformed.targets.length,0);
 });
 
@@ -1475,4 +1475,67 @@ test('administrator confirms a month typo once; confirmed date repairs a newly r
  const reopened=await cycle();assert.equal((await view(reopened.local)).diskWriteStatus,'pending');assert.equal((await view(reopened.local)).syncIssue.suggestion,undefined);
  const repaired=await cycle();assert.equal((await view(repaired.local)).diskWriteStatus,'synced');assert.equal((await view(repaired.local)).syncIssue,undefined);
  assert.equal(readPlanDates(records.get(second)).discharge,'2026-12-06');assert.deepEqual(writes,[path,second]);assert.equal(backups.size,0);
+});
+
+test('surname in parentheses is a folder hint and initials must agree with the document identity',()=>{
+ const matcher=createDoctorNameMatcher([]);
+ const parts=doctorNameOptions('Примеров Иван Андреевич');
+ assert.ok(candidateFolder('Образцов (Примеров)',parts,matcher));
+ assert.ok(candidateFolder('Документы Примеров И.А.',parts,matcher));
+ assert.ok(matcher.matchesOptions('Примеров И.А.',parts));
+ assert.ok(matcher.matchesOptions('Образцов (Примеров) И. А.',parts));
+ assert.ok(!matcher.matchesOptions('Примеров П.А.',parts));
+ assert.ok(!matcher.matchesOptions('Примеров И.Б.',parts));
+ assert.ok(!matcher.matchesOptions('Примеров',parts));
+ const alias=folderSurnameOptions('Образцов (Примеров)',parts);
+ assert.ok(alias.some(option=>matcher.matchesOptions('Образцов Иван',[option])));
+ assert.ok(alias.some(option=>matcher.matchesOptions('Образцов И.А.',[option])));
+ assert.ok(!alias.some(option=>matcher.matchesOptions('Образцов П.А.',[option])));
+});
+test('dated current folder admission and saved manual date take precedence over registry estimate',{
+ skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT
+},async t=>{
+ const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),database:process.env.PGDATABASE||'postgres',max:2});
+ t.after(()=>pool.end());
+ const sql=createPostgresSql(pool),root='disk:/',folder=root+'Образцов (Примеров)',sub=folder+'/госпитализация ноябрь 2026',path=sub+'/План.xlsx',old=folder+'/План старый.xlsx';
+ const patient={id:randomUUID().replaceAll('-','')+'synthetic00',childName:'Примеров Иван Андреевич',episode:'2026-11-25',registry:true};
+ const records=new Map([[path,book('27.11.2026-12.11.2026','Образцов И.А.')],[old,book('01.10.2026-20.10.2026','Примеров И.А.')]]),backups=new Map(),writes=[];
+ const dir=path=>({type:'dir',path,name:path.split('/').at(-1)});
+ const stat=path=>({type:'file',path,name:path.split('/').at(-1),sha256:hash(records.get(path))});
+ const disk={list:async p=>p===root?[dir(folder)]:p===folder?[dir(sub),stat(old)]:[stat(path)],stat:async p=>stat(p),download:async p=>records.get(p),upload:async(p,b)=>{writes.push(p);records.set(p,b)}};
+ const storage={configured:true,hasObject:async k=>backups.has(k),putBuffer:async(k,b)=>backups.set(k,b),sha256Object:async k=>hash(backups.get(k)),removeObject:async k=>{backups.delete(k);return true}};
+ const env={DOCTORS_DISK_ROOT:root,DOCTORS_DISK_TOKEN:'synthetic',DOCTORS_GREENWOOD_SHEET_ID:'synthetic',DOCTORS_DISK_SMART_WRITE_ENABLED:'1',DOCTORS_DISK_CONCURRENT_EDIT_ACK:'1',DOCTORS_DISK_WRITE_EPOCH:'smart-synthetic-'+randomUUID()};
+ const listPatients=async()=>[patient],greenwood={configured:true,diagnostics:()=>({})};
+ const cycle=async()=>{const scanner=createDoctorsDiskRead({env,sql,storage,disk,listPatients});const local=createDoctorsLocalDates({sql,greenwood,listPatients,diskRead:scanner});await scanner.start();scanner.stop();return {scanner,local}};
+ const view=async(local)=>local.dates(patient.id,patient,await local.readDiskDisplay([patient]),true);
+ const first=await cycle(),before=await view(first.local);
+ assert.equal(before.admission,'2026-11-27');assert.equal(before.syncIssue.reason,'reversedDischarge');
+ assert.equal((await first.local.enqueue(patient.id,'2026-12-15',before.revision)).ok,true);
+ const synced=await cycle();assert.equal((await view(synced.local)).diskWriteStatus,'synced');
+ assert.equal(readPlanDates(records.get(path)).discharge,'2026-12-15');assert.equal(readPlanDates(records.get(old)).discharge,'2026-10-20');
+ // A later accidental reversal must not force another manual edit.
+ records.set(path,book('27.11.2026-12.11.2026','Образцов И.А.'));
+ const pending=await cycle();assert.equal((await view(pending.local)).diskWriteStatus,'pending');
+ const repaired=await cycle();const after=await view(repaired.local);
+ assert.equal(after.admission,'2026-11-27');assert.equal(after.discharge,'2026-12-15');assert.equal(after.diskWriteStatus,'synced');assert.equal(after.syncIssue,undefined);
+ assert.deepEqual(writes,[path,path]);
+});
+
+test('saved date also repairs a plausible same-month typo, not unrelated valid edits',()=>{
+ assert.equal(repairableDischarge('2026-11-05','2026-11-12','2026-12-12'),true);
+ assert.equal(repairableDischarge('2026-11-20','2026-11-12','2026-12-15'),true);
+ assert.equal(repairableDischarge('2026-11-05','2026-11-13','2026-12-12'),false);
+ assert.equal(repairableDischarge('2026-11-05','2026-12-10','2026-12-12'),false);
+ assert.equal(repairableDischarge('2026-12-05','2026-12-12','2027-01-12'),true);
+});
+
+test('folder-scoped surname alias requires given name and remains ambiguous with a second owner',async()=>{
+ const root='disk:/',folder=root+'Образцов (Примеров)',path=folder+'/План.xlsx';
+ const source=book('01.11.2026-20.11.2026','Образцов Иван Андреевич');
+ const stat={type:'file',path,name:'План.xlsx',sha256:hash(source)};
+ const disk={list:async p=>p===root?[{type:'dir',path:folder,name:'Образцов (Примеров)'}]:[stat],stat:async()=>stat,download:async()=>source};
+ const patient={id:'a',childName:'Примеров Иван Андреевич',episode:'2026-11-01'};
+ const scan=async patients=>{const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>patients});await scanner.start();scanner.stop();return scanner.get(patient.id,patient.episode)};
+ const unique=await scan([patient]);assert.equal(unique.discharge,'2026-11-20');assert.equal(unique.targets.length,1);
+ const duplicate=await scan([patient,{id:'b',childName:'Образцов Иван Андреевич',episode:'2026-11-02'}]);assert.equal(duplicate.targets.length,0);assert.equal(duplicate.reason,'ambiguousIdentity');
 });

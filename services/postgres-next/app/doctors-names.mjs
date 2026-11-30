@@ -27,6 +27,25 @@ export function doctorNameOptions(value){
   return parts?[parts]:[];
 }
 
+// A pair of surnames explicitly written in the patient folder can bridge the
+// registry surname to the internal document name, but only within this folder.
+// Never learn a global alias or infer a surname from edit distance.
+export function folderSurnameOptions(folder,options){
+  const pair=/^(\p{L}{2,}(?:-\p{L}{2,})*)\s*\(\s*(\p{L}{2,}(?:-\p{L}{2,})*)\s*\)(?:\s+.*)?$/u.exec(normalizeDoctorName(folder));
+  if(!pair||pair[1]===pair[2])return [];
+  const [,a,b]=pair,out=[];
+  for(const parts of options){
+    if(parts.length<2||parts.length>3)continue;
+    for(const i of [0,1]){
+      if(parts[i]!==a&&parts[i]!==b)continue;
+      const next=[...parts];next[i]=parts[i]===a?b:a;
+      // Preserve the other name and patronymic; only the explicit surname changes.
+      out.push(next);
+    }
+  }
+  return out;
+}
+
 // Existing Medsi name groups are the authoritative alias dictionary. Do not
 // transitively merge overlapping groups; an ambiguous alias stays literal.
 export function createDoctorNameMatcher(items=[]){
@@ -61,6 +80,16 @@ export function createDoctorNameMatcher(items=[]){
   }
   function matchesOptions(value,options,{literal=false}={}){
     if(!options.length)return false;
+    // Initials in the document are independent evidence, not a surname-only match.
+    // The scanner additionally requires unique ownership and a current episode.
+    const initials=/^(\p{L}{2,}(?:-\p{L}{2,})*)(?:\s*\(\s*(\p{L}{2,}(?:-\p{L}{2,})*)\s*\))?\s+(\p{L})\s*\.\s*(?:(\p{L})\s*\.)?$/u.exec(normalizeDoctorName(value));
+    if(initials&&!literal){
+      const [,surname,alternate,given,patronymic]=initials;
+      return options.some(parts=>parts.length>=2&&parts.length<=3&&
+        [[parts[0],parts[1]],[parts[1],parts[0]]].some(([last,first])=>
+          (last===surname||last===alternate)&&first.startsWith(given)&&
+          (!patronymic||!parts[2]||parts[2].startsWith(patronymic))));
+    }
     const source=doctorNameOptions(value);
     if(!source.length)return false;
     if(!literal&&source.length===1&&options.length===1)return matches(value,options[0]);

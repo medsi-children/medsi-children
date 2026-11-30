@@ -15,6 +15,8 @@
     (function(){
       var route=location.pathname.replace(/\/$/,'').replace(/\.html$/,'');
       var role=(route==='/admin'||route==='/administrator')?'administrator':route==='/doctors'?'doctor':route==='/psychology'?'psychologist':'educator';
+      window.MedsiTeamRoute=route==='/team';
+      if(window.MedsiTeamRoute)try{var saved=JSON.parse(localStorage.getItem('medsi_team_session_v1')||'null');if(saved&&saved.token&&['educator','doctor','psychologist','administrator'].includes(saved.role))role=saved.role}catch(_){}
       window.MedsiStaffRole=role;
       document.documentElement.dataset.staffRole=role;
     })();
@@ -109,7 +111,7 @@
     })();
   </script>
   <link rel="stylesheet" href="/chat-overlay/overlay.css?v=20260905-production">
-  <link rel="stylesheet" href="/chat-overlay/educator-exact.css?v=20261129-admin-sender-off-1">
+  <link rel="stylesheet" href="/chat-overlay/educator-exact.css?v=20261130-eye-toggle-1">
   <link rel="stylesheet" href="/chat-overlay/overlay-fixes.css?v=20260905-production">
   <link rel="stylesheet" href="/tutors/full-web.css?v=20260905-production">
   <link rel="stylesheet" href="/tutors/full-web-fixes.css?v=20261128-patient-shortcut-1">
@@ -131,7 +133,8 @@
   <script defer src="/parents/mascot.js?v=20261129-polish-2"></script>
   <link rel="stylesheet" href="/tutors/assistant.css?v=20261015-no-context-assistant-1">
   <link rel="stylesheet" href="/tutors/qr-code.css?v=20261005-3">
-  <link rel="stylesheet" href="/tutors/next-settings.css?v=20261129-doctor-tabs-1">
+  <link rel="stylesheet" href="/tutors/next-settings.css?v=20261130-team-1">
+  <link rel="stylesheet" href="/tutors/team-accounts.css?v=20261130-team-1">
   <link rel="stylesheet" href="/tutors/parent-directory.css?v=20261117-clean-cards-1">
   <link rel="stylesheet" href="/tutors/report-clarify.css?v=20261110-single-question-2">
   <link rel="stylesheet" href="/tutors/home-card-concept-v4.css?v=20261130-staff-theme-2">
@@ -153,8 +156,8 @@
   <script defer src="/tutors/shared-patients.js?v=20261129-first-tap-1"></script>
   <link rel="stylesheet" href="/tutors/ward-calendar.css?v=20261130-calendar-disclosure-1">
   <link rel="stylesheet" href="/tutors/staff-theme.css?v=20261130-staff-theme-2">
-  <script defer src="/tutors/ward-calendar.js?v=20261130-calendar-disclosure-1"></script>
-  <script defer src="/tutors/push-auth.js?v=20261130-director-login-1"></script>
+  <script defer src="/tutors/ward-calendar.js?v=20261130-team-1"></script>
+  <script defer src="/tutors/push-auth.js?v=20261130-team-1"></script>
   <script defer src="/chat-overlay/transport.js?v=20261129-video-parts-1"></script>
   <script defer src="/chat-overlay/media-preload.js?v=20260907-1"></script>
   <script defer src="/chat-overlay/upload-ux.js?v=20261129-video-parts-1"></script>
@@ -162,9 +165,9 @@
   <script defer src="/chat-overlay/interaction-fix.js?v=20260905-production"></script>
 <script defer src="/chat-overlay/gallery-ui.js?v=20261125-spinner-1"></script>
 <script defer src="/parents/smart-bot.js?v=20261127-shared-replies-1"></script>
-<script defer src="/chat-overlay/educator-chat.js?v=20261129-admin-sender-off-1"></script>
+<script defer src="/chat-overlay/educator-chat.js?v=20261130-eye-toggle-1"></script>
 <script defer src="/chat-overlay/composer-ui.js?v=20261117-phone-label-1"></script>
-<script defer src="/chat-overlay/chat-list-ui.js?v=20260907-1"></script>
+<script defer src="/chat-overlay/chat-list-ui.js?v=20261130-eye-toggle-1"></script>
 <script defer src="/chat-overlay/chat-peek.js?v=20261020-3"></script>
 <script defer src="/tutors/phone-cards-ui.js?v=20261105-no-delete-2"></script>
   <script defer src="/chat-overlay/educator-new-chat.js?v=20261129-admin-1"></script>
@@ -208,6 +211,7 @@
 
           <button id="tutorSettingsOpen" class="tutor-settings-open" type="button" aria-label="Параметры" title="Параметры"><img src="/tutors/icons/settings.svg" width="32" height="32" alt=""></button>
         <button id="staffViewOpen" class="tutor-settings-open staff-view-open" type="button" aria-label="Просмотреть панель сотрудника" title="Просмотреть панель сотрудника" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+        <button id="staffAccountsOpen" class="tutor-settings-open staff-accounts-open" type="button" aria-label="Сотрудники" title="Сотрудники" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 4a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 5"/></svg></button>
         <button id="staffThemeOpen" class="tutor-settings-open staff-theme-open" type="button" aria-label="Оформление панели" title="Оформление панели" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.5a2 2 0 0 0 1.6-3.2 1.7 1.7 0 0 1 1.4-2.8H18a3 3 0 0 0 3-3c0-5-4-9-9-9Z"/><circle cx="7.5" cy="11.5" r=".9" fill="currentColor" stroke="none"/><circle cx="10" cy="7.5" r=".9" fill="currentColor" stroke="none"/><circle cx="14.5" cy="7.5" r=".9" fill="currentColor" stroke="none"/><circle cx="17" cy="11" r=".9" fill="currentColor" stroke="none"/></svg></button>
         <section id="screenChoose">
 
@@ -318,12 +322,13 @@
   <script defer src="/tutors/report-validation.js?v=20261125-age-heading-1"></script>
   <script defer src="/tutors/qr-code.js?v=20261005-1"></script>
   <script defer src="/tutors/report-clarify.js?v=20261110-single-question-2"></script>
-  <script defer src="/tutors/full-web.js?v=20261130-director-login-1"></script>
+  <script defer src="/tutors/full-web.js?v=20261130-team-1"></script>
+  <script defer src="/tutors/team-accounts.js?v=20261130-team-1"></script>
   <script defer src="/tutors/page-scroll.js?v=20261129-polish-2"></script>
   <script defer src="/tutors/report-ui.js?v=20260907-1"></script>
   <script defer src="/tutors/chat-opening.js?v=20260907-1"></script>
   <script defer src="/tutors/tutor-push-panel.js?v=20261129-staff-push-2"></script>
-  <script defer src="/tutors/next-settings.js?v=20261129-doctor-tabs-1"></script>
+  <script defer src="/tutors/next-settings.js?v=20261130-team-1"></script>
   <script defer src="/tutors/broadcast.js?v=20261118-compact-1"></script>
   <script defer src="/tutors/parent-directory.js?v=20261129-soft-doctor-2"></script>
   <script defer src="/tutors/chat-context-menu.js?v=20260907-1"></script>

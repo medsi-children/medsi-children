@@ -17,12 +17,17 @@ export function createLegacyBridge({sessions,reportReader,chatOperations,reportS
     }
     return claims;
   };
-  const verifyTutor=token=>{
-    if(!sessions.verifyTutor(String(token||'')))throw new Error('Unauthorized.');
+  const verifyTutor=async token=>{
+    if(!await sessions.verifyTutor(String(token||'')))throw new Error('Unauthorized.');
   };
   return async function legacy(method,args=[]) {
     if(!Array.isArray(args)||args.length>8)throw new Error('Invalid legacy arguments.');
     switch(String(method||'')){
+      case 'verifyTeamAccess':return sessions.loginTeam?.(String(args[0]||''),String(args[1]||''))||{ok:false};
+      case 'verifyTeamSession':return sessions.renewTeam?.(String(args[0]||''))||{ok:false};
+      case 'teamProfiles':return sessions.teamProfiles?.(String(args[0]||''))||{ok:false};
+      case 'teamProfileSave':return sessions.teamProfileSave?.(String(args[0]||''),args[1])||{ok:false};
+      case 'teamLegacyRevoke':return sessions.teamLegacyRevoke?.(String(args[0]||''))||{ok:false};
       case 'verifyStaffAccess':{
         return sessions.loginStaff?.(String(args[0]||''),String(args[1]||''),String(args[2]||''))||{ok:false};
       }
@@ -33,7 +38,7 @@ export function createLegacyBridge({sessions,reportReader,chatOperations,reportS
         return sessions.loginTutor(String(args[0]||''),String(args[1]||''));
       }
       case 'verifyTutorSession':{
-        if(!sessions.verifyTutor(String(args[0]||'')))return {ok:false};
+        if(!await sessions.verifyTutor(String(args[0]||'')))return {ok:false};
         return sessions.renewTutor(String(args[0]||''));
       }
       case 'getD1ChatSession':{
@@ -46,7 +51,7 @@ export function createLegacyBridge({sessions,reportReader,chatOperations,reportS
           return {ok:true,session:{token:String(args[2]),expiresAt:Number(claims.exp)}};
         }
         if(role==='educator'){
-          verifyTutor(args[2]);return {ok:true,session:sessions.issueEducator()};
+          await verifyTutor(args[2]);if(sessions.loginTeam){const result=await sessions.renewTutor(String(args[2]||''));return result.ok?{ok:true,session:result.d1Session}:{ok:false}}return {ok:true,session:sessions.issueEducator()};
         }
         throw new Error('Invalid session role.');
       }
@@ -77,13 +82,13 @@ export function createLegacyBridge({sessions,reportReader,chatOperations,reportS
         return reportReader.markRead(phone,String(args[1]||''),String(args[2]||''));
       }
       case 'listAvailableParentsForChat':{
-        verifyTutor(args[0]);return chatOperations.listParents();
+        await verifyTutor(args[0]);return chatOperations.listParents();
       }
       case 'listPendingParentReauthorizations':{
-        verifyTutor(args[0]);return parentAccess.listPending();
+        await verifyTutor(args[0]);return parentAccess.listPending();
       }
       case 'decideParentReauthorization':{
-        verifyTutor(args[2]);
+        await verifyTutor(args[2]);
         return parentAccess.decide({requestId:String(args[0]||''),decision:String(args[1]||'')});
       }
       case 'getParentRegistrationStatus':
@@ -93,7 +98,7 @@ export function createLegacyBridge({sessions,reportReader,chatOperations,reportS
         // transient response failure. Process it locally and idempotently;
         // never forward clinical text to Google Apps Script.
         const payload=args[0];
-        verifyTutor(args[1]);
+        await verifyTutor(args[1]);
         if(!payload||typeof payload!=='object'||Array.isArray(payload)) {
           throw new Error('Invalid report submission.');
         }
@@ -113,7 +118,7 @@ export function createLegacyBridge({sessions,reportReader,chatOperations,reportS
         return {ok:true,processing:false,status:'completed',result:response};
       }
       case 'getReportSubmissionStatus':{
-        verifyTutor(args[1]);
+        await verifyTutor(args[1]);
         return reportSubmission.status(String(args[0]||''));
       }
       // Any old write flow not explicitly implemented must fail closed.

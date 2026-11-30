@@ -37,11 +37,6 @@
         <span class="medsi-tile-heading">Родительская панель</span>
         <span class="medsi-tile-sub">Открыть глазами родителя</span>
       </button>
-      <button type="button" id="medsiDeleteParentCard" class="medsi-setting-tile medsi-tile-delete">
-        <span class="medsi-tile-icon">${deleteIcon}</span>
-        <span class="medsi-tile-heading">Удалить ребёнка</span>
-        <span class="medsi-tile-sub">Выбрать профиль для удаления</span>
-      </button>
       <button type="button" id="medsiBroadcastCard" class="medsi-setting-tile medsi-tile-broadcast">
         <span class="medsi-tile-icon">${broadcastIcon}</span>
         <span class="medsi-tile-heading">Отправить рассылку</span>
@@ -51,6 +46,11 @@
         <span class="medsi-tile-icon">${archiveIcon}</span>
         <span class="medsi-tile-heading">База родителей</span>
         <span class="medsi-tile-sub">История регистраций и поиск</span>
+      </button>
+      <button type="button" id="medsiLogoutCard" class="medsi-setting-tile medsi-tile-delete">
+        <span class="medsi-tile-icon">${icon('<path d="M10 17l5-5-5-5m5 5H3m10-8h6a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/>')}</span>
+        <span class="medsi-tile-heading">Выйти из панели</span>
+        <span class="medsi-tile-sub">Сменить аккаунт</span>
       </button>
     </div>
     <p id="medsiSettingFeedback" class="medsi-setting-feedback" role="status"></p>
@@ -145,8 +145,7 @@
   }
   byId('medsiParentPreviewCard').addEventListener('click', () =>
     openPicker('Родительская панель', 'previewChildSelect', 'previewParentButton'));
-  byId('medsiDeleteParentCard').addEventListener('click', () =>
-    openPicker('Удалить ребёнка', 'deleteChildSelect', 'settingsDeleteChild'));
+  byId('medsiLogoutCard').addEventListener('click',()=>{if(confirm('Выйти из панели на этом устройстве?'))void window.medsiLogoutTutor?.()});
   for (const id of ['previewChildSelect', 'deleteChildSelect']) {
     const select = byId(id);
     if (select) new MutationObserver(() => { if (pickerSource === select) renderPicker(); })
@@ -185,7 +184,7 @@
   document.body.append(library);
   if(!educator){
     byId('medsiTabNames').classList.add('hidden');
-    for(const id of ['medsiParentPreviewCard','medsiDeleteParentCard','medsiBroadcastCard'])byId(id).classList.add('hidden');
+    for(const id of ['medsiOpenReportLibrary','medsiParentPreviewCard','medsiBroadcastCard','medsiParentDirectoryCard'])byId(id).classList.add('hidden');
   }
 
   if(staffRole==='doctor')byId('medsiTabRoster').classList.add('hidden');

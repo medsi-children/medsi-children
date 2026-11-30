@@ -640,3 +640,6 @@ body[data-screen="screenChatThread"] #meta{ display:none; }
 
 /* Specialist chat entry points are temporarily hidden; implementation remains intact. */
 html[data-staff-role="doctor"] #btnParentChats,html[data-staff-role="psychologist"] #btnParentChats{display:none!important}
+
+.educator-exact-clone .chat-controls>.chat-read-toggle{display:inline-flex;position:relative;width:34px;height:34px;margin:0;touch-action:manipulation}
+html[data-staff-theme="night"] .educator-exact-clone .chat-controls>.chat-read-toggle{background:#33434b;color:#9bdde0;border-color:#475d63}

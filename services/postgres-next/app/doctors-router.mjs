@@ -16,8 +16,10 @@ export function createDoctorsRouter(services, env) {
   const router=express.Router();
   const login=env.NEXT_TUTOR_LOGIN || env.DOCTORS_LOGIN;
   const password=env.NEXT_TUTOR_PASSWORD || env.DOCTORS_PASSWORD;
+  const legacyPair=services.sessions?.legacyDoctorPair||{login,password};
+  const legacyAllowed=()=>services.sessions?.legacyAllowed?.()??true;
   const sign=expiry=>createHmac('sha256',env.NEXT_SESSION_SECRET)
-    .update(JSON.stringify(['doctor',login,password,expiry])).digest('base64url');
+    .update(JSON.stringify(['doctor',legacyPair.login,legacyPair.password,expiry])).digest('base64url');
   const roster=services.doctorsRoster || createDoctorsRoster(services.sql,env);
   const calendar=services.wardCalendar||(services.sql?.begin?createWardCalendar(services.sql):null);
   const run=fn=>async(req,res)=>{
@@ -33,7 +35,7 @@ export function createDoctorsRouter(services, env) {
     next();
   });
   const attempts=new Map();
-  router.post('/login',(req,res)=>{
+  router.post('/login',async(req,res)=>{
     const now=Date.now();
     for(const [key,item] of attempts)if(item.expiry<=now)attempts.delete(key);
     const key=req.ip;
@@ -41,7 +43,7 @@ export function createDoctorsRouter(services, env) {
     const attempt=attempts.get(key)||{count:0,expiry:now+60000};
     attempts.set(key,attempt);
     if(++attempt.count>15)return fail(res,429,'Повторите вход через минуту.');
-    if (!equal(req.body?.login,login) || !equal(req.body?.password,password))
+    if (!login||!password||!await legacyAllowed()||!equal(req.body?.login,login) || !equal(req.body?.password,password))
       return fail(res,401,'Неверный логин или пароль.');
     attempts.delete(key);
     const expiry=String(now+SESSION_SECONDS*1000);
@@ -116,7 +118,7 @@ export function createDoctorsRouter(services, env) {
     }
     const token=req.get('cookie')?.split(/;\s*/u).find(v=>v.startsWith(COOKIE+'='))?.slice(COOKIE.length+1);
     const [expiry,signature,extra]=String(token || '').split('.');
-    if (extra!==undefined || !/^\d{13}$/.test(expiry) || Number(expiry)<=Date.now() || !equal(signature,sign(expiry)))
+    if (!await legacyAllowed()||!legacyPair.login||!legacyPair.password||extra!==undefined || !/^\d{13}$/.test(expiry) || Number(expiry)<=Date.now() || !equal(signature,sign(expiry)))
       return fail(res,401,'Войдите в панель врачей.');
     req.staffRole='doctor';next();
   });

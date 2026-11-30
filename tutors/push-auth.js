@@ -3,10 +3,11 @@
   const staffRole=window.MedsiStaffRole||'educator';
   const specialist=staffRole==='administrator';
   const DIRECTOR_KEY='medsi_doctor_only_session_v1';
+  const PROFILE_KEY='medsi_team_profile_session_v1'+(staffRole==='educator'?'':'_'+staffRole);
   const TUTOR_KEY='medsi_tutor_session_v1'+(specialist?'_administrator':'');
   const nativeFetch=window.fetch.bind(window);
   function tutorToken(){
-    try{const director=staffRole==='doctor'?localStorage.getItem(DIRECTOR_KEY):'';return {token:String(director||localStorage.getItem(TUTOR_KEY)||'').trim(),staff:!!director||specialist}}catch(_){return {token:'',staff:false}}
+    try{const team=window.MedsiTeamRoute?JSON.parse(localStorage.getItem('medsi_team_session_v1')||'null')?.token:'';const profile=localStorage.getItem(PROFILE_KEY);const director=staffRole==='doctor'?localStorage.getItem(DIRECTOR_KEY):'';if(window.MedsiTeamRoute)return {token:String(team||''),staff:staffRole!=='educator'};if(profile)return {token:String(profile),staff:staffRole!=='educator'};return {token:String(director||localStorage.getItem(TUTOR_KEY)||'').trim(),staff:!!director||specialist}}catch(_){return {token:'',staff:false}}
   }
   window.fetch=function(input,init){
     // This compatibility shim only attaches the educator token to same-origin

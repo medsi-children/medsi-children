@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {signCompatibleWorkerSession,verifyCompatibleWorkerSession,signCompatibleTutorSession,verifyCompatibleTutorSession,createSessionService,configuredStaffRoles} from '../app/session-auth.mjs';
 
+import {prepareTeamAuth,wrapTeamSessions} from '../app/team-auth.mjs';
+
 const secret='s'.repeat(64);
 const now=Date.now();
 function legacyHmac(key,text){return createHmac('sha256',key).update(text).digest('base64url');}
@@ -172,4 +174,68 @@ test('director credentials authorize only doctor sessions and never issue a shar
   assert.ok(configuredStaffRoles({...env,...overrides}).administrator);
  }
  assert.equal(configuredStaffRoles({...env,DOCTORS_ENABLED:'0'}).director,undefined);
+});
+
+test('team migration preserves legacy sessions across removed environment variables and revokes only legacy staff',async()=>{
+ const env={DOCTORS_ENABLED:'1',NEXT_SESSION_SECRET:secret,NEXT_TUTOR_LOGIN:'old-team',NEXT_TUTOR_PASSWORD:'synthetic-old-team-password',NEXT_TUTOR_VERSION:'v1',DIRECTOR_LOGIN:'old-director',DIRECTOR_PASSWORD:'synthetic-old-director-password',ADMINISTRATOR_LOGIN:'reserve',ADMINISTRATOR_PASSWORD:'synthetic-reserve-password'};
+ let stored=null;
+ const sql={async begin(_opts,fn){return fn(async(strings,...values)=>{
+   const q=strings.join('?');
+   if(q.includes('INSERT INTO migration_state')){stored??=values[1];return [[]]}
+   if(q.includes('SELECT cursor_value FROM migration_state'))return [[{cursor_value:stored}]];
+   if(q.includes('UPDATE migration_state SET cursor_value')){stored=values[0];return [[]]}
+   throw Error('Unexpected state SQL');
+ })}};
+ const make=async config=>{
+  const prepared=await prepareTeamAuth(sql,config),e=prepared.authEnv;
+  const base=createSessionService({sql:fakeDb(),secret,login:e.NEXT_TUTOR_LOGIN,password:e.NEXT_TUTOR_PASSWORD,tutorVersion:e.NEXT_TUTOR_VERSION,staffCredentials:configuredStaffRoles(e),now:()=>now});
+  return wrapTeamSessions(base,prepared,config,{now:()=>now});
+ };
+ const first=await make(env);
+ const old=await first.loginTutor(env.NEXT_TUTOR_LOGIN,env.NEXT_TUTOR_PASSWORD);
+ const oldDoc=await first.loginStaff('doctor',env.DIRECTOR_LOGIN,env.DIRECTOR_PASSWORD);
+ const parent=await first.issueParent('9000000001');
+ assert.ok(old.ok&&oldDoc.ok);assert.equal(await first.verifyTutor(old.token),true);
+ const reserve=await first.loginTeam(env.ADMINISTRATOR_LOGIN,env.ADMINISTRATOR_PASSWORD);
+ assert.equal((await first.verifyWorker(reserve.token)).role,'administrator');
+ assert.equal((await first.teamProfiles(reserve.token)).legacyCaptured,true);
+ assert.ok(!stored.includes(env.NEXT_TUTOR_PASSWORD)&&!stored.includes(env.DIRECTOR_PASSWORD));
+ const accounts=['educator','doctor','psychologist','director','administrator'],tokens={};
+ for(const profile of accounts){
+   const password='synthetic-password-'+profile;
+   await first.teamProfileSave(reserve.token,{profile,login:'profile-'+profile,password});
+   const result=await first.loginTeam('profile-'+profile,password);
+   assert.ok(result.ok,profile);tokens[profile]=result.token;
+   const role=profile==='director'?'doctor':profile;
+   assert.equal((await first.verifyWorker(result.token)).role,role);
+   assert.equal((await first.renewTeam(result.token)).d1Session.staffRole,role);
+   assert.equal(await first.verifyTutor(result.token),role==='educator');
+   assert.ok(!stored.includes(password));
+   if(role!=='educator')assert.equal((await first.renewTutor(result.token)).ok,false);
+   if(role!=='doctor')assert.equal((await first.renewStaff('doctor',result.token)).ok,false);
+ }
+ await assert.rejects(first.teamProfiles(tokens.director),/Unauthorized/);
+ await assert.rejects(first.teamLegacyRevoke(tokens.educator),/Unauthorized/);
+ await assert.rejects(first.teamProfileSave(reserve.token,{profile:'doctor',login:'profile-educator',password:'synthetic-other-password'}),/Invalid profile/);
+ const reduced={DOCTORS_ENABLED:'1',NEXT_SESSION_SECRET:secret,ADMINISTRATOR_LOGIN:env.ADMINISTRATOR_LOGIN,ADMINISTRATOR_PASSWORD:env.ADMINISTRATOR_PASSWORD};
+ const second=await make(reduced);
+ assert.equal(await second.verifyTutor(old.token),true);
+ assert.equal((await second.verifyWorker(old.d1Session.token)).role,'educator');
+ assert.equal((await second.verifyWorker(oldDoc.token)).role,'doctor');
+ assert.equal((await second.loginTutor(env.NEXT_TUTOR_LOGIN,env.NEXT_TUTOR_PASSWORD)).ok,false);
+ assert.equal((await second.loginStaff('doctor',env.DIRECTOR_LOGIN,env.DIRECTOR_PASSWORD)).ok,false);
+ for(const profile of accounts)assert.ok(await second.verifyWorker(tokens[profile]));
+ await second.teamLegacyRevoke(reserve.token);
+ assert.equal(await second.verifyTutor(old.token),false);assert.equal(await second.verifyWorker(old.d1Session.token),null);assert.equal(await second.verifyWorker(oldDoc.token),null);
+ assert.equal((await second.renewStaff('doctor',old.token)).ok,false);
+ assert.equal((await second.renewTutor(old.token)).ok,false);
+ assert.equal((await second.verifyWorker(parent.token)).role,'parent');
+ for(const profile of accounts)assert.ok(await second.verifyWorker(tokens[profile]));
+ assert.equal(await second.authorizeStaffGrant({role:'doctor'}),false);
+ const docClaims=await second.verifyWorker(tokens.director);assert.equal(await second.authorizeStaffGrant(docClaims),true);
+ await second.teamProfileSave(reserve.token,{profile:'director',login:'profile-director',password:'synthetic-new-password',enabled:true});
+ assert.equal(await second.verifyWorker(tokens.director),null);assert.equal(await second.authorizeStaffGrant(docClaims),false);
+ const third=await make(env);assert.equal(await third.verifyTutor(old.token),false);
+ assert.equal((await third.loginTutor(env.NEXT_TUTOR_LOGIN,env.NEXT_TUTOR_PASSWORD)).ok,false);
+ assert.ok((await third.loginTeam(env.ADMINISTRATOR_LOGIN,env.ADMINISTRATOR_PASSWORD)).ok);
 });

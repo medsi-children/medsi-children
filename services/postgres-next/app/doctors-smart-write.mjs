@@ -55,7 +55,7 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
         !validIsoDate(latest.desired)||latest.desired<patient.episode)return null;
       const [[job]]=await tx`SELECT * FROM doctor_smart_write_jobs WHERE id=${latest.id}`;
       if(!job){
-        // Explicit opt-in: latest manual local date, current stay, fresh targets.
+        // Only the latest manual local date for the current stay, with fresh targets.
         // Never replay jobs from old write generations or inferred dates.
         if(!backfill||latest.status!=='local')return null;
         if(!readyPlan(plan))return 'backfillWaiting';
@@ -83,7 +83,7 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
         const bytes=await source.download(target.path);
         const version=diskVersion(await source.stat(target.path));
         if(version!==current.version||!verifyDiskBytes(bytes,version))return 'fileChanged';
-        const dates=readPlanDates(bytes);
+        let dates;try{dates=readPlanDates(bytes);}catch{return conflict('invalidPlan');}
         if(!owns(dates.patient)||dates.admission!==job.admission)return conflict('identityChanged');
         if(dates.discharge===job.desired){rebased.push(target);continue;}
         if(dates.discharge!==target.discharge)return conflict('dateChanged');
@@ -115,13 +115,13 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
         if(await storage.sha256Object(key+'.json')!==hash(manifest))throw Error('Temporary manifest verification failed');
       }
       for(const entry of staged){
-        if(!await stillCurrent())return;
+        if(!await stillCurrent())return 'registryChanged';
         if(diskVersion(await source.stat(entry.target.path))!==entry.target.version)return 'fileChanged';
-        try{await source.upload(entry.target.path,entry.next);}catch(error){throw Object.assign(new Error('Upload failed'),{doctorDiskCode:error?.doctorDiskCode||'uploadFailed'});}
+        try{await source.upload(entry.target.path,entry.next);}catch(error){throw Object.assign(new Error('Upload failed'),{doctorDiskCode:error?.doctorDiskCode==='api_denied'?'upload_denied':error?.doctorDiskCode||'uploadFailed'});}
         if(hash(await source.download(entry.target.path))!==hash(entry.next))throw Object.assign(new Error('Upload verification failed'),{doctorDiskCode:'verificationMismatch'});
       }
       for(const target of job.targets){
-        if(!await stillCurrent())return;
+        if(!await stillCurrent())return 'registryChanged';
         const bytes=await source.download(target.path);
         if(!verifyDiskBytes(bytes,diskVersion(await source.stat(target.path))))return 'fileChanged';
         const dates=readPlanDates(bytes);

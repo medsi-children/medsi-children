@@ -116,7 +116,8 @@
     uploadFailed:'Не удалось загрузить изменённый план на Яндекс Диск.',
     verificationMismatch:'Не удалось подтвердить, что дата в сохранённом файле совпадает с датой в боте.',
     backupFailed:'Не удалось подготовить безопасную запись документа. План оставлен без изменений.',
-    writeDisabled:'Запись дат на Яндекс Диск отключена или не настроена.',
+    writeDisabled:'Запись дат на Яндекс Диск отключена в настройках бота.',
+    diskTokenMissing:'Не настроен ключ доступа к Яндекс Диску.',diskRootMissing:'Не настроена папка с планами на Яндекс Диске.',registryMissing:'Не настроено подключение к реестру поступлений.',writeNotApproved:'В настройках сервера не подтверждено разрешение на изменение планов.',writeStorageUnavailable:'Недоступно хранилище для безопасного обновления файлов.',writePolicyBlocked:'Настройки безопасной записи не позволяют изменять документы. Проверьте конфигурацию сервера.',
     backfillDisabled:'Автоматический перенос ранее сохранённых дат отключён в настройках.',
     writeScopeChanged:'Настройки подключения к Диску изменились. Для безопасности дату нужно подтвердить заново.',
     conflictUnknown:'Предыдущая запись остановлена из-за конфликта. Повторите проверку, чтобы уточнить причину.',
@@ -133,7 +134,7 @@
       toggle.setAttribute('aria-label','Источник даты и состояние синхронизации');
       toggle.title='Проверить синхронизацию';
       info.open=openIssues.has(patient.id);panel.classList.toggle('hidden',!info.open);
-      const status=node('p','patient-sync-reason',issue.checking?'Бот проверяет документы…':issueMessages[issue.reason]||'Причина пока не подтверждена. Повторите проверку.');
+      const status=node('p','patient-sync-reason',(issue.checking?'Бот проверяет документы… ':'')+(issueMessages[issue.reason]||'Причина пока не подтверждена. Повторите проверку.'));
       const title=node('strong','','Синхронизация с Яндекс Диском не завершена');
       const copy=node('div','patient-sync-copy');copy.append(title,status);
       if(issue.checkedAt){const time=new Date(issue.checkedAt);if(Number.isFinite(+time))copy.append(node('small','','Проверено: '+time.toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})));}

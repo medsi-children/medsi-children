@@ -22,7 +22,7 @@ export function diskFailureReason(error){
 function planReason(result,counts){
   if(result.status==='incomplete')return ['diskDenied','diskRateLimited','diskNetwork','diskResourceMissing','fileTooLarge','scanLimit','nestedFolderLimit','folderLimit','missingHash','fileRead','folderRead'].find(k=>counts[k])||'diskReadFailed';
   if(result.status==='conflict')return 'planConflict';
-  if(result.status==='admissionMismatch')return 'admissionMismatch';
+  if(result.status==='admissionMismatch'||counts.admissionOffOneDay)return 'admissionMismatch';
   if(result.targets?.length&&result.writeReady)return null;
   if(result.status==='noCurrentPlan'||result.status==='unverified'||result.status==='noDischarge')return ['ambiguousIdentity','patientMismatch','invalidPlan','otherEpisode','unsupportedFile'].find(k=>counts[k])||'noPlan';
   return result.status;
@@ -138,10 +138,11 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
     createDoctorsDisk(env.DOCTORS_DISK_TOKEN,fetch,{writeRoot:policy?.root||null,allowRootPlans:Boolean(policy)}):null));
   const writer=sql?createDoctorsSmartWrite({sql,policy,storage,source,root,backfill:env.DOCTORS_DISK_BACKFILL_LOCAL_ENABLED!=='0'}):null;
   const enabled=Boolean(source&&env.DOCTORS_GREENWOOD_SHEET_ID);
+  const disabledReason=()=>!env.DOCTORS_DISK_TOKEN&&!disk?'diskTokenMissing':!validDiskRoot(root)?'diskRootMissing':!env.DOCTORS_GREENWOOD_SHEET_ID?'registryMissing':env.DOCTORS_DISK_SMART_WRITE_ENABLED!=='1'?'writeDisabled':env.DOCTORS_DISK_CONCURRENT_EDIT_ACK!=='1'?'writeNotApproved':!storage?.configured||typeof storage?.removeObject!=='function'?'writeStorageUnavailable':'writePolicyBlocked';
   const interval=Math.min(12*60*60*1000,Math.max(60000,Number(env.DOCTORS_DISK_INTERVAL_MS)||300000));
   const snapshot=enabled?createDoctorsDiskSnapshot({sql,env,now}):null;
   let results=new Map(),cache=new Map(),running=false,stopped=false,timer,lastComplete=null,currentRosterKey=null,failed=false,cycleError=null,issues={},counters={};
-  const retryQueued=new Set();
+  const retryQueued=new Set();let activeRetries=new Set(),failureAt=null,followUp=false;
   const retry=id=>{
     if(!enabled||stopped)return false;
     retryQueued.add(id);
@@ -160,7 +161,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
     if(!enabled||stopped||running)return;
     running=true;
     clearTimeout(timer);
-    const requested=new Set(retryQueued);retryQueued.clear();
+    activeRetries=new Set(retryQueued);retryQueued.clear();followUp=false;
     const scanStarted=now();
     const next=new Map(),nextCache=new Map(),counts={},stats={patients:0,matched:0,withDischarge:0};
     try{
@@ -175,6 +176,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
       const folders=rootItems.filter(x=>x.type==='dir'&&directDiskChild(root,x)&&
         !excludedPlanSegment(x.name)&&!excluded(x.name));
       const rootPlans=rootItems.filter(x=>isPlan(x)&&directDiskChild(root,x)&&!excludedPlanSegment(x.name));
+      const unsupportedRootPlans=rootItems.filter(x=>x.type==='file'&&/план/iu.test(x.name)&&!x.name.startsWith('~$')&&!isPlan(x)&&directDiskChild(root,x)&&!excludedPlanSegment(x.name));
       stats.patients=patients.length;
       stats.withCandidateDischarge=0;
       const folderCache=new Map();
@@ -193,8 +195,10 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
         };
         const candidates=options.length&&p.episode?folders.filter(f=>candidateFolder(f.name,options,matcher)):[];
         const rootCandidates=rootPlans.filter(f=>candidateRootPlan(f.name,options));
+        const unsupported=unsupportedRootPlans.filter(f=>candidateRootPlan(f.name,options));
+        if(unsupported.length)patientCounts.unsupportedFile=unsupported.length;
         if(!options.length||!p.episode)result.status=!options.length?'nameUnrecognized':'missingAdmission';
-        else if(!candidates.length&&!rootCandidates.length)result.status='noFolder';
+        else if(!candidates.length&&!rootCandidates.length)result.status=unsupported.length?'unsupportedFile':'noFolder';
         else if(candidates.length>12)result.status='ambiguousFolder';
         else{
           stats.matched++;
@@ -265,7 +269,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
               return doctorRosterKey(fresh)===rosterKey&&freshVariants.revision===variants.revision;
             };
             const status=await writer.run(p,result,owns,stillCurrent);
-            if(status){increment(counts,'write'+status[0].toUpperCase()+status.slice(1));result.writeResult=status;}
+            if(status){increment(counts,'write'+status[0].toUpperCase()+status.slice(1));result.writeResult=status;if(['queuedAgain','backfillQueued','rebased'].includes(status))followUp=true;}
           }catch(error){increment(counts,'writeFailed');result.writeError=diskFailureReason(error);}
         }
         increment(counts,result.status);
@@ -282,10 +286,10 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
       }
       try{await writer?.cleanup();}catch{increment(counts,'cleanupFailed');}
       try{await snapshot.publish(rosterKey,scanStarted,display);}catch{increment(counts,'snapshotFailed');}
-      results=next;currentRosterKey=rosterKey;cache=nextCache;issues=counts;counters=stats;lastComplete=new Date(now()).toISOString();failed=false;cycleError=null;
-    }catch(error){failed=true;cycleError=diskFailureReason(error);issues={cycleFailed:1};lastComplete=new Date(now()).toISOString();}
-    finally{running=false;if(!stopped){timer=setTimeout(cycle,retryQueued.size?0:interval);timer.unref?.();}}
+      results=next;currentRosterKey=rosterKey;cache=nextCache;issues=counts;counters=stats;lastComplete=new Date(now()).toISOString();failed=false;cycleError=null;failureAt=null;
+    }catch(error){failed=true;cycleError=diskFailureReason(error);issues={cycleFailed:1};failureAt=new Date(now()).toISOString();}
+    finally{running=false;activeRetries.clear();if(!stopped){timer=setTimeout(cycle,retryQueued.size?0:followUp?Math.min(interval,30000):interval);timer.unref?.();}}
   }
-  const syncState=id=>retryState(id)||(running?'checking':null);
-  return {get,retry,syncState,failure:()=>failed?{reason:cycleError,checkedAt:lastComplete}:null,readDisplay:patients=>snapshot?.forRoster(patients),writer,start:cycle,stop(){stopped=true;clearTimeout(timer);},diagnostics:()=>({enabled,writeEnabled:Boolean(writer?.enabled),backfillEnabled:Boolean(writer?.backfillEnabled),running,lastComplete,failed,counters,issues})};
+  const syncState=id=>retryState(id)||(activeRetries.has(id)?'checking':null);
+  return {get,retry,syncState,disabledReason,failure:()=>failed?{reason:cycleError,checkedAt:failureAt}:null,readDisplay:patients=>snapshot?.forRoster(patients),writer,start:cycle,stop(){stopped=true;clearTimeout(timer);},diagnostics:()=>({enabled,writeEnabled:Boolean(writer?.enabled),backfillEnabled:Boolean(writer?.backfillEnabled),running,lastComplete,failed,counters,issues})};
 }

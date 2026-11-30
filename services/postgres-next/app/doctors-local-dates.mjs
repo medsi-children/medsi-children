@@ -44,7 +44,7 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
     const result=view({...patient,id},row,status,diskDisplay,live);
     if(includeSyncDiagnostics&&result.dischargeSource==='doctor'&&status!=='synced'){
       const job=await writer?.detail?.(sql,row?.id),failure=diskRead?.failure?.();
-      const reason=!writer?.enabled?'writeDisabled':job?.reason==='writeScopeChanged'?'writeScopeChanged':
+      const reason=!writer?.enabled?(diskRead?.disabledReason?.()||'writeDisabled'):job?.reason==='writeScopeChanged'?'writeScopeChanged':
         failure?.reason||live?.writeError||live?.reason||job?.reason||
         (['fileChanged','registryChanged'].includes(live?.writeResult)?live.writeResult:null)||
         (!writer?.backfillEnabled&&!job?'backfillDisabled':status==='conflict'?'conflictUnknown':'checking');

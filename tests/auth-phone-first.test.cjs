@@ -42,5 +42,5 @@ test('entry screen favors registration and login warns about repeat admissions',
   assert.match(css,/#screenAuth \.auth-readmission-note\{/);
   assert.match(js,/\$\('authRepeatRegisterBtn'\)\.onclick=switchToRegistration/);
   assert.match(html,/parents\/full-web\.css\?v=20261116-registration-priority-1/);
-  assert.match(html,/parents\/full-web\.js\?v=20261128-therapy-report-kind-1/);
+  assert.match(html,/parents\/full-web\.js\?v=20261130-explicit-prose-1/);
 });

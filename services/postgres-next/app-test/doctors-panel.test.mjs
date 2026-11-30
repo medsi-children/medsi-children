@@ -16,7 +16,7 @@ import {createDoctorsLocalDates} from '../app/doctors-local-dates.mjs';
 import {createDoctorsDiskRead,candidateFolder,candidateRootPlan,chooseReadOnlyPlan,nearAdmission,collectNestedPlans} from '../app/doctors-disk-read.mjs';
 import {smartWritePolicy,repairableDischarge} from '../app/doctors-smart-write.mjs';
 import {prepareDoctorWriteGeneration} from '../app/doctors-write-generation.mjs';
-import {doctorNameParts,doctorNameOptions,createDoctorNameMatcher,resolveDoctorFolder} from '../app/doctors-names.mjs';
+import {doctorNameParts,doctorNameOptions,createDoctorNameMatcher,resolveDoctorFolder,folderSurnameOptions} from '../app/doctors-names.mjs';
 import {createDoctorsDisk,DOCTORS_TEST_ROOT,directDiskChild,validDiskRoot,diskVersion,verifyDiskBytes,testDiskWriteEnabled,diskWritePolicy,allowedPlanWritePath,allowedSmartPlanWritePath,MAX_PLAN_SUBFOLDER_DEPTH} from '../app/doctors-disk.mjs';
 import {createGreenwoodSource,decodeGreenwood} from '../app/doctors-greenwood.mjs';
 import {createDoctorsRoster} from '../app/doctors-roster.mjs';
@@ -1487,6 +1487,10 @@ test('surname in parentheses is a folder hint and initials must agree with the d
  assert.ok(!matcher.matchesOptions('Примеров П.А.',parts));
  assert.ok(!matcher.matchesOptions('Примеров И.Б.',parts));
  assert.ok(!matcher.matchesOptions('Примеров',parts));
+ const alias=folderSurnameOptions('Образцов (Примеров)',parts);
+ assert.ok(alias.some(option=>matcher.matchesOptions('Образцов Иван',[option])));
+ assert.ok(alias.some(option=>matcher.matchesOptions('Образцов И.А.',[option])));
+ assert.ok(!alias.some(option=>matcher.matchesOptions('Образцов П.А.',[option])));
 });
 test('dated current folder admission and saved manual date take precedence over registry estimate',{
  skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT
@@ -1495,7 +1499,7 @@ test('dated current folder admission and saved manual date take precedence over 
  t.after(()=>pool.end());
  const sql=createPostgresSql(pool),root='disk:/',folder=root+'Образцов (Примеров)',sub=folder+'/госпитализация ноябрь 2026',path=sub+'/План.xlsx',old=folder+'/План старый.xlsx';
  const patient={id:randomUUID().replaceAll('-','')+'synthetic00',childName:'Примеров Иван Андреевич',episode:'2026-11-25',registry:true};
- const records=new Map([[path,book('27.11.2026-12.11.2026','Примеров И.А.')],[old,book('01.10.2026-20.10.2026','Примеров И.А.')]]),backups=new Map(),writes=[];
+ const records=new Map([[path,book('27.11.2026-12.11.2026','Образцов И.А.')],[old,book('01.10.2026-20.10.2026','Примеров И.А.')]]),backups=new Map(),writes=[];
  const dir=path=>({type:'dir',path,name:path.split('/').at(-1)});
  const stat=path=>({type:'file',path,name:path.split('/').at(-1),sha256:hash(records.get(path))});
  const disk={list:async p=>p===root?[dir(folder)]:p===folder?[dir(sub),stat(old)]:[stat(path)],stat:async p=>stat(p),download:async p=>records.get(p),upload:async(p,b)=>{writes.push(p);records.set(p,b)}};
@@ -1510,7 +1514,7 @@ test('dated current folder admission and saved manual date take precedence over 
  const synced=await cycle();assert.equal((await view(synced.local)).diskWriteStatus,'synced');
  assert.equal(readPlanDates(records.get(path)).discharge,'2026-12-15');assert.equal(readPlanDates(records.get(old)).discharge,'2026-10-20');
  // A later accidental reversal must not force another manual edit.
- records.set(path,book('27.11.2026-12.11.2026','Примеров И.А.'));
+ records.set(path,book('27.11.2026-12.11.2026','Образцов И.А.'));
  const pending=await cycle();assert.equal((await view(pending.local)).diskWriteStatus,'pending');
  const repaired=await cycle();const after=await view(repaired.local);
  assert.equal(after.admission,'2026-11-27');assert.equal(after.discharge,'2026-12-15');assert.equal(after.diskWriteStatus,'synced');assert.equal(after.syncIssue,undefined);
@@ -1523,4 +1527,15 @@ test('saved date also repairs a plausible same-month typo, not unrelated valid e
  assert.equal(repairableDischarge('2026-11-05','2026-11-13','2026-12-12'),false);
  assert.equal(repairableDischarge('2026-11-05','2026-12-10','2026-12-12'),false);
  assert.equal(repairableDischarge('2026-12-05','2026-12-12','2027-01-12'),true);
+});
+
+test('folder-scoped surname alias requires given name and remains ambiguous with a second owner',async()=>{
+ const root='disk:/',folder=root+'Образцов (Примеров)',path=folder+'/План.xlsx';
+ const source=book('01.11.2026-20.11.2026','Образцов Иван Андреевич');
+ const stat={type:'file',path,name:'План.xlsx',sha256:hash(source)};
+ const disk={list:async p=>p===root?[{type:'dir',path:folder,name:'Образцов (Примеров)'}]:[stat],stat:async()=>stat,download:async()=>source};
+ const patient={id:'a',childName:'Примеров Иван Андреевич',episode:'2026-11-01'};
+ const scan=async patients=>{const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>patients});await scanner.start();scanner.stop();return scanner.get(patient.id,patient.episode)};
+ const unique=await scan([patient]);assert.equal(unique.discharge,'2026-11-20');assert.equal(unique.targets.length,1);
+ const duplicate=await scan([patient,{id:'b',childName:'Образцов Иван Андреевич',episode:'2026-11-02'}]);assert.equal(duplicate.targets.length,0);assert.equal(duplicate.reason,'ambiguousIdentity');
 });

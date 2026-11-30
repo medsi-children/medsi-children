@@ -1,6 +1,6 @@
 import {createDoctorsDisk,validDiskRoot,directDiskChild,diskVersion,verifyDiskBytes,isPlan,MAX_PLAN_SUBFOLDER_DEPTH,excludedPlanSegment} from './doctors-disk.mjs';
 import {readPlanDates,validIsoDate,suggestDischargeMonth} from './doctors-xlsx.mjs';
-import {doctorNameOptions,createDoctorNameMatcher} from './doctors-names.mjs';
+import {doctorNameOptions,createDoctorNameMatcher,folderSurnameOptions} from './doctors-names.mjs';
 import {fullName} from './doctors-roster.mjs';
 import {createDoctorsDiskSnapshot,doctorRosterKey} from './doctors-disk-snapshot.mjs';
 import {smartWritePolicy,createDoctorsSmartWrite} from './doctors-smart-write.mjs';
@@ -211,9 +211,24 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
         const patientCounts={};
         let result={status:'noCurrentPlan',discharge:null};
         let incomplete=false;
-        const owns=name=>{
-          const abbreviated=/\p{L}\s*\./u.test(name);
-          const owners=identities.filter(x=>(abbreviated||x.p.episode===p.episode)&&matcher.matchesOptions(name,x.options));
+        const folderForFile=path=>{
+          const prefix=root.endsWith('/')?root:root+'/';
+          if(typeof path!=='string'||!path.startsWith(prefix))return '';
+          const segments=path.slice(prefix.length).split('/');
+          return segments.length>1?segments[0]:'';
+        };
+        const matchingOwners=(name,path,episode,requireAll=false)=>{
+          const folder=folderForFile(path);
+          const matches=identities.map(x=>({
+            x,direct:matcher.matchesOptions(name,x.options),
+            alias:folderSurnameOptions(folder,x.options).some(option=>matcher.matchesOptions(name,[option]))
+          })).filter(m=>m.direct||m.alias);
+          // Aliases and initials need a unique owner across the entire active roster.
+          const all=requireAll||/\p{L}\s*\./u.test(name)||matches.some(m=>m.alias);
+          return matches.filter(m=>all||m.x.p.episode===episode).map(m=>m.x);
+        };
+        const owns=(name,path)=>{
+          const owners=matchingOwners(name,path,p.episode);
           return owners.length===1&&owners[0].p.id===p.id;
         };
         const candidates=options.length&&p.episode?folders.filter(f=>candidateFolder(f.name,options,matcher)):[];
@@ -262,21 +277,20 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
                 // A dated hospitalization folder corroborates the plan's admission month.
                 // A unique internal identity and a unique episode are still required.
                 if(inCurrentFolder&&d.admission.slice(0,7)===folderMonth){
-                  const owners=identities.filter(x=>matcher.matchesOptions(d.patient,x.options));
+                  const owners=matchingOwners(d.patient,file.path,p.episode,true);
                   if(owners.length===1&&owners[0].p.id===p.id)monthMismatch.push(plan);
                   else{increment(patientCounts,owners.length>1?'ambiguousIdentity':'patientMismatch');unverified++;}
                 }else if(nearAdmission(d,p,options,identities,matcher)){
                   near.push(plan);increment(patientCounts,'admissionOffOneDay');
                 }else if(inCurrentFolder){
-                  const owners=identities.filter(x=>x.p.episode===p.episode&&matcher.matchesOptions(d.patient,x.options));
+                  const owners=matchingOwners(d.patient,file.path,p.episode);
                   if(owners.length===1&&owners[0].p.id===p.id){increment(patientCounts,'currentFolderAdmissionMismatch');}
                   else{increment(patientCounts,owners.length>1?'ambiguousIdentity':'patientMismatch');unverified++;}
                 }else if(matcher.matchesOptions(d.patient,options))increment(patientCounts,'otherEpisode');
                 else increment(patientCounts,'patientMismatch');
                 continue;
               }
-              const abbreviated=/\p{L}\s*\./u.test(d.patient);
-              const owners=identities.filter(x=>(abbreviated||x.p.episode===d.admission)&&matcher.matchesOptions(d.patient,x.options));
+              const owners=matchingOwners(d.patient,file.path,d.admission);
               if(owners.length!==1||owners[0].p.id!==p.id){
                 increment(patientCounts,owners.length>1?'ambiguousIdentity':'patientMismatch');unverified++;continue;
               }

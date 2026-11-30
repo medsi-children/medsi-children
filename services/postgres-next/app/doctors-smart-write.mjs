@@ -117,7 +117,7 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
         const version=diskVersion(await source.stat(target.path));
         if(version!==current.version||!verifyDiskBytes(bytes,version))return 'fileChanged';
         let dates;try{dates=readPlanDates(bytes,{allowReversed:true});}catch{return conflict('invalidPlan');}
-        if(!owns(dates.patient)||dates.admission!==targetAdmission(current)||dates.admission!==targetAdmission(target))return conflict('identityChanged');
+        if(!owns(dates.patient,target.path)||dates.admission!==targetAdmission(current)||dates.admission!==targetAdmission(target))return conflict('identityChanged');
         if(dates.discharge===job.desired){rebased.push(target);continue;}
         if(dates.discharge!==target.discharge){
           // Recover invalid-order ranges and exact one-month typos against the explicit manual date.
@@ -166,7 +166,7 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
         const bytes=await source.download(target.path);
         if(!verifyDiskBytes(bytes,diskVersion(await source.stat(target.path))))return 'fileChanged';
         const dates=readPlanDates(bytes);
-        if(!owns(dates.patient)||dates.admission!==targetAdmission(target)||dates.discharge!==job.desired)return conflict('verificationMismatch');
+        if(!owns(dates.patient,target.path)||dates.admission!==targetAdmission(target)||dates.discharge!==job.desired)return conflict('verificationMismatch');
       }
       await tx`UPDATE doctor_smart_write_jobs SET status='synced',reason=NULL WHERE id=${job.id}`;
       return 'synced';

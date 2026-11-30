@@ -938,3 +938,12 @@ test('therapy home button prioritizes sending for staff writers and viewing for 
  }
  assert.match(read('tutors/ward-calendar.js'),/therapyDescription\.textContent=permissions\.canSubmitReport\(role,'psychology'\)/);
 });
+
+test('only administrator patient cards expose sync errors and a retry action',()=>{
+ const js=read('tutors/shared-patients.js'),main=read('tutors/full-web.js'),css=read('tutors/shared-patients.css');
+ assert.doesNotMatch(js,/Дата сохранена только в боте/);
+ assert.match(main,/canDiagnose:administrator&&!staffPreview/);
+ assert.match(js,/canDiagnose&&!patient.hidden\?patient.syncIssue:null/);
+ assert.match(js,/request\('\/discharge-retry'/);
+ assert.match(css,/\.patient-source-toggle\.patient-sync-warning/);
+});

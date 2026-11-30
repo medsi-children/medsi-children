@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const markup="<section id=\"screenPatients\" class=\"medsi-tutor-reports hidden\" aria-labelledby=\"patientTitle\" tabindex=\"-1\">\n    <div class=\"medsi-reports-shell patient-shell\">\n      <header class=\"medsi-reports-header patient-header\">\n        <button id=\"patientBack\" class=\"medsi-reports-back\" type=\"button\" data-home aria-label=\"В меню\">←</button>\n        <h2 id=\"patientTitle\">Список пациентов</h2>\n        <button id=\"refreshPatients\" class=\"medsi-reports-refresh\" type=\"button\" aria-label=\"Обновить список\">↻</button>\n      </header>\n      <div class=\"patient-list-meta\">\n        <p id=\"patientCount\" role=\"status\"></p>\n        <button id=\"patientHiddenToggle\" class=\"patient-visibility hidden\" type=\"button\"></button>\n      </div>\n      <div class=\"patient-search\">\n        <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 4 4\"/></svg>\n        <input id=\"patientSearch\" type=\"search\" placeholder=\"Поиск пациента\" aria-label=\"Поиск пациентов\">\n      </div>\n      <p id=\"patientError\" class=\"medsi-reports-feedback hidden\" role=\"alert\"></p>\n      <ul id=\"patientList\" class=\"medsi-reports-content\" aria-label=\"Пациенты\"></ul>\n    </div>\n  </section>";
-  function mount({request,canEdit=false,onBack,onSnapshot}){
+  function mount({request,canEdit=false,canDiagnose=false,onBack,onSnapshot}){
     if(!document.getElementById('screenPatients')){
       const fragment=document.createElement('template');fragment.innerHTML=markup;
       document.body.append(fragment.content);
@@ -79,12 +79,72 @@
     google:'Взято из Google Таблицы'
   };
 
-  function patientSource(source){
+  const openIssues=new Set();
+  const issueMessages={
+    noFolder:'Бот не нашёл папку ребёнка на Яндекс Диске. Проверьте её название или создайте папку.',
+    noPlan:'В папке ребёнка не найден файл плана лечения. Возможно, врачи ещё не составили план?',
+    unsupportedFile:'Найден файл плана в неподдерживаемом формате. Для записи даты нужен план Excel (.xlsx).',
+    invalidPlan:'Файл плана найден, но бот не смог прочитать его структуру. Проверьте оформление документа.',
+    otherEpisode:'Найдены планы другой госпитализации. План текущего поступления пока не найден.',
+    admissionMismatch:'Дата поступления в плане отличается от даты в реестре. Проверьте обе даты.',
+    ambiguousFolder:'Найдено слишком много похожих папок. Уточните названия папок ребёнка.',
+    ambiguousIdentity:'Имя в плане подходит нескольким пациентам. Уточните ФИО в документе.',
+    patientMismatch:'Имя в найденном плане не совпадает с ребёнком из реестра.',
+    nameUnrecognized:'Бот не смог распознать имя ребёнка из реестра.',
+    missingAdmission:'В реестре не указана дата поступления.',
+    planConflict:'Актуальные планы содержат разные даты выписки. Проверьте, какой план верен.',
+    dateChanged:'Дата выписки в плане была изменена после сохранения в боте. Проверьте актуальную дату и при необходимости сохраните её заново.',
+    targetSetChanged:'Набор актуальных планов изменился после сохранения даты. Проверьте документы и при необходимости сохраните дату заново.',
+    episodeChanged:'Изменилась информация о госпитализации. Проверьте актуальное поступление.',
+    identityChanged:'Имя или дата поступления в документе изменились. Бот остановил запись для безопасности.',
+    unsafePath:'Файл находится вне разрешённой папки планов.',
+    unsupportedLayout:'План найден, но его оформление не позволяет безопасно изменить дату. Проверьте поле даты выписки.',
+    diskDenied:'Яндекс Диск не разрешил прочитать документы. Проверьте доступ приложения.',
+    uploadDenied:'Яндекс Диск не разрешил записать файл. Проверьте права на изменение документов.',
+    diskNetwork:'Не удалось связаться с Яндекс Диском. Возможен временный сбой сети или сервиса.',
+    diskRateLimited:'Яндекс Диск временно ограничил число запросов. Бот повторит проверку.',
+    diskResourceMissing:'Файл или папка исчезли во время проверки. Возможно, их переместили.',
+    fileTooLarge:'Файл плана слишком большой для безопасной обработки.',
+    scanLimit:'Слишком много документов для одной проверки. Проверьте структуру папок.',
+    nestedFolderLimit:'Не удалось проверить все вложенные папки: структура слишком глубокая или большая.',
+    folderLimit:'В папке слишком много файлов плана для безопасной проверки.',
+    missingHash:'Яндекс Диск не предоставил данные для проверки целостности файла.',
+    fileRead:'Не удалось прочитать файл плана.',folderRead:'Не удалось прочитать папку ребёнка.',
+    diskReadFailed:'Не удалось завершить чтение Яндекс Диска. Повторите проверку.',
+    fileChanged:'Документ изменился во время проверки. Бот проверит его снова.',
+    registryChanged:'Реестр пациентов или варианты имён изменились во время проверки. Бот повторит её.',
+    uploadFailed:'Не удалось загрузить изменённый план на Яндекс Диск.',
+    verificationMismatch:'Не удалось подтвердить, что дата в сохранённом файле совпадает с датой в боте.',
+    backupFailed:'Не удалось подготовить безопасную запись документа. План оставлен без изменений.',
+    writeDisabled:'Запись дат на Яндекс Диск отключена или не настроена.',
+    backfillDisabled:'Автоматический перенос ранее сохранённых дат отключён в настройках.',
+    writeScopeChanged:'Настройки подключения к Диску изменились. Для безопасности дату нужно подтвердить заново.',
+    conflictUnknown:'Предыдущая запись остановлена из-за конфликта. Повторите проверку, чтобы уточнить причину.',
+    checking:'Бот ещё проверяет актуальный план. Причина пока не подтверждена.'
+  };
+  function patientSource(source,issue,patient,panel){
     const info=node('details','patient-source');
     const toggle=node('summary','patient-icon patient-source-toggle');
     toggle.setAttribute('aria-label','Источник даты выписки');
     toggle.title='Источник даты выписки';
     toggle.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11v6m0-10h.01"/></svg>';
+    if(issue){
+      toggle.classList.add('patient-sync-warning');
+      toggle.setAttribute('aria-label','Источник даты и состояние синхронизации');
+      toggle.title='Проверить синхронизацию';
+      info.open=openIssues.has(patient.id);panel.classList.toggle('hidden',!info.open);
+      const status=node('p','patient-sync-reason',issue.checking?'Бот проверяет документы…':issueMessages[issue.reason]||'Причина пока не подтверждена. Повторите проверку.');
+      const title=node('strong','','Синхронизация с Яндекс Диском не завершена');
+      const copy=node('div','patient-sync-copy');copy.append(title,status);
+      if(issue.checkedAt){const time=new Date(issue.checkedAt);if(Number.isFinite(+time))copy.append(node('small','','Проверено: '+time.toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})));}
+      panel.append(copy);
+      const retry=node('button','patient-icon patient-sync-retry');retry.type='button';retry.title='Повторить синхронизацию';retry.setAttribute('aria-label',retry.title);
+      retry.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg>';
+      retry.disabled=!issue.retryable||issue.checking;
+      retry.onclick=async()=>{retry.disabled=true;status.textContent='Бот проверяет документы…';try{await request('/discharge-retry',{body:{patientId:patient.id}});await loadPatients(true);}catch(error){status.textContent=error.message;retry.disabled=false;}};
+      panel.append(retry);
+      info.ontoggle=()=>{if(info.open)openIssues.add(patient.id);else openIssues.delete(patient.id);panel.classList.toggle('hidden',!info.open);};
+    }
     info.append(toggle,node('p','patient-source-note',source));
     info.onkeydown=event=>{
       if(event.key==='Escape'&&info.open){info.open=false;toggle.focus();}
@@ -101,7 +161,9 @@
     heading.append(node('h3','medsi-roster-line-name',name),tools);
     identity.append(heading);
     const source=dischargeSources[patient.dischargeSource];
-    if(source)tools.append(patientSource(source));
+    const issue=canDiagnose&&!patient.hidden?patient.syncIssue:null;
+    const syncPanel=issue?node('div','patient-sync-panel hidden'):null;
+    if(source)tools.append(patientSource(source,issue,patient,syncPanel));
     const contacts=node('div','patient-contacts');
     for(const parent of patient.parents){
       const contact=node('div','patient-contact');
@@ -123,8 +185,7 @@
     }
     dates.append(patientDate('Госпитализация',patient.admission),discharge);
     row.append(identity,dates,patientDeadline(patient,day,scale));
-    const writeLabels={pending:'Дата сохранена. Обновляем планы.',conflict:'Дата сохранена только в боте.',needsReview:'Дата сохранена только в боте.',notQueued:'Дата сохранена только в боте.'};
-    if(writeLabels[patient.diskWriteStatus]&&!patient.hidden)row.append(node('p','status',writeLabels[patient.diskWriteStatus]));
+    if(syncPanel)row.append(syncPanel);
     if(patient.hideable){
       const visibility=node('button','patient-icon '+(patient.hidden?'patient-restore':'patient-remove'));
       visibility.type='button';

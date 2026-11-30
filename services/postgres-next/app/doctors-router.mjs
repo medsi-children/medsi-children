@@ -134,8 +134,17 @@ export function createDoctorsRouter(services, env) {
   router.post('/calendar/shift',(req,res)=>calendarRun(req.staffRole,'shift-save')(req,res));
   router.get('/diagnostics',run(()=>({ok:true,sync:services.doctorsPlans?.diagnostics()||null})));
   router.get('/patients',run(async(req)=>({ok:true,
-    patients:await roster.list({refresh:req.query.refresh==='1',includeHidden:req.query.includeHidden==='1'})
+    patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:req.query.includeHidden==='1',includeSyncDiagnostics:req.staffRole==='administrator'})).map(patient=>{
+      if(req.staffRole==='administrator')return patient;
+      const {syncIssue,diskWriteStatus,...visible}=patient;return visible;
+    })
   })));
+  router.post('/discharge-retry',run(async(req,res)=>{
+    if(req.staffRole!=='administrator')return fail(res,403,'Недостаточно прав.');
+    if(!services.doctorsPlans?.retry)return fail(res,503,'Синхронизация временно недоступна.');
+    const result=await services.doctorsPlans.retry(req.body?.patientId);
+    return result.ok?result:fail(res,result.status,result.message);
+  }));
   router.post('/patient-visibility',async(req,res)=>{
     if(!permissions.can(req.staffRole,'discharge'))return fail(res,403,'Недостаточно прав.');
     try{

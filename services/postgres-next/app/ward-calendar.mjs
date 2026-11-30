@@ -16,6 +16,10 @@ function monthRange(month){
 }
 export function validateWardEvent(input){
   const title=String(input?.title||'').trim(),category=String(input?.category||'');
+  const rawDescription=input?.description===undefined?'':input.description;
+  if(typeof rawDescription!=='string')throw Error('INVALID_CALENDAR_EVENT');
+  const description=rawDescription.replace(/\r\n?/g,'\n').trim();
+  if(description.length>2000||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(description))throw Error('INVALID_CALENDAR_EVENT');
   const icon=input?.icon==null?'':input.icon;
   if(typeof icon!=='string'||(icon!==''&&!ICONS.has(icon)))throw Error('INVALID_CALENDAR_EVENT');
   const start=String(input?.start||''),end=String(input?.end||start),annual=input?.annual===true;
@@ -24,7 +28,7 @@ export function validateWardEvent(input){
     (Date.parse(end)-Date.parse(start))/86400000>366||
     (['birthday','party','therapy'].includes(category)&&start!==end)||
     (annual&&(category!=='birthday'||start!==end)))throw Error('INVALID_CALENDAR_EVENT');
-  return {title,category,start,end,annual,icon};
+  return {title,description,category,start,end,annual,icon};
 }
 export function wardEventOccurrence(event,month){
   const [first,last]=monthRange(month);
@@ -35,7 +39,7 @@ export function wardEventOccurrence(event,month){
   return event.end>=first&&event.start<=last?
     {...event,occurrenceStart:event.start,occurrenceEnd:event.end}:null;
 }
-const map=row=>({id:row.event_id,title:row.title,category:row.category,start:row.start_date,end:row.end_date,
+const map=row=>({id:row.event_id,title:row.title,description:row.description||'',category:row.category,start:row.start_date,end:row.end_date,
   annual:row.annual===true,icon:row.icon||'',revision:String(row.revision),...(row.staff_role&&row.staff_name?{staffRole:row.staff_role,staffName:row.staff_name}:{})});
 const SHIFT_ROLES=['nurse','psychologist','educator','night','doctor'];
 const RECURRING_STAFF_ROLES=['psychologist','night','doctor'];
@@ -118,12 +122,12 @@ export function validateWardShift(input){
 export function createWardCalendar(sql){
   let schema;
   const prepare=()=>schema||=(sql`CREATE TABLE IF NOT EXISTS ward_calendar_events (
-    event_id text PRIMARY KEY,title text NOT NULL,category text NOT NULL,
+    event_id text PRIMARY KEY,title text NOT NULL,description text NOT NULL DEFAULT '',category text NOT NULL,
     start_date text NOT NULL,end_date text NOT NULL,annual boolean NOT NULL,
-    revision text NOT NULL,created_by text NOT NULL,icon text NOT NULL DEFAULT '',staff_role text,staff_name text)`.then(()=>sql`ALTER TABLE ward_calendar_events ADD COLUMN IF NOT EXISTS icon text NOT NULL DEFAULT ''`).then(()=>sql`ALTER TABLE ward_calendar_events ADD COLUMN IF NOT EXISTS staff_role text`).then(()=>sql`ALTER TABLE ward_calendar_events ADD COLUMN IF NOT EXISTS staff_name text`).catch(error=>{schema=null;throw error}));
+    revision text NOT NULL,created_by text NOT NULL,icon text NOT NULL DEFAULT '',staff_role text,staff_name text)`.then(()=>sql`ALTER TABLE ward_calendar_events ADD COLUMN IF NOT EXISTS description text NOT NULL DEFAULT ''`).then(()=>sql`ALTER TABLE ward_calendar_events ADD COLUMN IF NOT EXISTS icon text NOT NULL DEFAULT ''`).then(()=>sql`ALTER TABLE ward_calendar_events ADD COLUMN IF NOT EXISTS staff_role text`).then(()=>sql`ALTER TABLE ward_calendar_events ADD COLUMN IF NOT EXISTS staff_name text`).catch(error=>{schema=null;throw error}));
   async function list(month){
     const [first,last]=monthRange(month);await prepare();
-    const [rows]=await sql`SELECT event_id,title,category,start_date,end_date,annual,revision,icon,staff_role,staff_name
+    const [rows]=await sql`SELECT event_id,title,description,category,start_date,end_date,annual,revision,icon,staff_role,staff_name
       FROM ward_calendar_events WHERE annual=true OR (start_date<=${last} AND end_date>=${first})
       ORDER BY start_date,title,event_id LIMIT 2001`;
     if(rows.length>2000)throw Error('CALENDAR_LIMIT');
@@ -143,19 +147,21 @@ export function createWardCalendar(sql){
     if(!ID.test(id)||revision&&!ID.test(revision))throw Error('INVALID_CALENDAR_EVENT');
     await prepare();
     return sql.begin({isolation:'serializableReadWrite',idempotent:true},async tx=>{
-      const [[old]]=await tx`SELECT event_id,title,category,start_date,end_date,annual,revision,icon,staff_role,staff_name
+      const [[old]]=await tx`SELECT event_id,title,description,category,start_date,end_date,annual,revision,icon,staff_role,staff_name
         FROM ward_calendar_events WHERE event_id=${id} FOR UPDATE`;
       if(old){
         const saved=map(old);
         // Old clients omit icon; retain the saved manual preference in that case.
         if(input.icon===undefined)event.icon=saved.icon;
-        if(['title','category','start','end','annual','icon'].every(k=>saved[k]===event[k])&&(saved.staffRole||'')===staffRole&&(saved.staffName||'')===staffName)return {ok:true,event:saved};
+        // Cached clients that omit the new field must not erase existing details.
+        if(input.description===undefined)event.description=saved.description;
+        if(['title','description','category','start','end','annual','icon'].every(k=>saved[k]===event[k])&&(saved.staffRole||'')===staffRole&&(saved.staffName||'')===staffName)return {ok:true,event:saved};
         if(!revision||revision!==saved.revision)throw Error('CALENDAR_CONFLICT');
       }else if(revision)throw Error('CALENDAR_CONFLICT');
       const next=randomUUID();
-      await tx`INSERT INTO ward_calendar_events(event_id,title,category,start_date,end_date,annual,revision,created_by,icon,staff_role,staff_name)
-        VALUES(${id},${event.title},${event.category},${event.start},${event.end},${event.annual},${next},${actor},${event.icon},${staffRole||null},${staffName||null})
-        ON CONFLICT(event_id) DO UPDATE SET title=EXCLUDED.title,category=EXCLUDED.category,
+      await tx`INSERT INTO ward_calendar_events(event_id,title,description,category,start_date,end_date,annual,revision,created_by,icon,staff_role,staff_name)
+        VALUES(${id},${event.title},${event.description},${event.category},${event.start},${event.end},${event.annual},${next},${actor},${event.icon},${staffRole||null},${staffName||null})
+        ON CONFLICT(event_id) DO UPDATE SET title=EXCLUDED.title,description=EXCLUDED.description,category=EXCLUDED.category,
           start_date=EXCLUDED.start_date,end_date=EXCLUDED.end_date,annual=EXCLUDED.annual,revision=EXCLUDED.revision,icon=EXCLUDED.icon,staff_role=EXCLUDED.staff_role,staff_name=EXCLUDED.staff_name`;
       return {ok:true,event:{id,...event,revision:next,...(staffRole?{staffRole,staffName}:{})}};
     });

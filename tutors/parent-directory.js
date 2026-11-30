@@ -155,6 +155,7 @@
     finally{setBusy(false)}
   };
   function openDirectory(){
+    if(!window.MedsiDoctors&&!window.MedsiStaffPermissions?.can(window.MedsiStaffRole||'educator','directory'))return;
     returnToSettings=Boolean(id('tutorSettingsDialog')&&!id('tutorSettingsDialog').classList.contains('hidden'));
     id('tutorSettingsClose')?.click();
     overlay.classList.remove('hidden');

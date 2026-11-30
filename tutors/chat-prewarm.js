@@ -4,6 +4,7 @@
   transport.__medsiPrewarmWrapped=true;
 
   const role=window.MedsiStaffRole||'educator';
+  if(!window.MedsiStaffPermissions.can(role,'chats'))return;
   const SESSION_KEY='medsi_d1_educator_session_v1'+(role==='educator'?'':'_'+role);
   const listCache=new Map(),threadCache=new Map(),listInFlight=new Map(),threadInFlight=new Map();
   let sessionRequest=null,startedForToken='',backgroundRun=0;

@@ -42,9 +42,11 @@
     const therapyCard=host.querySelector('#btnPsychology'),phonesCard=host.querySelector('#btnParentPhones');
     const reportsCard=host.querySelector('#doctorReportsOpen'),directoryCard=host.querySelector('#doctorDirectoryOpen');
     function applyStaffLayout(role){
-      const specialist=['doctor','psychologist'].includes(role),doctor=role==='doctor';
+      const permissions=window.MedsiStaffPermissions,doctor=role==='doctor';
+      const specialist=!permissions.can(role,'chats');
       if(!chatCard||!patientsCard||!reportsGrid||!secondaryGrid||!extraGrid)return;
-      chatCard.hidden=specialist;reportsGrid.hidden=specialist;extraGrid.hidden=!doctor;
+      chatCard.hidden=!permissions.can(role,'chats');reportsGrid.hidden=!permissions.can(role,'dailyReports');extraGrid.hidden=!doctor;
+      reportsCard.hidden=!permissions.can(role,'archive');directoryCard.hidden=!permissions.can(role,'directory');therapyCard.hidden=!permissions.can(role,'therapy');
       const phoneDescription=phonesCard?.querySelector('.menu-card-text');
       if(phoneDescription)phoneDescription.textContent=doctor?'Связаться с родителем.':'Дать ребёнку позвонить родителю.';
       if(specialist)host.insertBefore(patientsCard,chatCard);else host.append(patientsCard);

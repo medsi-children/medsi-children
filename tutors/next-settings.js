@@ -3,7 +3,8 @@
 
   // Production educator settings. Existing full-web.js handles shared actions.
   const staffRole=window.MedsiStaffRole||'educator',educator=staffRole==='educator'||staffRole==='administrator';
-  const canEditReport=kind=>educator||(staffRole==='psychologist'&&kind==='psychology');
+  const permissions=window.MedsiStaffPermissions;
+  const canEditReport=kind=>permissions.canEditReport(staffRole,kind);
   const dialog = document.getElementById('tutorSettingsDialog');
   const settingsBody = dialog && dialog.querySelector('.tutor-settings-body');
   if (!dialog || !settingsBody || document.getElementById('medsiSettingsNext')) return;
@@ -886,6 +887,7 @@
   }
 
   function openLibrary(kind) {
+    if(!permissions.can(staffRole,'archive'))return;
     returnToSettings=!dialog.classList.contains('hidden');
     byId('tutorSettingsClose').click();
     opened = true;

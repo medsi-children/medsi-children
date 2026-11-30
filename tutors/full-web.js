@@ -180,7 +180,7 @@
     $('title').textContent=title||'Медси Бот';$('meta').textContent=meta||'Что хотите сделать?';animateScreen($(name));window.scrollTo(0,0)
   }
   function showMenu(){if(deletionStatusTimer){clearTimeout(deletionStatusTimer);deletionStatusTimer=null}setScreen('screenChoose','Медси Бот','Что хотите сделать?');refreshUnreadBadge();refreshDeletionJobs();scheduleD1Warm();warmPatientPanel()}
-  const canWriteReport=kind=>['educator','doctor','psychologist','administrator'].includes(staffRole)&&['morning','evening','psychology'].includes(kind);
+  const canWriteReport=kind=>window.MedsiStaffPermissions.canSubmitReport(staffRole,kind);
   function openReport(type){if(!canWriteReport(type))return;scheduleD1Warm();$('btnSend').dataset.type=type;$('reportError').classList.add('hidden');$('reportError').classList.remove('report-validation-warning');$('text').value='';const spec=type==='morning'?['Утренний отчёт','Вставьте текст утреннего отчёта.']:type==='evening'?['Вечерний отчёт','Вставьте текст вечернего отчёта.']:['Психотерапия','Вставьте отчёт по групповой терапии.'];setScreen('screenForm',spec[0],spec[1])}
   async function submitReportPayload(type,text,submissionId) {
     if (!tutorToken || !canWriteReport(type) || !['morning','evening','psychology'].includes(type) || !String(text).trim()) throw new Error('Некорректный отчёт.');
@@ -370,7 +370,7 @@
   function getPatientPanel(){
     if(!patientPanel&&window.MedsiPatients){
       patientPanel=window.MedsiPatients.mount({
-        canEdit:!educator,
+        canEdit:window.MedsiStaffPermissions.can(staffRole,'discharge'),
         onSnapshot:rows=>wardCalendar?.setPatients(rows),
         request:async(path,{body}={})=>{
           if(!educator)return MedsiOverlayTransport.request(await ensureD1Fresh(),'/doctors/api'+path,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:undefined,false);
@@ -420,8 +420,8 @@
   const patientShortcut=$('tutorPatientsOpen');
   if(window.MedsiPatients?.bindOpen)window.MedsiPatients.bindOpen(patientShortcut,openPatientPanel);
   else patientShortcut.addEventListener('click',openPatientPanel);
-  async function openChat(){try{const s=await ensureD1Fresh();overlay.open({type:'medsi:chat-overlay',action:'open',role:'educator',session:s})}catch(e){alert(String(e&&e.message||e))}}
-  async function refreshUnreadBadge(){const badge=$('newParentMsgBanner');if(!d1Session||!window.MedsiOverlayTransport){badge.classList.add('hidden');return}try{const res=await MedsiOverlayTransport.chats(d1Session,'unread');const chats=Array.isArray(res&&res.chats)?res.chats:[];badge.classList.toggle('hidden',!chats.some(x=>!!x.hasUnread))}catch(_){badge.classList.add('hidden')}}
+  async function openChat(){if(!window.MedsiStaffPermissions.can(staffRole,'chats'))return;try{const s=await ensureD1Fresh();overlay.open({type:'medsi:chat-overlay',action:'open',role:'educator',session:s})}catch(e){alert(String(e&&e.message||e))}}
+  async function refreshUnreadBadge(){const badge=$('newParentMsgBanner');if(!window.MedsiStaffPermissions.can(staffRole,'chats')||!d1Session||!window.MedsiOverlayTransport){badge.classList.add('hidden');return}try{const res=await MedsiOverlayTransport.chats(d1Session,'unread');const chats=Array.isArray(res&&res.chats)?res.chats:[];badge.classList.toggle('hidden',!chats.some(x=>!!x.hasUnread))}catch(_){badge.classList.add('hidden')}}
 
   function startApp(){
     if(document.body.dataset.started==='1'){showMenu();return}
@@ -449,10 +449,11 @@
   window.MedsiTutorAdmin = Object.freeze({
     session: ensureD1Fresh,
     async parents() { if (!tutorToken) throw new Error('AUTH_REQUIRED'); await ensureD1Fresh(); return refreshPhones(); },
-    async unread() { const session = await ensureD1Fresh(); const result = await MedsiOverlayTransport.chats(session, 'unread', {fresh:true}); return (result.chats || []).filter(row => row.hasUnread); },
+    async unread() { if(!window.MedsiStaffPermissions.can(staffRole,'chats'))return [];const session = await ensureD1Fresh(); const result = await MedsiOverlayTransport.chats(session, 'unread', {fresh:true}); return (result.chats || []).filter(row => row.hasUnread); },
     newSubmissionId: reportSubmissionId,
     submitReport: submitReportPayload,
     async sendParentMessage(target, text) {
+      if(!window.MedsiStaffPermissions.can(staffRole,'chats'))throw Error('Недостаточно прав.');
       if (!tutorToken) throw new Error('AUTH_REQUIRED');
       const session = await ensureD1Fresh();
       return MedsiOverlayTransport.sendMessage(session, 'educator', target.phone, {

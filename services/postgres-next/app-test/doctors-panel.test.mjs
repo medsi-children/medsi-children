@@ -924,7 +924,7 @@ test('backfill migrates only saved current local dates and rebases unrelated wor
   // Existing queued date when the plan has not yet been created.
   disk.list=async path=>path===root?[]:[];
   const noFolder=await cycle('backfill');
-  const noFolderDate=await noFolder.local.dates(id,patient,undefined,true);
+  const noFolderDate=await noFolder.local.dates(id,patient,await noFolder.local.readDiskDisplay([patient]),true);
   assert.equal(noFolderDate.syncIssue.reason,'noFolder');
   assert.equal((await noFolder.local.enqueue(id,'2024-02-28',noFolderDate.revision)).ok,true);
   disk.list=async path=>path===root?[dir(folder)]:[];

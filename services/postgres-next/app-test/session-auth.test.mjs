@@ -214,6 +214,27 @@ test('team migration preserves legacy sessions across removed environment variab
    if(role!=='educator')assert.equal((await first.renewTutor(result.token)).ok,false);
    if(role!=='doctor')assert.equal((await first.renewStaff('doctor',result.token)).ok,false);
  }
+ const previewGrants=[];
+ for(const profile of ['educator','doctor','psychologist','director']){
+   const p=await first.issueStaffPreview(tokens.administrator,profile);
+   assert.equal(p.ok,true);assert.equal(p.staffRole,profile==='director'?'doctor':profile);assert.equal(p.profile,profile);
+   assert.equal(await first.verifyWorker(p.token),null);
+   assert.equal(await first.verifyTutor(p.token),false);
+   assert.equal((await first.renewTeam(p.token)).ok,false);
+   assert.equal((await first.verifyStaffPreview(p.token)).profile,profile);
+   assert.equal((await first.issueStaffPreview(p.token,'doctor')).ok,false);
+   previewGrants.push(p);
+ }
+ assert.equal((await first.issueStaffPreview(tokens.director,'educator')).ok,false);
+ assert.equal((await first.issueStaffPreview(tokens.administrator,'administrator')).ok,false);
+ const decoded=verifyCompatibleWorkerSession(previewGrants[0].token,secret,now);
+ assert.equal(decoded.staffPreview,true);
+ assert.equal(await first.verifyStaffPreview(signCompatibleWorkerSession({...decoded,exp:now-1},secret)),null);
+ await first.teamProfileSave(reserve.token,{profile:'administrator',login:'profile-administrator',password:'synthetic-changed-admin-password'});
+ for(const grant of previewGrants)assert.equal(await first.verifyStaffPreview(grant.token),null);
+ // Use a fresh administrator login in the subsequent migration checks.
+ tokens.administrator=(await first.loginTeam('profile-administrator','synthetic-changed-admin-password')).token;
+ assert.ok(tokens.administrator);
  await assert.rejects(first.teamProfiles(tokens.director),/Unauthorized/);
  await assert.rejects(first.teamLegacyRevoke(tokens.educator),/Unauthorized/);
  await assert.rejects(first.teamProfileSave(reserve.token,{profile:'doctor',login:'profile-educator',password:'synthetic-other-password'}),/Invalid profile/);

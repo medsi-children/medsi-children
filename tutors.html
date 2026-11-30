@@ -19,7 +19,7 @@
       if(window.MedsiTeamRoute)try{var saved=JSON.parse(localStorage.getItem('medsi_team_session_v1')||'null');if(saved&&saved.token&&['educator','doctor','psychologist','administrator'].includes(saved.role))role=saved.role}catch(_){}
       // Only a dedicated, server-validated preview grant may start a preview.
       window.MedsiStaffPreview=false;
-      if(window.MedsiTeamRoute&&/(?:^|[?&])staffPreview=1(?:&|$)/.test(location.search||'')){
+      if((window.MedsiTeamRoute||role==='administrator')&&/(?:^|[?&])staffPreview=1(?:&|$)/.test(location.search||'')){
         window.MedsiStaffPreview=true;
         role='educator';
         try{

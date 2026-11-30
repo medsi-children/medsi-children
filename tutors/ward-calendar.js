@@ -153,7 +153,7 @@
       eye.hidden=false;
       const dialog=node('dialog','ward-calendar-editor staff-view-picker');
       const choices=node('div','staff-view-choices');
-      const defs=[['psychologist','Психолог','#E47BA8',categories.therapy[2]],['educator','Воспитатель','#E5B34B','<path d="M7 22V12l4-7 4 1 3 3v3l-5 1-1 9M10 5 9 2m6 4 2-4M6 13l-3 2 1 3 3-1"/><circle cx="15" cy="9" r=".5"/><path d="m9 14 2 1m-2 4 2 1"/>'],['doctor','Врач','#69A9DF','<path d="M6 3v6a5 5 0 0 0 10 0V3M4 3h4m6 0h4M11 14v2a4 4 0 0 0 8 0v-2"/><circle cx="19" cy="12" r="2"/>',['director','Директор','#555b63','<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18m-12 0v2m6-2v2"/>']];
+      const defs=[['psychologist','Психолог','#E47BA8',categories.therapy[2]],['educator','Воспитатель','#E5B34B','<path d="M7 22V12l4-7 4 1 3 3v3l-5 1-1 9M10 5 9 2m6 4 2-4M6 13l-3 2 1 3 3-1"/><circle cx="15" cy="9" r=".5"/><path d="m9 14 2 1m-2 4 2 1"/>'],['doctor','Врач','#69A9DF','<path d="M6 3v6a5 5 0 0 0 10 0V3M4 3h4m6 0h4M11 14v2a4 4 0 0 0 8 0v-2"/><circle cx="19" cy="12" r="2"/>'],['director','Директор','#555b63','<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18m-12 0v2m6-2v2"/>']];
       let opening=false;
       const feedback=node('p','staff-view-feedback','');
       for(const [role,label,color,paths] of defs){
@@ -164,7 +164,7 @@
             const response=await fetch('/lab/staff-preview',{method:'POST',headers:{'content-type':'application/json','X-Medsi-Chat-Session':session.token},body:JSON.stringify({profile:role}),cache:'no-store'});
             const result=await response.json();if(!response.ok||!result.ok||!result.token)throw Error(result.message||'Не удалось открыть просмотр.');
             sessionStorage.setItem('medsi_staff_preview_v1',JSON.stringify({...result,returnPath:location.pathname}));
-            dialog.close();location.assign('/team?staffPreview=1');
+            dialog.close();location.assign(location.pathname+'?staffPreview=1');
           }catch(error){feedback.textContent=error.message||'Не удалось открыть просмотр.';}
           finally{opening=false;}
         });

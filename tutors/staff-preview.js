@@ -14,7 +14,7 @@
   const nativeFetch=window.fetch.bind(window);
   window.fetch=(input,init)=>{
     const method=String(init?.method||input?.method||'GET').toUpperCase();
-    const url=new URL(typeof input==='string'?input:input.url,location.origin);
+    const url=new URL(typeof input==='string'?input:(input instanceof URL?input.href:input.url),location.origin);
     if(url.origin!==location.origin)return Promise.reject(Error('Запрос недоступен в режиме просмотра.'));
     if(method!=='GET'&&method!=='HEAD')return Promise.reject(Error('Режим просмотра: изменения не сохраняются.'));
     if(url.pathname.startsWith('/lab/')||url.pathname.startsWith('/doctors/api/')){
@@ -24,6 +24,7 @@
     }
     return nativeFetch(input,init);
   };
+  document.addEventListener('click',event=>{if(event.target.closest?.('a[href^="tel:"]')){event.preventDefault();event.stopImmediatePropagation();}},true);
   document.addEventListener('DOMContentLoaded',()=>{
     const names={educator:'Воспитатель',doctor:'Врач',psychologist:'Психолог',director:'Директор'};
     const back=document.createElement('button');back.type='button';back.className='staff-preview-return';back.setAttribute('aria-label','Вернуться в панель администратора');

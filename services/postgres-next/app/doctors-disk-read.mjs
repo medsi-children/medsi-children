@@ -249,8 +249,10 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
               if(d.admission!==p.episode){
                 if(nearAdmission(d,p,options,identities,matcher)){
                   near.push(plan);increment(patientCounts,'admissionOffOneDay');
-                }else if(inCurrentFolder&&owns(d.patient)){
-                  increment(patientCounts,'currentFolderAdmissionMismatch');monthMismatch.push(plan);
+                }else if(inCurrentFolder){
+                  const owners=identities.filter(x=>x.p.episode===p.episode&&matcher.matchesOptions(d.patient,x.options));
+                  if(owners.length===1&&owners[0].p.id===p.id){increment(patientCounts,'currentFolderAdmissionMismatch');monthMismatch.push(plan);}
+                  else{increment(patientCounts,owners.length>1?'ambiguousIdentity':'patientMismatch');unverified++;}
                 }else increment(patientCounts,'otherEpisode');
                 continue;
               }

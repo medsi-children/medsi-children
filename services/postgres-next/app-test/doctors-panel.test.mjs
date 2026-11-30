@@ -1385,6 +1385,10 @@ test('alternate Excel layout reads only explicit fields and writes a separate di
  const empty=modifySyntheticBook(source,s=>s.replace('<is><t>20/11/2026</t></is>','<is><t></t></is>')).toBuffer();
  assert.equal(readPlanDates(empty).discharge,null);
  assert.equal(readPlanDates(updatePlanDischarge(empty,'2026-11-27',{allowNative:true})).discharge,'2026-11-27');
+ const missing=modifySyntheticBook(source,s=>s.replace('<c r="C6" t="inlineStr"><is><t>20/11/2026</t></is></c>','')).toBuffer();
+ assert.throws(()=>readPlanDates(missing),/Missing plan date cell/);
+ const admissionOnly=modifySyntheticBook(book('01.11.2026'),s=>s.replace('Дата, время:','Дата поступления:')).toBuffer();
+ assert.equal(readPlanDates(admissionOnly).admission,'2026-11-01');assert.throws(()=>updatePlanDischarge(admissionOnly,'2026-11-27',{allowNative:true}),/discharge field/);
  const ambiguous=modifySyntheticBook(source,s=>s.replace('Дата поступления:','Дата, время:')).toBuffer();
  assert.throws(()=>readPlanDates(ambiguous),/Ambiguous/);
  assert.equal(readPlanDates(updatePlanDischarge(book('2026-11-01 – 2026-11-20'),'2026-11-27')).discharge,'2026-11-27');

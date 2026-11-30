@@ -5,7 +5,7 @@ import {posix} from 'node:path';
 const SHEET = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE = 'http://schemas.openxmlformats.org/package/2006/relationships';
-const DATE = '((?:\\d{1,2}[./]\\d{1,2}[./]\\d{4}|\\d{4}-\\d{2}-\\d{2}))';
+const DATE = '((?:\\d{1,2}\\.\\d{1,2}\\.\\d{4}|\\d{1,2}/\\d{1,2}/\\d{4}|\\d{4}-\\d{2}-\\d{2}))';
 const TIME = '(?:[ \\t]+\\d{1,2}:\\d{2}(?::\\d{2})?)?';
 const RANGE = new RegExp('^(\\s*)'+DATE+'('+TIME+')(?:(\\s*(?:[-–—−]|по)\\s*)(?:'+DATE+'('+TIME+'))?)?(\\s*)$', 'iu');
 
@@ -125,11 +125,14 @@ function inspectSheet(zip,workbook,sheet){
       .filter(([start,end])=>start && end && address.column>=start.column && address.column<=end.column &&
         address.row>=start.row && address.row<=end.row);
     if(merges.length>1 || merges.some(([start])=>start.column!==address.column || start.row!==address.row))
-      throw new Error('Ambiguous plan field');
+      throw planError('ambiguousPlanFields','Ambiguous plan field');
     const column=(merges[0]?.[1]?.column||address.column)+1;
     if(column>16384)throw new Error('Unsupported plan field position');
     const ref=colName(column)+address.row;
-    return cells.find(cell=>cell.getAttribute('r')===ref)||null;
+    const found=cells.filter(cell=>cell.getAttribute('r')===ref);
+    if(found.length>1)throw planError('ambiguousPlanFields','Ambiguous plan field');
+    if(!found.length)throw planError('missingPlanFields','Missing plan date cell or patient value');
+    return found[0];
   }
   const patient=adjacent(identityLabel);
   const identity=patient?value(patient).trim():'';
@@ -162,7 +165,9 @@ function inspectSheet(zip,workbook,sheet){
   const dates=combined||admissionCell;
   if(!dates||dischargeCell)throw planError('missingPlanFields','Missing plan date cell');
   const parsed=readDate(dates);
-  return {zip,workbook,document,path,dates,...parsed,patient:identity};
+  // An explicitly admission-only value must never be expanded into a discharge range.
+  const admissionOnly=!combined&&!parsed.discharge&&!parsed.match?.[4];
+  return {zip,workbook,document,path,dates,...parsed,patient:identity,admissionOnly};
 }
 
 export function readPlanDates(bytes) {
@@ -174,6 +179,7 @@ export function updatePlanDischarge(bytes, date, {allowNative=false}={}) {
   const plan = inspect(bytes);
   if (!validIsoDate(date) || date < plan.admission) throw new Error('Invalid discharge date');
   if (date === plan.discharge) return bytes;
+  if(plan.admissionOnly)throw planError('missingPlanFields','Missing separate discharge field');
   // A separate discharge field can preserve its native date/time representation.
   if(plan.separate){
     const cell=plan.dates,raw=list(cell,'v')[0]?.textContent||'',type=cell.getAttribute('t');
@@ -205,7 +211,8 @@ export function updatePlanDischarge(bytes, date, {allowNative=false}={}) {
     throw planError('nativeDateWithTime','Native date with time is not supported for writing');
   const [, prefix, start, startTime, separator, , endTime, suffix] = plan.match||
     ['', '',plan.admission.split('-').reverse().join('.'),'','–','','',''];
-  const formatted=validIsoDate(start)?date:date.split('-').reverse().join(start.includes('/')?'/':'.');
+  const end=plan.match?.[5]||start;
+  const formatted=validIsoDate(end)?date:date.split('-').reverse().join(end.includes('/')?'/':'.');
   const replacement = prefix+start+startTime+(separator || '–')+formatted+(endTime || '')+suffix;
   return writePlanText(plan,replacement,date);
 }

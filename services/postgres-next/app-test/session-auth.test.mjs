@@ -146,3 +146,30 @@ test('administrator requires unique strong credentials and expires after one day
  assert.equal((await service.renewStaff('doctor',result.token)).ok,false);
  assert.equal(await service.verifyWorker(signCompatibleWorkerSession({role:'administrator',exp:now+86400000},secret)),null);
 });
+
+test('director credentials authorize only doctor sessions and never issue a shared tutor token',async()=>{
+ const env={DOCTORS_ENABLED:'1',NEXT_TUTOR_LOGIN:'tutor',NEXT_TUTOR_PASSWORD:'synthetic-tutor-password',ADMINISTRATOR_LOGIN:'admin',ADMINISTRATOR_PASSWORD:'synthetic-admin-password',DIRECTOR_LOGIN:'director',DIRECTOR_PASSWORD:'synthetic-director-password'};
+ const make=(config=env)=>createSessionService({sql:fakeDb(),secret,login:env.NEXT_TUTOR_LOGIN,password:env.NEXT_TUTOR_PASSWORD,tutorVersion:'v1',staffCredentials:configuredStaffRoles(config),now:()=>now});
+ const service=make(),result=service.loginStaff('doctor',env.DIRECTOR_LOGIN,env.DIRECTOR_PASSWORD);
+ assert.equal(result.ok,true);assert.equal(result.token,result.d1Session.token);
+ assert.equal(service.verifyTutor(result.token),false);assert.equal(service.renewTutor(result.token).ok,false);
+ assert.equal(service.loginTutor(env.DIRECTOR_LOGIN,env.DIRECTOR_PASSWORD).ok,false);
+ for(const role of ['psychologist','administrator','educator','director']){
+  assert.equal(service.loginStaff(role,env.DIRECTOR_LOGIN,env.DIRECTOR_PASSWORD).ok,false);
+  assert.equal((await service.renewStaff(role,result.token)).ok,false);
+ }
+ const claims=await service.verifyWorker(result.token);assert.equal(claims.role,'doctor');assert.equal(claims.staffAccount,'director');
+ assert.equal((await service.renewStaff('doctor',result.token)).ok,true);
+ assert.equal(await service.verifyWorker(signCompatibleWorkerSession({...claims,staffAccount:undefined},secret)),null);
+ assert.equal(await service.verifyWorker(signCompatibleWorkerSession({...claims,role:'psychologist'},secret)),null);
+ assert.equal(await make({...env,DIRECTOR_PASSWORD:'changed-director-password'}).verifyWorker(result.token),null);
+ assert.equal(await make({...env,DIRECTOR_PASSWORD:''}).verifyWorker(result.token),null);
+ const common=service.loginStaff('doctor',env.NEXT_TUTOR_LOGIN,env.NEXT_TUTOR_PASSWORD);
+ assert.equal(common.ok,true);assert.equal(service.verifyTutor(common.token),true);
+ assert.equal((await make({...env,DIRECTOR_PASSWORD:'changed-director-password'}).verifyWorker(common.d1Session.token)).role,'doctor');
+ for(const overrides of [{DIRECTOR_LOGIN:''},{DIRECTOR_PASSWORD:'short'},{DIRECTOR_LOGIN:'tutor'},{DIRECTOR_PASSWORD:env.NEXT_TUTOR_PASSWORD},{DIRECTOR_LOGIN:'admin'},{DIRECTOR_PASSWORD:env.ADMINISTRATOR_PASSWORD}]){
+  assert.equal(configuredStaffRoles({...env,...overrides}).director,undefined);
+  assert.ok(configuredStaffRoles({...env,...overrides}).administrator);
+ }
+ assert.equal(configuredStaffRoles({...env,DOCTORS_ENABLED:'0'}).director,undefined);
+});

@@ -2,10 +2,11 @@
   'use strict';
   const staffRole=window.MedsiStaffRole||'educator';
   const specialist=staffRole==='administrator';
+  const DIRECTOR_KEY='medsi_doctor_only_session_v1';
   const TUTOR_KEY='medsi_tutor_session_v1'+(specialist?'_administrator':'');
   const nativeFetch=window.fetch.bind(window);
   function tutorToken(){
-    try{return String(localStorage.getItem(TUTOR_KEY)||'').trim()}catch(_){return''}
+    try{const director=staffRole==='doctor'?localStorage.getItem(DIRECTOR_KEY):'';return {token:String(director||localStorage.getItem(TUTOR_KEY)||'').trim(),staff:!!director||specialist}}catch(_){return {token:'',staff:false}}
   }
   window.fetch=function(input,init){
     // This compatibility shim only attaches the educator token to same-origin
@@ -18,8 +19,8 @@
          init&&typeof init.body==='string'){
         const body=JSON.parse(init.body);
         if(String(body?.role||'').toLowerCase()==='educator'){
-          const token=tutorToken();
-          if(token)return nativeFetch(input,{...init,body:JSON.stringify({...body,...(specialist?{staffSession:token}:{tutorToken:token})})});
+          const {token,staff}=tutorToken();
+          if(token)return nativeFetch(input,{...init,body:JSON.stringify({...body,...(staff?{staffSession:token}:{tutorToken:token})})});
         }
       }
     }catch(_){/* leave original request unmodified */}

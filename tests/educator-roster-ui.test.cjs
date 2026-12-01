@@ -965,3 +965,12 @@ test('staff accounts use one role selector and one editor with accessible switch
  assert.match(html,/team-accounts\.js\?v=20261201-role-editor-1/);
  assert.match(html,/team-accounts\.css\?v=20261201-role-editor-1/);
 });
+
+test('parent QR close icon is symmetrically centered without font metrics',()=>{
+ const html=read('tutors.html'),css=read('tutors/qr-code.css');
+ assert.match(html,/id="tutorQrClose"[^>]*aria-label="Закрыть QR-код"><svg viewBox="0 0 24 24"[^>]*aria-hidden="true"[^>]*><path d="M6 6l12 12M18 6L6 18"/);
+ const rule=css.match(/\.tutor-qr-close\{([^}]+)\}/)[1];
+ assert.match(rule,/display:grid;place-items:center/);assert.match(rule,/width:46px;height:46px;padding:0/);
+ assert.match(css,/\.tutor-qr-close svg\{display:block;width:26px;height:26px/);
+ assert.match(html,/qr-code\.css\?v=20261201-centered-close-1/);
+});

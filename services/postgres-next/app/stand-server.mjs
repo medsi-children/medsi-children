@@ -355,7 +355,6 @@ export function createNextStandApp(services,{env=process.env,root=ROOT}={}) {
     const base=JSON.parse(await readFile(path.join(root,'tutors-manifest.json'),'utf8'));
     return res.type('application/manifest+json').send({...base,
       id:entry.id,start_url:entry.url,scope:entry.url,
-      name:'Медси Бот · '+entry.name,short_name:'Медси · '+entry.name,
       description:'Защищённая панель Медси: '+entry.name});
   });
   for(const role of Object.keys(staffApps))app.get(staffApps[role].manifest,staffManifest(role));
@@ -368,9 +367,7 @@ export function createNextStandApp(services,{env=process.env,root=ROOT}={}) {
   const sendStaff=role=>handler(async(_req,res)=>{
     const entry=staffApps[role];
     const html=await readFile(path.join(root,'tutors.html'),'utf8');
-    const page=html.replace('href="/tutors-manifest.json"','href="'+entry.manifest+'"')
-      .replace('<title>Медси Бот · Воспитатели</title>','<title>Медси Бот · '+entry.name+'</title>')
-      .replace('content="Медси · Воспитатели"','content="Медси · '+entry.name+'"');
+    const page=html.replace('href="/tutors-manifest.json"','href="'+entry.manifest+'"');
     return res.type('html').send(page);
   });
   app.get(['/','/index.html'],send('index.html'));

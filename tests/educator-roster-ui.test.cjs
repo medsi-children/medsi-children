@@ -947,3 +947,21 @@ test('only administrator patient cards expose sync errors and a retry action',()
  assert.match(js,/request\('\/discharge-retry'/);
  assert.match(css,/\.patient-source-toggle\.patient-sync-warning/);
 });
+
+test('staff accounts use one role selector and one editor with accessible switch and hidden legacy settings',()=>{
+ const js=read('tutors/team-accounts.js'),css=read('tutors/team-accounts.css'),html=read('tutors.html');
+ assert.match(js,/<select id="staffRoleSelect"/);
+ assert.match(js,/function renderProfile\(\)/);
+ assert.match(js,/profiles.find\(p=>p.profile===selected\)/);
+ assert.match(js,/check.setAttribute\('role','switch'\)/);
+ assert.match(js,/<details class="staff-accounts-legacy" hidden>/);
+ assert.doesNotMatch(js,/Профили для входа через \/team|переменные|Timeweb/);
+ assert.match(js,/teamProfileSave',\[\{profile:item.profile,login:login.value,password:password.value,enabled:check.checked\}\]/);
+ assert.match(js,/Переключить профиль без сохранения изменений/);
+ assert.match(js,/password.value='';/);
+ assert.match(js,/активные сессии будут завершены/);
+ assert.match(css,/staff-access-input:checked\+\.staff-access-track/);
+ assert.match(css,/data-staff-theme="night"/);
+ assert.match(html,/team-accounts\.js\?v=20261201-role-editor-1/);
+ assert.match(html,/team-accounts\.css\?v=20261201-role-editor-1/);
+});

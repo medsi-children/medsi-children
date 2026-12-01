@@ -535,13 +535,15 @@ test('installable staff pages declare their own manifest in initial HTML even be
    const response=await fetch(base+file);assert.equal(response.status,200);assert.match(response.headers.get('content-type'),/application\/manifest\+json/);
    assert.match(response.headers.get('cache-control'),/no-store/);
    const manifest=await response.json();assert.equal(manifest.start_url,route);assert.equal(manifest.scope,route);assert.equal(manifest.id,id);assert.ok(!ids.has(id));ids.add(id);
-   assert.ok(html.includes('content="'+manifest.short_name+'"'));
+   assert.equal(manifest.name,'Медси Бот');assert.equal(manifest.short_name,'Медси Бот');
+   assert.ok(html.includes('<title>Медси Бот</title>'));
+   assert.ok(html.includes('<meta name="apple-mobile-web-app-title" content="Медси Бот">'));
    const launch=await fetch(base+manifest.start_url);assert.ok((await launch.text()).includes('href="'+file+'"'));
   }
   const oldAdmin=await fetch(base+'/administrator');assert.ok((await oldAdmin.text()).includes('href="/admin-manifest.json"'));
   const legacy=await fetch(base+'/staff-manifest.json?role=administrator');assert.equal((await legacy.json()).start_url,'/admin');
   assert.equal((await fetch(base+'/staff-manifest.json?role=constructor')).status,404);
-  const parent=await fetch(base+'/manifest.json');const parentManifest=await parent.json();assert.ok(!ids.has(parentManifest.id));assert.equal(parentManifest.id,'/parent-app-v2');assert.equal(parentManifest.start_url,'/');assert.equal(parentManifest.scope,'/');
+  const parent=await fetch(base+'/manifest.json');const parentManifest=await parent.json();assert.ok(!ids.has(parentManifest.id));assert.equal(parentManifest.name,'Медси Бот');assert.equal(parentManifest.short_name,'Медси');assert.equal(parentManifest.id,'/parent-app-v2');assert.equal(parentManifest.start_url,'/');assert.equal(parentManifest.scope,'/');
   const parentPage=await fetch(base+parentManifest.start_url);assert.ok((await parentPage.text()).includes('rel="manifest" href="/manifest.json"'));
    const oldParentPage=await fetch(base+'/index.html?app=v2');assert.equal(oldParentPage.status,200);assert.ok((await oldParentPage.text()).includes('rel="manifest" href="/manifest.json"'));
  }finally{await new Promise(resolve=>server.close(resolve));}

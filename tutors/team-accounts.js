@@ -62,9 +62,9 @@
         if(requestGeneration!==generation||!dialog.open)return;
         // Never keep a submitted password in the profile model.
         item.login=login.value.trim();item.enabled=check.checked;
-        renderProfile();status.textContent='Изменения сохранены.';
+        status.textContent='Изменения сохранены.';
         try{const data=await call('teamProfiles');if(requestGeneration===generation&&dialog.open)render(data,item.profile)}
-        catch{if(requestGeneration===generation&&dialog.open)status.textContent='Изменения сохранены. Обновите список при следующем открытии.';}
+        catch{if(requestGeneration===generation&&dialog.open){renderProfile();status.textContent='Изменения сохранены. Обновите список при следующем открытии.';}}
       }catch(err){if(requestGeneration===generation&&dialog.open)status.textContent=err.message}
       finally{if(requestGeneration===generation){busy=false;select.disabled=false;login.disabled=false;password.disabled=false;check.disabled=false;save.disabled=false;revoke.disabled=legacy.dataset.canRevoke!=='1';}}
     };

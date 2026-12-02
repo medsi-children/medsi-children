@@ -43,10 +43,10 @@ function colorReader(zip,styles){
     const node=list(scheme,key,A)[0],rgb=list(node,'srgbClr',A)[0],sys=list(node,'sysClr',A)[0];
     return rgb?.getAttribute('val')||sys?.getAttribute('lastClr')||'';
   });
-  const custom=list(list(styles,'indexedColors')[0],'rgbColor').map(n=>n.getAttribute('rgb').slice(-6));
+  const custom=list(list(styles,'indexedColors')[0],'rgbColor').map(n=>(n.getAttribute('rgb')||'').slice(-6));
   return fg=>{
     if(!fg)return '';
-    let rgb=fg.getAttribute('rgb').slice(-6);
+    let rgb=(fg.getAttribute('rgb')||'').slice(-6);
     if(fg.hasAttribute('theme'))rgb=colors[Number(fg.getAttribute('theme'))]||'';
     if(fg.hasAttribute('indexed')){const i=Number(fg.getAttribute('indexed'));rgb=custom[i]||INDEXED[i]||'';}
     if(!/^[a-f0-9]{6}$/i.test(rgb))return '';
@@ -152,7 +152,10 @@ export function createGroupTherapySchedule({sql,env={},disk,now=Date.now,interva
           ON CONFLICT(source_id) DO UPDATE SET checked_at=EXCLUDED.checked_at,events_json=EXCLUDED.events_json
           WHERE ward_group_therapy_snapshot.checked_at<=EXCLUDED.checked_at`;
         return true;
-      }catch{logger.warn('MEDSI_GROUP_THERAPY_SYNC_FAILED');return false;}
+      }catch(error){
+        const reason=/^schedule[A-Za-z]+$/.test(error?.message||'')?error.message:/^[a-zA-Z_0-9]+$/.test(error?.doctorDiskCode||'')?error.doctorDiskCode:'readOrStorageError';
+        logger.warn('MEDSI_GROUP_THERAPY_SYNC_FAILED',reason);return false;
+      }
     })().finally(()=>{running=null});
     return running;
   }

@@ -1575,9 +1575,9 @@ test('group therapy workbook recognizes yellow schedule cells across December an
  const {readGroupTherapySchedule,isTherapyYellow}=await import('../app/group-therapy-schedule.mjs');
  for(const color of ['FFFF00','FFF033','FFFFCC'])assert.equal(isTherapyYellow(color),true,color);
  for(const color of ['FFFFFF','E2EFDA','00FF00','FF0000','BFBFBF','FF9900'])assert.equal(isTherapyYellow(color),false,color);
- const bytes=therapyBook({'D6':2,'C7':3,'E8':4,'C13':2,'AG20':2});
+ const bytes=therapyBook({'D6':2,'C7':3,'E8':4,'F9':5,'C13':6,'AG20':2,'D13':7});
  const events=readGroupTherapySchedule(bytes);
- assert.deepEqual(events.map(e=>[e.start,e.title]),[['2026-12-01','Групповая терапия: Специалист Б'],['2026-12-02','Групповая терапия: Специалист А'],['2026-12-03','Групповая терапия: Специалист В'],['2027-01-01','Групповая терапия: Специалист А']]);
+ assert.deepEqual(events.map(e=>[e.start,e.title]),[['2026-12-01','Групповая терапия: Специалист Б'],['2026-12-02','Групповая терапия: Специалист А'],['2026-12-03','Групповая терапия: Специалист В'],['2026-12-04','Групповая терапия: Специалист Г'],['2027-01-01','Групповая терапия: Специалист А']]);
  assert.equal(events[0].description,'Сегодня Специалист Б ведёт групповую терапию');
  assert.deepEqual(readGroupTherapySchedule(therapyBook({})),[]);
  assert.throws(()=>readGroupTherapySchedule(bytes,{startYear:2027}),/scheduleDayInvalid/);
@@ -1589,7 +1589,8 @@ function therapyBook(marks,broken=false){
  const add=(path,s)=>zip.addFile(path,Buffer.from(s));
  add('xl/workbook.xml','<workbook xmlns="'+ns+'" xmlns:r="'+rel+'"><sheets><sheet name="Лист1" sheetId="1" r:id="rId1"/></sheets></workbook>');
  add('xl/_rels/workbook.xml.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="'+rel+'/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
- add('xl/styles.xml',xml('styleSheet','<fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE2EFDA"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF033"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFFCC"/></patternFill></fill></fills><cellXfs>'+[0,1,2,3,4].map(i=>'<xf fillId="'+i+'"/>').join('')+'</cellXfs>'));
+ add('xl/styles.xml',xml('styleSheet','<fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE2EFDA"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF033"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFFCC"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor indexed="13"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor theme="7" tint="0.25"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor theme="9" tint="0.8"/></patternFill></fill></fills><cellXfs>'+[0,1,2,3,4,5,6,7].map(i=>'<xf fillId="'+i+'"/>').join('')+'</cellXfs>'));
+ add('xl/theme/theme1.xml','<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:clrScheme><a:accent4><a:srgbClr val="FFC000"/></a:accent4><a:accent6><a:srgbClr val="70AD47"/></a:accent6></a:clrScheme></a:themeElements></a:theme>');
  const cells=new Map(),cell=(r,v,s=0)=>cells.set(r,'<c r="'+r+'" s="'+s+'" t="inlineStr"><is><t>'+v+'</t></is></c>'),col=n=>n<=26?String.fromCharCode(64+n):'A'+String.fromCharCode(64+n-26);
  cell('A2','ГРАФИК ГРУПП');
  const months='ДЕКАБРЬ ЯНВАРЬ ФЕВРАЛЬ МАРТ АПРЕЛЬ МАЙ ИЮНЬ ИЮЛЬ АВГУСТ СЕНТЯБРЬ ОКТЯБРЬ НОЯБРЬ'.split(' '),week='ВС ПН ВТ СР ЧТ ПТ СБ'.split(' ');

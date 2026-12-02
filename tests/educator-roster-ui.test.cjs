@@ -1014,3 +1014,15 @@ test('calendar omits all-day captions while retaining annual and multi-day conte
  assert.match(js,/if\(event\.annual\)info\.append\(node\('small','','Каждый год'\)\)/);
  assert.match(js,/else if\(event\.occurrenceStart!==event\.occurrenceEnd\)info\.append/);
 });
+
+test('shared patient screen keeps its header clear of the mobile safe area in both staff entry pages',()=>{
+ const css=read('tutors/shared-patients.css');
+ assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
+ for(const path of ['tutors.html','doctors.html']){
+  const html=read(path);assert.match(html,/viewport-fit=cover/);
+  assert.match(html,/shared-patients\.css\?v=20261202-patient-safe-top-1/);
+  assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
+ }
+ assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
+ assert.match(read('doctors/panel.js'),/id\('screenPatients'\)\.scrollTop=0/);
+});

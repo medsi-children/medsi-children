@@ -458,7 +458,7 @@ test('therapy attendance notice is pink, readable and only shown for group thera
  const main=read('index.html');
  assert.ok(main.includes('/parents/dashboard-ui.css?v=20261128-rose-banner-2'));
  assert.ok(main.includes('/parents/report-disclaimer.js?v=20261128-group-therapy-heading-1'));
- assert.ok(main.includes('/parents/full-web.js?v=20261130-explicit-prose-1'));
+ assert.ok(main.includes('/parents/full-web.js?v=20261202-parent-surname-1'));
  const app=read('parents/full-web.js');
  const titleSource=app.match(/function reportTitle\(kind\)\{[^}]*\}/)?.[0];
  assert.ok(titleSource);

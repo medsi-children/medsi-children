@@ -9,8 +9,8 @@ test('educator home tile opens private archive with search and independent delet
   const settings=read('tutors/next-settings.js');
   const screen=read('tutors/parent-directory.js');
   const styles=read('tutors/parent-directory.css');
-  assert.match(html,/\/tutors\/parent-directory\.js\?v=20261202-directory-caption-1/);
-  assert.match(html,/\/tutors\/parent-directory\.css\?v=20261117-clean-cards-1/);
+  assert.match(html,/\/tutors\/parent-directory\.js\?v=20261202-family-directory-1/);
+  assert.match(html,/\/tutors\/parent-directory\.css\?v=20261202-family-directory-1/);
   assert.match(html,/next-settings\.js\?v=20261202-contact-labels-1/);
   assert.equal((settings.match(/class="medsi-setting-tile/g)||[]).length,6);
   assert.match(settings,/id="medsiParentDirectoryCard" class="medsi-setting-tile/);
@@ -35,7 +35,7 @@ test('directory contact cards contain no dates, sources, or delete text buttons'
   const backend=read('services/postgres-next/app/parent-directory.mjs');
   const registration=read('services/postgres-next/app/current-parent-registration.mjs');
   const schema=read('services/postgres-next/app/current-child-schema.mjs');
-  assert.match(screen,/info\.append\(title,parent,phone\)/);
+  assert.match(screen,/info\.append\(parent,phone\)/);assert.match(screen,/card\.append\(title\)/);
   assert.doesNotMatch(screen,/registeredAt|toLocaleDateString|medsi-directory-source|origin\.textContent/);
   assert.doesNotMatch(screen,/remove\.textContent='Удалить'/);
   assert.match(screen,/remove\.innerHTML='<svg/);
@@ -54,4 +54,12 @@ test('CSV controls are restricted to actual administrator, not educator or previ
 
 test('contact directory does not display persistent technical help',()=>{
  const js=read('tutors/parent-directory.js');assert.doesNotMatch(js,/medsi-directory-help|В справочнике сохраняются новые регистрации|Совпадающие номера автоматически объединяются/);assert.match(js,/Контакты родителей детей, лежавших в клинике/);assert.match(js,/canImport\?/);
+});
+
+test('directory groups complete child names, preserves every contact and avoids guessing missing surnames',()=>{
+ const js=read('tutors/parent-directory.js');const start=js.indexOf('  const words='),end=js.indexOf('  function render(){');
+ const api=new Function('norm',js.slice(start,end)+';return {childIdentity,groupContacts,parentLabel};')(v=>String(v||'').toLowerCase().replace(/ё/g,'е').trim());
+ const records=[{entryId:'a',childName:'Лиза',childSurname:'Примерова',parentName:'Анна',phone:'79000000001'},{entryId:'b',childName:'Лиза Примерова',childSurname:'Примерова',parentName:'Павел Образцов',phone:'79000000002'},{entryId:'c',childName:'Лиза',childSurname:'',parentName:'Анна'},{entryId:'d',childName:'Лиза',childSurname:'',parentName:'Павел'},{entryId:'e',childName:'Лиза П.',childSurname:'Примерова',parentName:'Ирина'},{entryId:'f',childName:'Лиза',childSurname:'Другая',parentName:'Анна'}];
+ const groups=api.groupContacts(records);assert.deepEqual(groups.map(g=>g.rows.map(r=>r.entryId)),[['a','b','e'],['c'],['d'],['f']]);assert.equal(groups[0].title,'Лиза Примерова');assert.equal(api.parentLabel(records[0],groups[0].surname),'Родитель Анна');assert.equal(api.parentLabel(records[1],groups[0].surname),'Родитель Павел Образцов');
+ assert.match(js,/Фамилия ребёнка: '\+group.surname/);assert.match(js,/canImport\)\{/);assert.match(read('parents/full-web.js'),/if\(!pLast\)\{err.textContent='Введите фамилию родителя.'/);
 });

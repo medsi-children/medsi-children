@@ -297,6 +297,13 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     if(rejectPreview(auth,res))return;
     return parentDirectory.importRows(req.body?.rows);
   }));
+  router.post('/admin/parent-directory/:entryId/name',run(async(req,res)=>{
+    const auth=await staff(req,res);if(!auth)return;
+    if(auth.role!=='administrator')return res.status(403).json({ok:false,message:'Недостаточно прав.'});
+    const result=await parentDirectory.renameParent(req.params.entryId,req.body);
+    if(!result.updated)return res.status(409).json({ok:false,message:'Контакт изменился. Откройте справочник заново.'});
+    return result;
+  }));
   router.delete('/admin/parent-directory/:entryId',run(async(req,res)=>{
     const auth=await educator(req,res);if(!auth)return;
     if(rejectPreview(auth,res))return;

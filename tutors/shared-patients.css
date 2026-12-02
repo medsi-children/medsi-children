@@ -1,5 +1,8 @@
 .doctor-tools {display:flex;align-items:center;justify-content:space-between;gap:10px}
 body[data-screen="screenPatients"] {overflow:hidden}
+/* Keep the entire patient header below the iOS status-bar safe area.
+   The generic mobile reports padding otherwise drops the top inset. */
+#screenPatients {padding-top:max(14px,calc(env(safe-area-inset-top,0px) + 10px))}
 #screenPatients:focus {outline:0}
 #screenPatients .patient-shell {width:min(100%,860px);gap:13px}
 #screenPatients .patient-header {grid-template-columns:auto minmax(0,1fr) auto}

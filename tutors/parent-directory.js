@@ -14,7 +14,7 @@
       <header class="medsi-directory-header">
         <div>
           <h2 id="medsiDirectoryTitle">Справочник контактов</h2>
-          <p>Контакты родителей всех детей, лежавших в клинике</p>
+          <p>Контакты родителей детей, лежавших в клинике</p>
         </div>
         <button id="medsiDirectoryClose" type="button" aria-label="Закрыть">×</button>
       </header>

@@ -50,7 +50,7 @@
       const therapyDescription=therapyCard?.querySelector('.menu-card-text');
       if(therapyDescription)therapyDescription.textContent=permissions.canSubmitReport(role,'psychology')?'Отправить отчёт по групповой терапии.':'Просмотр отчётов по групповой терапии.';
       const phoneDescription=phonesCard?.querySelector('.menu-card-text');
-      if(phoneDescription)phoneDescription.textContent=doctor?'Связаться с родителем.':'Дать ребёнку позвонить родителю.';
+      if(phoneDescription)phoneDescription.textContent=['doctor','director','psychologist'].includes(role)?'Контакты родителей текущих детей в стационаре.':'Дать ребёнку позвонить родителю.';
       if(specialist)host.insertBefore(patientsCard,chatCard);else host.append(patientsCard);
       if(doctor){
         extraGrid.append(reportsCard,directoryCard,therapyCard,phonesCard);

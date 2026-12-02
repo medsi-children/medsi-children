@@ -163,3 +163,10 @@ html[data-staff-theme="color"]:is([data-staff-role="doctor"],[data-staff-view="d
 
 .staff-view-feedback{margin:8px 0 0;text-align:center;color:var(--muted);font-size:.82rem}.staff-view-feedback:empty{display:none}.staff-view-choices{flex-wrap:wrap}
 .staff-preview-return{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:1400;display:flex;align-items:center;gap:8px;border:1px solid var(--stroke,#dcebed);border-radius:999px;background:var(--panel,#fff);color:var(--fg,#11424a);box-shadow:0 6px 24px #12434b26;padding:9px 14px;font:inherit;font-size:.81rem;font-weight:750;cursor:pointer;white-space:nowrap}.staff-preview-return small{color:var(--muted);font-size:.72rem;font-weight:500}html[data-staff-preview="1"] body{padding-bottom:calc(48px + env(safe-area-inset-bottom))}
+
+/* Longer contact labels may wrap; keep both cards in the same row equally tall. */
+body[data-screen="screenChoose"] #screenChoose .educator-actions .menu-card-directory .menu-card-title{white-space:normal!important;overflow-wrap:normal!important;word-break:normal!important;align-items:flex-start!important;}
+body[data-screen="screenChoose"] #screenChoose .educator-actions .grid2:has(.menu-card-directory:not([hidden])) > .menu-card,
+html:is([data-staff-role="doctor"],[data-staff-role="director"],[data-staff-role="psychologist"],[data-staff-view="doctor"],[data-staff-view="director"],[data-staff-view="psychologist"]) body[data-screen="screenChoose"] #screenChoose .educator-actions .grid2:has(.menu-card-phones) > .menu-card,
+body[data-screen="screenChoose"] #screenChoose .educator-actions .grid2:has(#medsiParentDirectoryCard) > .menu-card,
+body[data-screen="screenChoose"] #screenChoose .educator-actions .grid2:has(#medsiParentDirectoryCard) ~ .grid2:has(.menu-card-phones) > .menu-card{height:auto!important;align-self:stretch;}

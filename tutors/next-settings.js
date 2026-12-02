@@ -45,8 +45,8 @@
       </button>
       <button type="button" id="medsiParentDirectoryCard" class="medsi-setting-tile medsi-tile-directory">
         <span class="medsi-tile-icon">${archiveIcon}</span>
-        <span class="medsi-tile-heading">База родителей</span>
-        <span class="medsi-tile-sub">История регистраций и поиск</span>
+        <span class="medsi-tile-heading">Справочник контактов</span>
+        <span class="medsi-tile-sub">Контакты родителей всех детей</span>
       </button>
       <button type="button" id="medsiLogoutCard" class="medsi-setting-tile medsi-tile-delete">
         <span class="medsi-tile-icon">${icon('<path d="M10 17l5-5-5-5m5 5H3m10-8h6a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/>')}</span>

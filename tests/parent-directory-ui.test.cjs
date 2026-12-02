@@ -9,7 +9,7 @@ test('educator home tile opens private archive with search and independent delet
   const settings=read('tutors/next-settings.js');
   const screen=read('tutors/parent-directory.js');
   const styles=read('tutors/parent-directory.css');
-  assert.match(html,/\/tutors\/parent-directory\.js\?v=20261202-clean-directory-1/);
+  assert.match(html,/\/tutors\/parent-directory\.js\?v=20261202-directory-caption-1/);
   assert.match(html,/\/tutors\/parent-directory\.css\?v=20261117-clean-cards-1/);
   assert.match(html,/next-settings\.js\?v=20261202-contact-labels-1/);
   assert.equal((settings.match(/class="medsi-setting-tile/g)||[]).length,6);
@@ -53,5 +53,5 @@ test('CSV controls are restricted to actual administrator, not educator or previ
 });
 
 test('contact directory does not display persistent technical help',()=>{
- const js=read('tutors/parent-directory.js');assert.doesNotMatch(js,/medsi-directory-help|В справочнике сохраняются новые регистрации|Совпадающие номера автоматически объединяются/);assert.match(js,/Контакты родителей всех детей, лежавших в клинике/);assert.match(js,/canImport\?/);
+ const js=read('tutors/parent-directory.js');assert.doesNotMatch(js,/medsi-directory-help|В справочнике сохраняются новые регистрации|Совпадающие номера автоматически объединяются/);assert.match(js,/Контакты родителей детей, лежавших в клинике/);assert.match(js,/canImport\?/);
 });

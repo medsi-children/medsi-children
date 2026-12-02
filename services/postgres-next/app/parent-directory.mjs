@@ -15,10 +15,11 @@ export function validateParentDirectoryImport(rows){
     throw new Error('Import must contain 1 to 500 records.');
   return rows.map((item,i)=>{
     const phone10=normalizePhone(item?.phone??item?.phone10);
-    const parentName=clean(item?.parentName);
+    const enteredName=clean(item?.parentName),parentSurname=clean(item?.parentSurname);
+    const parentName=clean([enteredName,parentSurname&&!enteredName.toLocaleLowerCase('ru-RU').split(/\s+/u).includes(parentSurname.toLocaleLowerCase('ru-RU'))?parentSurname:''].filter(Boolean).join(' '));
     const childName=clean(item?.childName);
     const childSurname=clean(item?.childSurname);
-    if(!parentName||!childName)throw new Error('Archive row is missing required names.');
+    if(!enteredName||!parentName||!childName)throw new Error('Archive row is missing required names.');
     const sourceRow=Number(item?.sourceRow??i+2);
     if(!Number.isSafeInteger(sourceRow)||sourceRow<2||sourceRow>100000)
       throw new Error('Invalid archive source row.');
@@ -32,14 +33,14 @@ export function createParentDirectory({sql,now=()=>Date.now()}={}){
   const read=fn=>sql.begin({isolation:'snapshotReadOnly',idempotent:true},fn);
   const write=fn=>sql.begin({isolation:'serializableReadWrite',idempotent:true},fn);
   async function list(){
-    const [rows]=await read(tx=>tx`SELECT entry_id,phone10,parent_name,child_name,child_surname
+    const [rows]=await read(tx=>tx`SELECT entry_id,phone10,parent_name,child_name,child_surname,source
       FROM parent_directory_archive ORDER BY created_at DESC,entry_id DESC LIMIT 5000`);
     // The directory only exposes contact information. Technical storage
     // timestamps and record origins are intentionally not part of its API.
     return {ok:true,rows:rows.map(row=>({
       entryId:row.entry_id,phone:'7'+row.phone10,
       parentName:row.parent_name,childName:row.child_name,
-      childSurname:row.child_surname
+      childSurname:row.child_surname||(['registration','current_profile'].includes(row.source)&&/^\p{L}[\p{L}-]+\s+\p{L}[\p{L}-]+$/u.test(clean(row.child_name))?clean(row.child_name).split(/\s+/u)[1]:'')
     }))};
   }
   async function importRows(rows){
@@ -65,5 +66,12 @@ export function createParentDirectory({sql,now=()=>Date.now()}={}){
       WHERE entry_id=${id} RETURNING entry_id`);
     return {ok:true,deleted:deleted.length>0};
   }
-  return {list,importRows,remove};
+  async function renameParent(entryId,body){
+    const id=String(entryId||''),parentName=clean(body?.parentName),expected=body?.expectedParentName;
+    if(!ENTRY.test(id)||typeof expected!=='string'||expected.length>160||String(body?.parentName||'').trim().length>160||parentName.split(/\s+/u).length<2)
+      throw Error('Invalid parent contact name.');
+    const [changed]=await write(tx=>tx`UPDATE parent_directory_archive SET parent_name=${parentName} WHERE entry_id=${id} AND parent_name=${expected} RETURNING entry_id`);
+    return {ok:true,updated:changed.length===1};
+  }
+  return {list,importRows,remove,renameParent};
 }

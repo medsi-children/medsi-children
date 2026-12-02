@@ -50,47 +50,93 @@
     if(!response.ok||!result?.ok)throw new Error(result?.message||'Не удалось загрузить справочник.');
     return result;
   }
-  function childTitle(row){
-    const name=String(row.childName||'').trim(),surname=String(row.childSurname||'').trim();
-    if(!surname)return name||'Имя ребёнка не указано';
-    const parts=name.split(/\s+/);
+  const words=value=>String(value||'').trim().split(/\s+/u).filter(Boolean);
+  const fullWord=value=>/^[\p{L}][\p{L}-]+$/u.test(value||'');
+  function childIdentity(row){
+    const parts=words(row.childName),surname=String(row.childSurname||'').trim();
+    if(!surname)return {title:parts.join(' ')||'Имя ребёнка не указано',surname:'',key:''};
     const last=parts[parts.length-1]||'';
-    const lowerLast=last.toLocaleLowerCase('ru-RU').replace(/ё/g,'е');
-    const lowerSurname=surname.toLocaleLowerCase('ru-RU').replace(/ё/g,'е');
-    if(lowerLast===lowerSurname)return name;
-    if(last.length===1&&lowerLast===lowerSurname[0])parts.pop();
-    return [...parts,surname].filter(Boolean).join(' ');
+    if(norm(last)===norm(surname))parts.pop();
+    else if(parts.length>1&&norm(parts[0])===norm(surname))parts.shift();
+    else if(last.replace(/\.$/,'').length===1&&norm(last.replace(/\.$/,''))===norm(surname)[0])parts.pop();
+    const first=parts.join(' ');
+    const title=[first,surname].filter(Boolean).join(' ');
+    // Historical records have no persistent child ID. Only exact complete
+    // names can be grouped; first names and initials alone are insufficient.
+    const key=parts.length===1&&fullWord(first)&&fullWord(surname)?norm(first)+'\u0000'+norm(surname):'';
+    return {title,surname,key};
+  }
+  function groupContacts(rows){
+    const groups=new Map();
+    for(const row of rows){
+      const child=childIdentity(row),key=child.key?'name:'+child.key:'entry:'+row.entryId;
+      if(!groups.has(key))groups.set(key,{title:child.title,surname:child.surname,rows:[]});
+      groups.get(key).rows.push(row);
+    }
+    return [...groups.values()];
+  }
+  function parentLabel(row,surname){
+    const name=String(row.parentName||'').trim()||'Имя не указано';
+    return 'Родитель '+[name,words(row.parentName).length===1?surname:''].filter(Boolean).join(' ');
   }
   function render(){
-    const value=norm(search.value);
-    const matched=records.filter(row=>!value||
-      norm([row.childName,row.childSurname,row.parentName,row.phone].join(' ')).includes(value));
-    count.textContent='Записей: '+records.length+(value?' · найдено: '+matched.length:'');
+    const value=norm(search.value),digits=value.replace(/\D/g,'');
+    const phoneQuery=/^[+\d\s()\-]+$/.test(value)&&digits.length>0;
+    const groups=groupContacts(records);
+    const matched=groups.filter(group=>!value||group.rows.some(row=>
+      norm([group.title,row.childName,row.childSurname,row.parentName,row.phone].join(' ')).includes(value)||
+      phoneQuery&&[row.phone,'8'+String(row.phone||'').slice(-10)].some(phone=>String(phone||'').replace(/\D/g,'').includes(digits))));
+    count.textContent='Детей: '+groups.length+' · контактов: '+records.length+(value?' · найдено: '+matched.length:'');
     list.replaceChildren();
     if(!matched.length){const empty=document.createElement('p');empty.className='medsi-directory-empty';empty.textContent='Совпадений нет.';list.appendChild(empty);return}
-    matched.forEach(row=>{
+    matched.forEach(group=>{
       const card=document.createElement('article');card.className='medsi-directory-entry';
-      const info=document.createElement('div');info.className='medsi-directory-info';
-      const title=document.createElement('strong');title.className='medsi-directory-child';title.textContent=childTitle(row);
-      const parent=document.createElement('span');parent.className='medsi-directory-parent';parent.textContent='Родитель '+row.parentName;
-      const phone=document.createElement('span');phone.className='medsi-directory-phone';phone.textContent='Телефон: +'+row.phone;
-      info.append(title,parent,phone);
-      if(doctor){card.append(info);list.appendChild(card);return;}
-      const remove=document.createElement('button');remove.type='button';remove.className='medsi-directory-remove';
-      remove.setAttribute('aria-label','Удалить запись из справочника контактов');
-      remove.title='Удалить запись';
-      remove.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
-      remove.onclick=async()=>{
-        if(busy||!window.confirm('Удалить эту запись только из «Справочника контактов»? Активный профиль ребёнка и переписка не изменятся.'))return;
-        setBusy(true);feedback.textContent='Удаляем запись…';
-        try{
-          await request('/lab/admin/parent-directory/'+encodeURIComponent(row.entryId),{method:'DELETE'});
-          records=records.filter(x=>x.entryId!==row.entryId);
-          feedback.textContent='Запись удалена из справочника контактов.';render();
-        }catch(error){feedback.textContent=error.message}
-        finally{setBusy(false)}
-      };
-      card.append(info,remove);list.appendChild(card);
+      const title=document.createElement('strong');title.className='medsi-directory-child';title.textContent=group.title;
+      card.append(title);
+      group.rows.forEach(row=>{
+        const contact=document.createElement('div');contact.className='medsi-directory-contact';
+        const info=document.createElement('div');info.className='medsi-directory-info';
+        const parent=document.createElement('span');parent.className='medsi-directory-parent';parent.textContent=parentLabel(row,group.surname);
+        const phone=document.createElement('span');phone.className='medsi-directory-phone';phone.textContent='Телефон: +'+row.phone;
+        info.append(parent,phone);
+        contact.append(info);card.append(contact);
+        if(doctor||window.MedsiStaffPreview)return;
+        const actions=document.createElement('div');actions.className='medsi-directory-actions';
+        if(canImport){
+          const edit=document.createElement('button');edit.type='button';edit.className='medsi-directory-remove medsi-directory-edit';edit.setAttribute('aria-label','Уточнить имя и фамилию родителя');edit.title='Уточнить имя и фамилию';
+          edit.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5 4 4M4 20l5-1L20 8a2.8 2.8 0 0 0-4-4L5 15z"/></svg>';
+          edit.onclick=async()=>{
+            if(busy)return;
+            const entered=window.prompt('Имя и фамилия родителя',row.parentName||'');if(entered===null)return;
+            const parentName=words(entered).join(' ');
+            if(parentName===row.parentName)return;
+            if(words(parentName).length<2||parentName.length>160){feedback.textContent='Укажите имя и фамилию родителя.';return;}
+            setBusy(true);feedback.textContent='Сохраняем…';
+            try{
+              await request('/lab/admin/parent-directory/'+encodeURIComponent(row.entryId)+'/name',{method:'POST',body:{parentName,expectedParentName:row.parentName||''}});
+              row.parentName=parentName;render();feedback.textContent='Имя и фамилия сохранены.';
+            }catch(error){feedback.textContent=error.message}
+            finally{setBusy(false)}
+          };
+          actions.append(edit);
+        }
+        const remove=document.createElement('button');remove.type='button';remove.className='medsi-directory-remove';
+        remove.setAttribute('aria-label','Удалить запись из справочника контактов');
+        remove.title='Удалить запись';
+        remove.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
+        remove.onclick=async()=>{
+          if(busy||!window.confirm('Удалить эту запись только из «Справочника контактов»? Активный профиль ребёнка и переписка не изменятся.'))return;
+          setBusy(true);feedback.textContent='Удаляем запись…';
+          try{
+            await request('/lab/admin/parent-directory/'+encodeURIComponent(row.entryId),{method:'DELETE'});
+            records=records.filter(x=>x.entryId!==row.entryId);
+            feedback.textContent='Запись удалена из справочника контактов.';render();
+          }catch(error){feedback.textContent=error.message}
+          finally{setBusy(false)}
+        };
+        actions.append(remove);contact.append(actions);
+      });
+      list.appendChild(card);
     });
   }
   async function load(){
@@ -122,15 +168,15 @@
     }
     row.push(field);
     if(row.some(v=>v.trim()))rows.push(row);
-    const headers=rows.shift()?.map(v=>v.trim().toLocaleUpperCase('ru-RU'))||[];
+    const headers=rows.shift()?.map(v=>v.trim().toLocaleUpperCase('ru-RU').replace(/Ё/g,'Е'))||[];
     const expected=['НОМЕР ТЕЛЕФОНА','ИМЯ РОДИТЕЛЯ','ИМЯ РЕБЕНКА','ФАМИЛИЯ РЕБЕНКА'];
-    if(!expected.every((value,i)=>headers[i]===value))
-      throw new Error('Нужен CSV с четырьмя колонками из старого справочника.');
+    if(!expected.every((value,i)=>headers[i]===value)||headers.length>5||headers.length===5&&headers[4]!=='ФАМИЛИЯ РОДИТЕЛЯ')
+      throw new Error('Проверьте названия колонок в файле контактов.');
     if(!rows.length||rows.length>500)throw new Error('Файл должен содержать от 1 до 500 записей.');
     return rows.map((cols,i)=>({
       phone:String(cols[0]||'').trim(),parentName:String(cols[1]||'').trim(),
       childName:String(cols[2]||'').trim(),childSurname:String(cols[3]||'').trim(),
-      sourceRow:i+2
+      parentSurname:String(cols[4]||'').trim(),sourceRow:i+2
     }));
   }
   let returnToSettings=false;

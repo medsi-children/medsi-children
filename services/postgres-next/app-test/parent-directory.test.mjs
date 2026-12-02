@@ -19,6 +19,9 @@ function fixture(){
         archive.set(row.entry_id,row);
         return [[{entry_id:row.entry_id}]];
       }
+      if(q.startsWith('UPDATE parent_directory_archive SET parent_name=')){
+        const row=archive.get(values[1]);if(!row||row.parent_name!==values[2])return [[]];row.parent_name=values[0];return [[{entry_id:row.entry_id}]];
+      }
       if(q.startsWith('DELETE FROM parent_directory_archive')){
         const had=archive.delete(values[0]);
         return [had?[{entry_id:values[0]}]:[]];
@@ -70,4 +73,17 @@ test('archive import rejects bad phones and missing required names',()=>{
   assert.throws(()=>validateParentDirectoryImport([{...importData[0],phone:'123'}]),/phone/);
   assert.throws(()=>validateParentDirectoryImport([{...importData[0],parentName:''}]),/names/);
   assert.throws(()=>validateParentDirectoryImport(Array(501).fill(importData[0])),/500/);
+});
+
+test('parent surname is preserved from optional CSV column and administrator correction stays in archive',async()=>{
+ const {service,archive}=fixture();await service.importRows([{...importData[0],parentName:'Анна',parentSurname:'Примерова'}]);
+ let row=(await service.list()).rows[0];assert.equal(row.parentName,'Анна Примерова');
+ assert.equal((await service.renameParent(row.entryId,{parentName:'Анна Образцова',expectedParentName:'Анна Примерова'})).updated,true);
+ assert.equal((await service.renameParent(row.entryId,{parentName:'Анна Другая',expectedParentName:'Анна Примерова'})).updated,false);
+ assert.equal((await service.list()).rows[0].parentName,'Анна Образцова');
+ assert.equal(validateParentDirectoryImport([{...importData[0],parentName:'Анна Примерова',parentSurname:'Примерова'}])[0].parentName,'Анна Примерова');
+ await assert.rejects(service.renameParent(row.entryId,{parentName:'Анна',expectedParentName:'Анна Образцова'}),/Invalid/);
+ const stored=[...archive.values()][0];stored.source='registration';stored.child_name='Лиза Примерова';stored.child_surname='';
+ row=(await service.list()).rows[0];assert.equal(row.childSurname,'Примерова');assert.equal(row.childName,'Лиза Примерова');
+ stored.source='legacy_import';assert.equal((await service.list()).rows[0].childSurname,'');
 });

@@ -30,7 +30,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
   assert.match(html,/next-settings\.css\?v=20261130-child-report-group-1/);
-  assert.match(html,/next-settings\.js\?v=20261130-therapy-action-1/);
+  assert.match(html,/next-settings\.js\?v=20261202-contact-labels-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -354,7 +354,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261130-therapy-action-1/);
+  assert.match(html,/next-settings\.js\?v=20261202-contact-labels-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -491,7 +491,7 @@ test('staff home uses one wave geometry and equal-height cards with single-line 
   assert.match(polish,/\.menu-card::after\{[\s\S]*?background:var\(--medsi-home-wave\)/);
   assert.match(polish,/white-space:nowrap!important/);
   assert.match(polish,/\.frame\.choose-mode \.scene\{[^}]*overflow:visible!important/);
-  assert.match(read('tutors/next-settings.js'),/История регистраций и поиск/);
+  assert.match(read('tutors/next-settings.js'),/Контакты родителей всех детей/);
   assert.doesNotMatch(scroll,/setTimeout\(|addEventListener\('load'|addEventListener\('pageshow'/);
   const warm=main.slice(main.indexOf('  function warmPatientPanel(){'),main.indexOf('  let patientPoll'));
   assert.match(warm,/const calendar=getWardCalendar\(\);[\s\S]*calendar\?\.warm\(\);[\s\S]*getPatientPanel\(\)\?\.loadPatients\(true\)/);
@@ -526,15 +526,15 @@ test('mascot follows page-wide mouse and touch without consuming scroll gestures
 
 test('staff cards use balanced responsive typography with a modest full-width hierarchy',()=>{
   const css=read('tutors/home-card-concept-v4.css');
-  const wide=css.slice(css.indexOf('/* Full-width cards keep'));
+  const wide=css.slice(css.indexOf('/* Full-width cards keep'),css.indexOf('/* Longer contact labels'));
   assert.match(wide,/\.educator-actions > :is\(\.menu-card-chat,\.menu-card-patients\) \.menu-card-title\{\s*font-size:clamp\(16px,4\.5vw,19px\)!important/);
   assert.match(wide,/\.menu-card-text\{\s*font-size:clamp\(13px,3\.5vw,16px\)!important/);
   assert.match(wide,/height:auto!important/);
   assert.doesNotMatch(wide,/\.grid2/);
   assert.match(css,/\.grid2 \.menu-card-title\{\s*font-size:clamp\(12px,3\.55vw,17px\)!important/);
   assert.match(css,/\.menu-card-text\{font-size:clamp\(12\.5px,3\.4vw,15\.5px\)!important/);
-  assert.match(read('tutors.html'),/home-card-concept-v4\.css\?v=20261130-live-preview-1/);
-  assert.match(read('doctors.html'),/home-card-concept-v4\.css\?v=20261129-shared-palette-4/);
+  assert.match(read('tutors.html'),/home-card-concept-v4\.css\?v=20261202-contact-labels-1/);
+  assert.match(read('doctors.html'),/home-card-concept-v4\.css\?v=20261202-contact-labels-1/);
 });
 
 test('classic card waves have distinct tints and near discharge uses coral',()=>{
@@ -716,7 +716,7 @@ test('shift role order and doctor pastel tags are scoped to the requested panels
  const js=read('tutors/ward-calendar.js'),css=read('tutors/ward-calendar.css');
  assert.match(js,/const roles=\[\['doctor','Врачи'\],\['educator','Воспитатели'\],\['psychologist','Психологи'\],\['night','Ночь'\],\['nurse','Медсестра'\]\]/);
  assert.match(css,/html:is\(\[data-staff-role="doctor"\],\[data-staff-view="doctor"\]\)[^\n]*\.ward-shift-tag[^\n]*background:var\(--shift-tag-pastel\);color:var\(--shift-tag-ink\)/);
- assert.match(read('tutors.html'),/Справочник контактов\.<\/span>/);
+ assert.match(read('tutors.html'),/Контакты родителей всех детей, лежавших в клинике\.<\/span>/);
 });
 
 test('lighter solid staff tags exclude doctor and doctor preview',()=>{
@@ -738,7 +738,7 @@ test('doctor report library has two equal tabs without hidden grid gaps',()=>{
 });
 test('doctor phone description is role-specific and card descriptions end in periods',()=>{
  const html=read('tutors.html'),js=read('tutors/ward-calendar.js');
- assert.match(js,/phoneDescription\.textContent=doctor\?'Связаться с родителем\.':'Дать ребёнку позвонить родителю\.'/);
+ assert.match(js,/phoneDescription\.textContent=\['doctor','director','psychologist'\]\.includes\(role\)\?'Контакты родителей текущих детей в стационаре\.':'Дать ребёнку позвонить родителю\.'/);
  const descriptions=[...html.matchAll(/<span class="menu-card-text">([^<]+)<\/span>/g)].map(m=>m[1]);
  assert.ok(descriptions.length>=8);
  assert.ok(descriptions.every(text=>text.endsWith('.')));
@@ -911,7 +911,7 @@ test('shared calendar exposes optional multiline event descriptions safely',()=>
  assert.match(css,/\.ward-calendar-event-description\{[^}]*white-space:pre-wrap/);
  for(const html of ['tutors.html','doctors.html']){
    assert.match(read(html),/ward-calendar\.css\?v=20261130-event-description-1/);
-   assert.match(read(html),/ward-calendar\.js\?v=20261130-therapy-action-1/);
+   assert.match(read(html),/ward-calendar\.js\?v=20261202-contact-labels-1/);
  }
 });
 
@@ -973,4 +973,15 @@ test('parent QR close icon is symmetrically centered without font metrics',()=>{
  assert.match(rule,/display:grid;place-items:center/);assert.match(rule,/width:46px;height:46px;padding:0/);
  assert.match(css,/\.tutor-qr-close svg\{display:block;width:26px;height:26px/);
  assert.match(html,/qr-code\.css\?v=20261201-centered-close-1/);
+});
+
+test('contact directory labels are consistent while existing navigation is preserved',()=>{
+ const html=read('tutors.html'),legacy=read('doctors.html'),settings=read('tutors/next-settings.js'),directory=read('tutors/parent-directory.js'),calendar=read('tutors/ward-calendar.js'),css=read('tutors/home-card-concept-v4.css');
+ for(const page of [html,legacy]){assert.match(page,/>Справочник контактов<\/span>/);assert.match(page,/>Контакты родителей всех детей, лежавших в клинике\.<\/span>/);assert.match(page,/>Телефоны<\/span>/);assert.match(page,/parent-directory\.js\?v=20261202-contact-labels-1/);assert.match(page,/home-card-concept-v4\.css\?v=20261202-contact-labels-1/);}
+ assert.match(legacy,/>Контакты родителей текущих детей в стационаре\.<\/span>/);
+ assert.match(settings,/>Справочник контактов<\/span>\s*<span class="medsi-tile-sub">Контакты родителей всех детей<\/span>/);
+ assert.match(directory,/<h2 id="medsiDirectoryTitle">Справочник контактов<\/h2>/);assert.match(directory,/Контакты родителей всех детей, лежавших в клинике/);
+ assert.match(directory,/MedsiDoctors.request\('\/parent-directory'\)/);assert.match(directory,/request\('\/lab\/admin\/parent-directory'\)/);
+ assert.match(calendar,/directoryCard\?\.addEventListener\('click',\(\)=>window\.MedsiParentDirectory\?\.open\(\)\)/);
+ assert.match(css,/\.menu-card-directory \.menu-card-title\{white-space:normal!important/);
 });

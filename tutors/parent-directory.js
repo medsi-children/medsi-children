@@ -12,19 +12,19 @@
     <section class="medsi-directory-panel">
       <header class="medsi-directory-header">
         <div>
-          <h2 id="medsiDirectoryTitle">База родителей</h2>
-          <p>Контакты сохраняются после выписки ребёнка.</p>
+          <h2 id="medsiDirectoryTitle">Справочник контактов</h2>
+          <p>Контакты родителей всех детей, лежавших в клинике</p>
         </div>
         <button id="medsiDirectoryClose" type="button" aria-label="Закрыть">×</button>
       </header>
       <div class="medsi-directory-controls">
-        <input type="search" id="medsiDirectorySearch" placeholder="Поиск по ребёнку, родителю или телефону" aria-label="Поиск по базе родителей">
+        <input type="search" id="medsiDirectorySearch" placeholder="Поиск по ребёнку, родителю или телефону" aria-label="Поиск по справочнику контактов">
         <div class="medsi-directory-tools">
           <span id="medsiDirectoryCount" role="status">Загрузка записей…</span>
           ${doctor?'':`<button type="button" id="medsiDirectoryImport" class="medsi-directory-import">Импорт CSV</button>
           <input type="file" id="medsiDirectoryFile" accept=".csv,text/csv" class="hidden">`}
         </div>
-        ${doctor?'':`<p class="medsi-directory-help">В архив попадают новые регистрации. Сохранённую старую базу можно импортировать из CSV один раз. Совпадающие номера автоматически объединяются: один телефон, одна запись.</p>`}
+        ${doctor?'':`<p class="medsi-directory-help">В справочнике сохраняются новые регистрации. Ранее сохранённые контакты можно импортировать из CSV один раз. Совпадающие номера автоматически объединяются: один телефон, одна запись.</p>`}
         <p id="medsiDirectoryFeedback" role="status" class="medsi-directory-feedback"></p>
       </div>
       <div id="medsiDirectoryList" class="medsi-directory-list"></div>
@@ -47,7 +47,7 @@
       ...(body?{body:JSON.stringify(body)}:{})
     });
     const result=await response.json().catch(()=>null);
-    if(!response.ok||!result?.ok)throw new Error(result?.message||'Не удалось загрузить базу.');
+    if(!response.ok||!result?.ok)throw new Error(result?.message||'Не удалось загрузить справочник.');
     return result;
   }
   function childTitle(row){
@@ -77,16 +77,16 @@
       info.append(title,parent,phone);
       if(doctor){card.append(info);list.appendChild(card);return;}
       const remove=document.createElement('button');remove.type='button';remove.className='medsi-directory-remove';
-      remove.setAttribute('aria-label','Удалить запись из базы родителей');
+      remove.setAttribute('aria-label','Удалить запись из справочника контактов');
       remove.title='Удалить запись';
       remove.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
       remove.onclick=async()=>{
-        if(busy||!window.confirm('Удалить эту запись только из «Базы родителей»? Активный профиль ребёнка и переписка не изменятся.'))return;
+        if(busy||!window.confirm('Удалить эту запись только из «Справочника контактов»? Активный профиль ребёнка и переписка не изменятся.'))return;
         setBusy(true);feedback.textContent='Удаляем запись…';
         try{
           await request('/lab/admin/parent-directory/'+encodeURIComponent(row.entryId),{method:'DELETE'});
           records=records.filter(x=>x.entryId!==row.entryId);
-          feedback.textContent='Запись удалена из базы родителей.';render();
+          feedback.textContent='Запись удалена из справочника контактов.';render();
         }catch(error){feedback.textContent=error.message}
         finally{setBusy(false)}
       };
@@ -94,12 +94,12 @@
     });
   }
   async function load(){
-    feedback.textContent='';count.textContent='Загружаем базу родителей…';setBusy(true);
+    feedback.textContent='';count.textContent='Загружаем справочник контактов…';setBusy(true);
     try{
       const data=window.MedsiDoctors?await MedsiDoctors.request('/parent-directory'):await request('/lab/admin/parent-directory');
       records=Array.isArray(data.rows)?data.rows:[];
       render();
-    }catch(error){feedback.textContent=error.message;count.textContent='База недоступна'}
+    }catch(error){feedback.textContent=error.message;count.textContent='Справочник недоступен'}
     finally{setBusy(false)}
   }
   function parseCsv(text){
@@ -145,12 +145,12 @@
     try{
       if(file.size>500*1024)throw new Error('CSV слишком большой. Максимум 500 КБ.');
       const rows=parseCsv(await file.text());
-      if(!window.confirm('Импортировать '+rows.length+' исторических записей в отдельную «Базу родителей»?'))return;
+      if(!window.confirm('Импортировать '+rows.length+' исторических записей в «Справочник контактов»?'))return;
       setBusy(true);feedback.textContent='Импортируем архив…';
       const result=await request('/lab/admin/parent-directory/import',{method:'POST',body:{rows}});
-      feedback.textContent='Импортировано: '+result.inserted+'. Уже были в базе: '+result.skipped+'.';
+      feedback.textContent='Импортировано: '+result.inserted+'. Уже были в справочнике: '+result.skipped+'.';
       await load();
-      feedback.textContent='Импортировано: '+result.inserted+'. Уже были в базе: '+result.skipped+'.';
+      feedback.textContent='Импортировано: '+result.inserted+'. Уже были в справочнике: '+result.skipped+'.';
     }catch(error){feedback.textContent=error.message}
     finally{setBusy(false)}
   };

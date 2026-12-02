@@ -9,13 +9,13 @@ test('educator home tile opens private archive with search and independent delet
   const settings=read('tutors/next-settings.js');
   const screen=read('tutors/parent-directory.js');
   const styles=read('tutors/parent-directory.css');
-  assert.match(html,/\/tutors\/parent-directory\.js\?v=20261129-admin-1/);
+  assert.match(html,/\/tutors\/parent-directory\.js\?v=20261202-contact-labels-1/);
   assert.match(html,/\/tutors\/parent-directory\.css\?v=20261117-clean-cards-1/);
-  assert.match(html,/next-settings\.js\?v=20261129-staff-push-2/);
+  assert.match(html,/next-settings\.js\?v=20261202-contact-labels-1/);
   assert.equal((settings.match(/class="medsi-setting-tile/g)||[]).length,6);
   assert.match(settings,/id="medsiParentDirectoryCard" class="medsi-setting-tile/);
   assert.doesNotMatch(html,/id="medsiParentDirectoryCard"/);
-  assert.match(settings,/База родителей/);
+  assert.match(settings,/Справочник контактов/);
   assert.doesNotMatch(settings,/id="medsiQrCard"|id="medsiPushTestCard"/);
   assert.match(screen,/medsiDirectorySearch/);
   assert.match(screen,/parent-directory\/\+'\+encodeURIComponent\(row\.entryId\)/);
@@ -39,7 +39,7 @@ test('directory contact cards contain no dates, sources, or delete text buttons'
   assert.doesNotMatch(screen,/registeredAt|toLocaleDateString|medsi-directory-source|origin\.textContent/);
   assert.doesNotMatch(screen,/remove\.textContent='Удалить'/);
   assert.match(screen,/remove\.innerHTML='<svg/);
-  assert.match(screen,/remove\.setAttribute\('aria-label','Удалить запись из базы родителей'\)/);
+  assert.match(screen,/remove\.setAttribute\('aria-label','Удалить запись из справочника контактов'\)/);
   assert.match(screen,/window\.confirm\('Удалить эту запись только/);
   assert.match(css,/\.medsi-directory-remove\{[^}]*width:36px/);
   assert.doesNotMatch(css,/\.medsi-directory-source\{/);

@@ -23,6 +23,8 @@ import {createDoctorsRoster} from './doctors-roster.mjs';
 import {createGreenwoodSource} from './doctors-greenwood.mjs';
 import {createDoctorsLocalDates} from './doctors-local-dates.mjs';
 import {createDoctorsDiskRead} from './doctors-disk-read.mjs';
+import {createGroupTherapySchedule} from './group-therapy-schedule.mjs';
+import {createWardCalendar} from './ward-calendar.mjs';
 import {prepareDoctorWriteGeneration} from './doctors-write-generation.mjs';
 import {createDoctorsRouter} from './doctors-router.mjs';
 import {createSessionService,configuredStaffRoles,isSpecialist} from './session-auth.mjs';
@@ -155,6 +157,8 @@ export function createNextServices({sql,env=process.env,team=null}) {
   const greenwood=createGreenwoodSource({...env,DOCTORS_GREENWOOD_DISCHARGE_COLUMN:'I'});
   const source=createDoctorsRoster(sql,env,{greenwood});
   const doctorsDiskRead=createDoctorsDiskRead({env,listPatients:source.current,nameVariants,sql,storage});
+  const groupTherapy=createGroupTherapySchedule({sql,env});
+  const wardCalendar=createWardCalendar(sql,{groupTherapy});
   const doctorsPlans=createDoctorsLocalDates({sql,greenwood,listPatients:source.current,diskRead:doctorsDiskRead});
   const doctorsRoster=createDoctorsRoster(sql,env,{greenwood,plans:doctorsPlans});
   const parentDeletion=createParentDeletionService({sql,currentChildMode:true,
@@ -174,7 +178,7 @@ export function createNextServices({sql,env=process.env,team=null}) {
   const dbHealth=async()=>{await sql`SELECT 1 AS connected`;};
   const dbSchemaHealth=()=>checkCurrentChildSchema(sql);
   return {sessions,reportReader,reports,chatOperations,chatStore,dashboard,roster,
-    nameVariants,reportEdits,reportHistoryReview,push,parentRegistration,parentAccess,parentDirectory,parentDeletion,passkeys,dbHealth,dbSchemaHealth,media,sql,storage,doctorsDiskRead,doctorsPlans,doctorsRoster};
+    nameVariants,reportEdits,reportHistoryReview,push,parentRegistration,parentAccess,parentDirectory,parentDeletion,passkeys,dbHealth,dbSchemaHealth,media,sql,storage,doctorsDiskRead,doctorsPlans,doctorsRoster,groupTherapy,wardCalendar};
 }
 
 // Fail closed. Deployments must never replay dormant push queues merely
@@ -446,10 +450,10 @@ export async function startIsolatedStand(env=process.env,{
     console.log('MEDSI_NEXT_STAND_HTTP_LISTENING');
   });
   if(externalServer)installHandler(app);
-  let doctorsDiskRead;
+  let doctorsDiskRead,groupTherapy;
   const shutdown=async()=>{
     stopped=true;
-    doctorsDiskRead?.stop();
+    doctorsDiskRead?.stop();groupTherapy?.stop();
     if(ticker)clearInterval(ticker);
     await new Promise(resolve=>server.close(resolve));
     await closeDatabaseDriver(driver);
@@ -493,6 +497,8 @@ export async function startIsolatedStand(env=process.env,{
       console.log('MEDSI_NEXT_STAND_READY');
       doctorsDiskRead=services.doctorsDiskRead;
       void doctorsDiskRead?.start();
+      groupTherapy=services.groupTherapy;
+      void groupTherapy?.start();
       // Report the catalog-only schema check even if the public endpoint is unreachable.
       if(typeof services.dbSchemaHealth==='function'){
         void Promise.resolve().then(()=>services.dbSchemaHealth()).then(

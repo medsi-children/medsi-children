@@ -119,7 +119,7 @@ export function validateWardShift(input){
   }
   return {day,revision,names,educatorShifts};
 }
-export function createWardCalendar(sql){
+export function createWardCalendar(sql,{groupTherapy}={}){
   let schema;
   const prepare=()=>schema||=(sql`CREATE TABLE IF NOT EXISTS ward_calendar_events (
     event_id text PRIMARY KEY,title text NOT NULL,description text NOT NULL DEFAULT '',category text NOT NULL,
@@ -131,7 +131,8 @@ export function createWardCalendar(sql){
       FROM ward_calendar_events WHERE annual=true OR (start_date<=${last} AND end_date>=${first})
       ORDER BY start_date,title,event_id LIMIT 2001`;
     if(rows.length>2000)throw Error('CALENDAR_LIMIT');
-    const occurrences=rows.map(map).map(event=>wardEventOccurrence(event,month)).filter(Boolean);
+    const imported=groupTherapy?await groupTherapy.list(month):[];
+    const occurrences=[...rows.map(map),...imported].map(event=>wardEventOccurrence(event,month)).filter(Boolean);
     return {ok:true,month,events:occurrences.filter(e=>e.category!=='vacation'),vacations:occurrences.filter(e=>e.category==='vacation')};
   }
   async function save(input,actor){

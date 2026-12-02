@@ -977,7 +977,7 @@ test('parent QR close icon is symmetrically centered without font metrics',()=>{
 
 test('contact directory labels are consistent while existing navigation is preserved',()=>{
  const html=read('tutors.html'),legacy=read('doctors.html'),settings=read('tutors/next-settings.js'),directory=read('tutors/parent-directory.js'),calendar=read('tutors/ward-calendar.js'),css=read('tutors/home-card-concept-v4.css');
- for(const page of [html,legacy]){assert.match(page,/>Справочник контактов<\/span>/);assert.match(page,/>Контакты родителей всех детей, лежавших в клинике\.<\/span>/);assert.match(page,/>Телефоны<\/span>/);assert.match(page,/parent-directory\.js\?v=20261202-role-safety-1/);assert.match(page,/home-card-concept-v4\.css\?v=20261202-contact-labels-1/);}
+ for(const page of [html,legacy]){assert.match(page,/>Справочник контактов<\/span>/);assert.match(page,/>Контакты родителей всех детей, лежавших в клинике\.<\/span>/);assert.match(page,/>Телефоны<\/span>/);assert.match(page,/parent-directory\.js\?v=20261202-clean-directory-1/);assert.match(page,/home-card-concept-v4\.css\?v=20261202-contact-labels-1/);}
  assert.match(legacy,/>Контакты родителей текущих детей в стационаре\.<\/span>/);
  assert.match(settings,/>Справочник контактов<\/span>\s*<span class="medsi-tile-sub">Контакты родителей всех детей<\/span>/);
  assert.match(directory,/<h2 id="medsiDirectoryTitle">Справочник контактов<\/h2>/);assert.match(directory,/Контакты родителей всех детей, лежавших в клинике/);

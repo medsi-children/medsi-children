@@ -25,7 +25,6 @@
           ${canImport?`<button type="button" id="medsiDirectoryImport" class="medsi-directory-import">Импорт CSV</button>
           <input type="file" id="medsiDirectoryFile" accept=".csv,text/csv" class="hidden">`: ''}
         </div>
-        ${canImport?`<p class="medsi-directory-help">В справочнике сохраняются новые регистрации. Ранее сохранённые контакты можно импортировать из CSV один раз. Совпадающие номера автоматически объединяются: один телефон, одна запись.</p>`: ''}
         <p id="medsiDirectoryFeedback" role="status" class="medsi-directory-feedback"></p>
       </div>
       <div id="medsiDirectoryList" class="medsi-directory-list"></div>

@@ -31,7 +31,6 @@
 
 .medsi-directory-contact{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
 .medsi-directory-contact+.medsi-directory-contact{border-top:1px solid rgba(22,184,192,.18);padding-top:10px;margin-top:3px}
-.medsi-directory-family-hint{color:#71878c;font-size:.76rem;line-height:1.35}
 .medsi-directory-actions{display:flex;align-items:center;gap:2px;flex:none}
 .medsi-directory-feedback:empty{display:none}
 #medsiDirectorySearch::placeholder{font-size:.84rem}

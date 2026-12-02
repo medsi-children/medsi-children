@@ -77,7 +77,7 @@
   }
   function parentLabel(row,surname){
     const name=String(row.parentName||'').trim()||'Имя не указано';
-    return 'Родитель '+name;
+    return 'Родитель '+[name,words(row.parentName).length===1?surname:''].filter(Boolean).join(' ');
   }
   function render(){
     const value=norm(search.value),digits=value.replace(/\D/g,'');
@@ -99,9 +99,6 @@
         const parent=document.createElement('span');parent.className='medsi-directory-parent';parent.textContent=parentLabel(row,group.surname);
         const phone=document.createElement('span');phone.className='medsi-directory-phone';phone.textContent='Телефон: +'+row.phone;
         info.append(parent,phone);
-        if(words(row.parentName).length<2&&group.surname){
-          const hint=document.createElement('small');hint.className='medsi-directory-family-hint';hint.textContent='Фамилия ребёнка: '+group.surname;info.append(hint);
-        }
         contact.append(info);card.append(contact);
         if(doctor||window.MedsiStaffPreview)return;
         const actions=document.createElement('div');actions.className='medsi-directory-actions';

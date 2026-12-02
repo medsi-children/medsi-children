@@ -999,10 +999,11 @@ test('stale tab cannot overwrite or remove a newer unified login; mismatch uses 
  const js=read('tutors/full-web.js');
  const helper=js.slice(js.indexOf('  const validStaffRole='),js.indexOf('  function extractD1'));
  let stored='old',reloads=0,cleared=0;
- const api=new Function('safeGet','safeSet','reload','clear','helper',`let authReady=true,tutorToken='token',d1Session={},teamSelection='old';const unified=true,staffRole='educator',educator=true,TEAM_KEY='key',location={reload},showGate=()=>{},setCheckingText=()=>{},clearAuth=clear;${helper};return {requireCurrentTeam,checkTeamRole,sessionMatches}`)(()=>stored,(_,value)=>stored=value,()=>reloads++,()=>cleared++,helper);
+ const make=()=>new Function('safeGet','safeSet','reload','clear','helper',`let authReady=true,tutorToken='token',d1Session={},teamSelection='old';const unified=true,staffRole='educator',educator=true,TEAM_KEY='key',location={reload},showGate=()=>{},setCheckingText=()=>{},clearAuth=clear;${helper};return {requireCurrentTeam,checkTeamRole,sessionMatches}`)(()=>stored,(_,value)=>stored=value,()=>reloads++,()=>cleared++,helper);
+ const api=make();
  assert.equal(api.sessionMatches({staffRole:'doctor'}),false);assert.equal(api.sessionMatches({}),false);
  stored='new';assert.throws(()=>api.requireCurrentTeam(),/AUTH_CHANGED/);assert.equal(stored,'new');assert.equal(reloads,1);
- stored='old';assert.equal(api.checkTeamRole({staffRole:'administrator'}),false);assert.deepEqual(JSON.parse(stored),{role:'administrator',token:''});assert.equal(cleared,0);
+ stored='old';assert.equal(make().checkTeamRole({staffRole:'administrator'}),false);assert.deepEqual(JSON.parse(stored),{role:'administrator',token:'token'});assert.equal(cleared,0);
  assert.match(js,/if\(authStorageKey!==TEAM_KEY\|\|teamSelectionCurrent\(\)\)safeRemove\(authStorageKey\)/);
  assert.match(js,/if\(unified\)\{authStorageKey=TEAM_KEY;\/\* Only explicit login/);
 });

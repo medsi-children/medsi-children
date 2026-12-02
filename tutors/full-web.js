@@ -36,7 +36,7 @@
   function requireCurrentTeam(){if(!teamSelectionCurrent()){reloadChangedTeam();throw Error('AUTH_CHANGED');}}
   function checkTeamRole(session){
     if(sessionMatches(session))return true;
-    if(unified&&validStaffRole(session?.staffRole)&&teamSelectionCurrent()){
+    if(unified&&tutorToken&&validStaffRole(session?.staffRole)&&teamSelectionCurrent()){
       // Repair a stale role hint using the server-verified token, never a guess.
       safeSet(TEAM_KEY,JSON.stringify({role:session.staffRole,token:tutorToken}));
       reloadChangedTeam();return false;

@@ -57,7 +57,7 @@ test('simultaneous educator session renewals share one authorization request', a
   const full=fs.readFileSync(path.join(__dirname,'..','tutors','full-web.js'),'utf8');
   const helper=full.slice(full.indexOf('  function requestFreshD1()'),full.indexOf('  function scheduleD1Warm()'));
   let calls=0,resolve;
-  const context={staffPreview:false,callApi:async()=>{calls++;return new Promise(r=>{resolve=r})},extractD1:x=>x.d1Session,saveAuth(){},tutorToken:'synthetic',authReady:true,d1RefreshPromise:null};
+  const context={staffPreview:false,requireCurrentTeam(){},checkTeamRole:()=>true,callApi:async()=>{calls++;return new Promise(r=>{resolve=r})},extractD1:x=>x.d1Session,saveAuth(){},tutorToken:'synthetic',authReady:true,d1RefreshPromise:null};
   vm.runInNewContext(helper+';globalThis.renew=requestFreshD1;',context);
   const first=context.renew(),second=context.renew();
   assert.equal(first,second);assert.equal(calls,1);

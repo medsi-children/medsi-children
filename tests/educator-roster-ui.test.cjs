@@ -911,7 +911,7 @@ test('shared calendar exposes optional multiline event descriptions safely',()=>
  assert.match(css,/\.ward-calendar-event-description\{[^}]*white-space:pre-wrap/);
  for(const html of ['tutors.html','doctors.html']){
    assert.match(read(html),/ward-calendar\.css\?v=20261130-event-description-1/);
-   assert.match(read(html),/ward-calendar\.js\?v=20261202-group-therapy-1/);
+   assert.match(read(html),/ward-calendar\.js\?v=20261202-clean-event-caption-1/);
  }
 });
 
@@ -1006,4 +1006,11 @@ test('stale tab cannot overwrite or remove a newer unified login; mismatch uses 
  stored='old';assert.equal(make().checkTeamRole({staffRole:'administrator'}),false);assert.deepEqual(JSON.parse(stored),{role:'administrator',token:'token'});assert.equal(cleared,0);
  assert.match(js,/if\(authStorageKey!==TEAM_KEY\|\|teamSelectionCurrent\(\)\)safeRemove\(authStorageKey\)/);
  assert.match(js,/if\(unified\)\{authStorageKey=TEAM_KEY;\/\* Only explicit login/);
+});
+
+test('calendar omits all-day captions while retaining annual and multi-day context',()=>{
+ const js=read('tutors/ward-calendar.js');
+ assert.doesNotMatch(js,/Весь день/);
+ assert.match(js,/if\(event\.annual\)info\.append\(node\('small','','Каждый год'\)\)/);
+ assert.match(js,/else if\(event\.occurrenceStart!==event\.occurrenceEnd\)info\.append/);
 });

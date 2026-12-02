@@ -191,8 +191,10 @@
       const info=node('div','ward-calendar-event-info');
       info.append(node('strong','',eventLabel(event)));
       if(event.category==='vacation'&&event.staffRole)info.append(node('small','',roles.find(([role])=>role===event.staffRole)?.[1]||''));
-      if(event.category!=='discharge')info.append(node('small','',
-        event.annual?'Каждый год':event.occurrenceStart!==event.occurrenceEnd?dateLabel(event.occurrenceStart)+' — '+dateLabel(event.occurrenceEnd):'Весь день'));
+      if(event.category!=='discharge'){
+        if(event.annual)info.append(node('small','','Каждый год'));
+        else if(event.occurrenceStart!==event.occurrenceEnd)info.append(node('small','',dateLabel(event.occurrenceStart)+' — '+dateLabel(event.occurrenceEnd)));
+      }
       if(event.description)info.append(node('p','ward-calendar-event-description',event.description));
       row.append(icon,info);
       if(event.category!=='discharge'&&event.source!=='group-therapy-disk'&&!previewing()){

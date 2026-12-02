@@ -30,7 +30,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
   assert.match(html,/next-settings\.css\?v=20261130-child-report-group-1/);
-  assert.match(html,/next-settings\.js\?v=20261130-therapy-action-1/);
+  assert.match(html,/next-settings\.js\?v=20261202-contact-labels-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -354,7 +354,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261130-therapy-action-1/);
+  assert.match(html,/next-settings\.js\?v=20261202-contact-labels-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -526,15 +526,15 @@ test('mascot follows page-wide mouse and touch without consuming scroll gestures
 
 test('staff cards use balanced responsive typography with a modest full-width hierarchy',()=>{
   const css=read('tutors/home-card-concept-v4.css');
-  const wide=css.slice(css.indexOf('/* Full-width cards keep'));
+  const wide=css.slice(css.indexOf('/* Full-width cards keep'),css.indexOf('/* Longer contact labels'));
   assert.match(wide,/\.educator-actions > :is\(\.menu-card-chat,\.menu-card-patients\) \.menu-card-title\{\s*font-size:clamp\(16px,4\.5vw,19px\)!important/);
   assert.match(wide,/\.menu-card-text\{\s*font-size:clamp\(13px,3\.5vw,16px\)!important/);
   assert.match(wide,/height:auto!important/);
   assert.doesNotMatch(wide,/\.grid2/);
   assert.match(css,/\.grid2 \.menu-card-title\{\s*font-size:clamp\(12px,3\.55vw,17px\)!important/);
   assert.match(css,/\.menu-card-text\{font-size:clamp\(12\.5px,3\.4vw,15\.5px\)!important/);
-  assert.match(read('tutors.html'),/home-card-concept-v4\.css\?v=20261130-live-preview-1/);
-  assert.match(read('doctors.html'),/home-card-concept-v4\.css\?v=20261129-shared-palette-4/);
+  assert.match(read('tutors.html'),/home-card-concept-v4\.css\?v=20261202-contact-labels-1/);
+  assert.match(read('doctors.html'),/home-card-concept-v4\.css\?v=20261202-contact-labels-1/);
 });
 
 test('classic card waves have distinct tints and near discharge uses coral',()=>{
@@ -911,7 +911,7 @@ test('shared calendar exposes optional multiline event descriptions safely',()=>
  assert.match(css,/\.ward-calendar-event-description\{[^}]*white-space:pre-wrap/);
  for(const html of ['tutors.html','doctors.html']){
    assert.match(read(html),/ward-calendar\.css\?v=20261130-event-description-1/);
-   assert.match(read(html),/ward-calendar\.js\?v=20261130-therapy-action-1/);
+   assert.match(read(html),/ward-calendar\.js\?v=20261202-contact-labels-1/);
  }
 });
 

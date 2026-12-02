@@ -7,7 +7,7 @@ import {createCurrentParentRegistrationService} from '../app/current-parent-regi
 
 test('legacy dictionary correctly recognizes ordinary Russian first names',()=>{
   for(const [name,expected] of [
-    ['Анна','Мама'],['Павел','Папа'],['Мария Ивановна','Мама'],
+    ['Анна','Мама'],['Павел','Папа'],['Элеонора','Мама'],['Мария Ивановна','Мама'],
     ['Алексей','Папа'],['Евгения','Мама'],['Евгений','Папа'],
     ['Паша','Папа'],['Катя','Мама'],['Алёна','Мама'],
     ['Саша','Родитель'],['Женя','Родитель'],['Валя','Родитель'],
@@ -42,7 +42,8 @@ test('the staff roster and dashboard show inferred and manually selected relativ
 });
 
 test('an educator can edit an old placeholder profile using its displayed inferred role',async()=>{
-  const record={parent_name:'Павел',relationship:'Родитель',child_id:'child_synthetic_001'};
+  const record={parent_name:'Павел',relationship:'Родитель',child_id:'child_synthetic_001',child_name:'Лиза Тестовая',profile_generation:'reg_synthetic_1234567890'};
+  const archived={entry_id:'registration_reg_synthetic_1234567890',phone10:'9000000001',child_name:'Лиза Тестовая',child_surname:'',relationship:''};
   const writes=[];
   const sql={begin:async(_options,callback)=>{
     const tx=async(strings,...values)=>{
@@ -53,6 +54,9 @@ test('an educator can edit an old placeholder profile using its displayed inferr
         record.parent_name=values[0];record.relationship=values[1];
         return [[]];
       }
+      if(query.startsWith('SELECT registered_first_name,surname FROM children'))return [[{registered_first_name:'Лиза',surname:'Тестовая'}]];
+      if(query.startsWith('SELECT entry_id,child_name,child_surname,linked_profile_generation'))return [[archived]];
+      if(query.startsWith('UPDATE parent_directory_archive SET relationship=')){archived.relationship=values[0];return [[]];}
       throw Error('Unexpected SQL '+query);
     };
     return callback(tx);
@@ -62,6 +66,7 @@ test('an educator can edit an old placeholder profile using its displayed inferr
     parentName:'Павел',relationship:'Дедушка',
     expectedParentName:'Павел',expectedRelationship:'Папа'});
   assert.equal(record.relationship,'Дедушка');
+  assert.equal(archived.relationship,'Дедушка');
   assert.equal(writes.length,1);
   await assert.rejects(()=>roster.update({kind:'parent',phone10:'9000000001',childId:record.child_id,
     parentName:'Павел',relationship:'Папа',

@@ -9,8 +9,8 @@ test('educator home tile opens private archive with search and independent delet
   const settings=read('tutors/next-settings.js');
   const screen=read('tutors/parent-directory.js');
   const styles=read('tutors/parent-directory.css');
-  assert.match(html,/\/tutors\/parent-directory\.js\?v=20261202-family-directory-1/);
-  assert.match(html,/\/tutors\/parent-directory\.css\?v=20261202-family-directory-1/);
+  assert.match(html,/\/tutors\/parent-directory\.js\?v=20261202-directory-edit-1/);
+  assert.match(html,/\/tutors\/parent-directory\.css\?v=20261202-directory-edit-1/);
   assert.match(html,/next-settings\.js\?v=20261202-contact-labels-1/);
   assert.equal((settings.match(/class="medsi-setting-tile/g)||[]).length,6);
   assert.match(settings,/id="medsiParentDirectoryCard" class="medsi-setting-tile/);
@@ -57,9 +57,13 @@ test('contact directory does not display persistent technical help',()=>{
 });
 
 test('directory groups complete child names, preserves every contact and avoids guessing missing surnames',()=>{
- const js=read('tutors/parent-directory.js');const start=js.indexOf('  const words='),end=js.indexOf('  function render(){');
+ const js=read('tutors/parent-directory.js');const start=js.indexOf('  const words='),end=js.indexOf('  function closeEditor(){');
  const api=new Function('norm',js.slice(start,end)+';return {childIdentity,groupContacts,parentLabel};')(v=>String(v||'').toLowerCase().replace(/ё/g,'е').trim());
- const records=[{entryId:'a',childName:'Лиза',childSurname:'Примерова',parentName:'Анна',phone:'79000000001'},{entryId:'b',childName:'Лиза Примерова',childSurname:'Примерова',parentName:'Павел Образцов',phone:'79000000002'},{entryId:'c',childName:'Лиза',childSurname:'',parentName:'Анна'},{entryId:'d',childName:'Лиза',childSurname:'',parentName:'Павел'},{entryId:'e',childName:'Лиза П.',childSurname:'Примерова',parentName:'Ирина'},{entryId:'f',childName:'Лиза',childSurname:'Другая',parentName:'Анна'}];
- const groups=api.groupContacts(records);assert.deepEqual(groups.map(g=>g.rows.map(r=>r.entryId)),[['a','b','e'],['c'],['d'],['f']]);assert.equal(groups[0].title,'Лиза Примерова');assert.equal(api.parentLabel(records[0],groups[0].surname),'Родитель Анна Примерова');assert.equal(api.parentLabel(records[1],groups[0].surname),'Родитель Павел Образцов');
- assert.doesNotMatch(js,/medsi-directory-family-hint|Фамилия ребёнка: /);assert.match(js,/canImport\)\{/);assert.match(read('parents/full-web.js'),/if\(!pLast\)\{err.textContent='Введите фамилию родителя.'/);
+ const records=[{entryId:'a',childName:'Лиза',childSurname:'Примерова',parentName:'Анна',relationship:'Мама',phone:'79000000001'},{entryId:'b',childName:'Лиза Примерова',childSurname:'Примерова',parentName:'Павел Образцов',relationship:'Дедушка',phone:'79000000002'},{entryId:'c',childName:'Лиза',childSurname:'',parentName:'Анна'},{entryId:'d',childName:'Лиза',childSurname:'',parentName:'Павел'},{entryId:'e',childName:'Лиза П.',childSurname:'Примерова',parentName:'Ирина'},{entryId:'f',childName:'Лиза',childSurname:'Другая',parentName:'Анна'}];
+ const groups=api.groupContacts(records);assert.deepEqual(groups.map(g=>g.rows.map(r=>r.entryId)),[['a','b','e'],['c'],['d'],['f']]);assert.equal(groups[0].title,'Лиза Примерова');assert.equal(api.parentLabel(records[0],groups[0].surname),'Мама Анна Примерова');assert.equal(api.parentLabel(records[1],groups[0].surname),'Дедушка Павел Образцов');
+ assert.doesNotMatch(js,/medsi-directory-family-hint|Фамилия ребёнка: /);assert.match(js,/const canEdit=!doctor&&!window\.MedsiStaffPreview/);assert.match(read('parents/full-web.js'),/if\(!pLast\)\{err.textContent='Введите фамилию родителя.'/);
+});
+
+test('contact name and phone open an editor; deletion is preserved and preview cannot edit',()=>{
+ const js=read('tutors/parent-directory.js');assert.match(js,/parent.onclick=\(\)=>openEditor\(row,'relationship'\)/);assert.match(js,/phone.onclick=\(\)=>openEditor\(row,'phone'\)/);assert.match(js,/name="relationship"/);assert.match(js,/name="childSurname"/);assert.match(js,/encodeURIComponent\(entryId\)\+'\/edit'/);assert.match(js,/remove.onclick=async/);
 });

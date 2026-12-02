@@ -1,5 +1,6 @@
 import {createCurrentChildLinkStore} from './current-child-link-store.mjs';
 import {effectiveParentRelationship} from './current-parent-relationship.mjs';
+import {syncArchivedRelationship} from './parent-directory.mjs';
 import {createCurrentReportBackfill} from './current-report-backfill.mjs';
 const PHONE=/^\d{10}$/;
 const ID=/^[A-Za-z0-9_-]{8,128}$/;
@@ -90,7 +91,7 @@ export function createCurrentEducatorRosterStore(sql,{now=()=>Date.now()}={}){
       const childId=validId(payload.childId),parentName=valid(payload.parentName,130);
       const relationship=valid(payload.relationship,50);
       return sql.begin({isolation:'serializableReadWrite',idempotent:true},async tx=>{
-        const [[p]]=await tx`SELECT parent_name,relationship,child_id
+        const [[p]]=await tx`SELECT parent_name,relationship,child_id,child_name,profile_generation
           FROM parent_profiles WHERE phone10=${phone10} FOR UPDATE`;
         if(!p||String(p.child_id)!==childId||
           name(p.parent_name)!==name(payload.expectedParentName)||
@@ -99,6 +100,8 @@ export function createCurrentEducatorRosterStore(sql,{now=()=>Date.now()}={}){
         await tx`UPDATE parent_profiles SET parent_name=${parentName},
           relationship=${relationship},updated_at=${BigInt(now())}
           WHERE phone10=${phone10}`;
+        const [[child]]=await tx`SELECT registered_first_name,surname FROM children WHERE child_id=${childId}`;
+        await syncArchivedRelationship(tx,{...p,...child,phone10},effectiveParentRelationship(relationship,parentName));
         return {ok:true,phone10};
       });
     }

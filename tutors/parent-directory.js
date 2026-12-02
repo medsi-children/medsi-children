@@ -2,6 +2,7 @@
   'use strict';
   if(document.getElementById('medsiParentDirectoryDialog'))return;
   const doctor=Boolean(window.MedsiDoctors)||!['educator','administrator'].includes(window.MedsiStaffRole||'educator');
+  const canEdit=!doctor&&!window.MedsiStaffPreview;
   const canImport=!window.MedsiStaffPreview&&window.MedsiStaffRole==='administrator'&&!doctor;
   const overlay=document.createElement('div');
   overlay.id='medsiParentDirectoryDialog';
@@ -28,6 +29,16 @@
         <p id="medsiDirectoryFeedback" role="status" class="medsi-directory-feedback"></p>
       </div>
       <div id="medsiDirectoryList" class="medsi-directory-list"></div>
+      <form class="medsi-directory-editor hidden" aria-label="Редактирование контакта">
+        <h3>Редактирование контакта</h3>
+        <label>Имя и фамилия родителя<input name="parentName" maxlength="160" autocomplete="off"></label>
+        <label>Родство<select name="relationship"></select></label>
+        <label>Телефон<input name="phone" type="tel" required autocomplete="off"></label>
+        <label>Имя ребёнка<input name="childName" maxlength="160" autocomplete="off"></label>
+        <label>Фамилия ребёнка<input name="childSurname" maxlength="160" autocomplete="off"></label>
+        <p class="medsi-directory-edit-status" role="status"></p>
+        <div class="medsi-directory-editor-buttons"><button type="button" class="medsi-directory-cancel">Отмена</button><button type="submit" class="medsi-directory-save">Сохранить</button></div>
+      </form>
     </section>`;
   document.body.appendChild(overlay);
   const id=name=>document.getElementById(name);
@@ -35,9 +46,10 @@
   const count=id('medsiDirectoryCount'),feedback=id('medsiDirectoryFeedback');
   const close=id('medsiDirectoryClose'),importButton=id('medsiDirectoryImport');
   const fileInput=id('medsiDirectoryFile');
-  let records=[],busy=false;
+  const editor=overlay.querySelector('.medsi-directory-editor'),controls=overlay.querySelector('.medsi-directory-controls'),editStatus=editor.querySelector('.medsi-directory-edit-status');
+  let records=[],busy=false,editing=null;
   const norm=v=>String(v??'').toLocaleLowerCase('ru-RU').replace(/ё/g,'е').trim();
-  function setBusy(v){busy=v;if(importButton)importButton.disabled=v;close.disabled=v&&!doctor}
+  function setBusy(v){busy=v;if(importButton)importButton.disabled=v;close.disabled=v&&!doctor;for(const el of editor.elements)el.disabled=v}
   async function request(path,{method='GET',body}={}){
     const session=await window.MedsiEducatorSession.get();
     if(!session?.token)throw new Error('Сначала войдите в панель воспитателя.');
@@ -77,14 +89,46 @@
   }
   function parentLabel(row,surname){
     const name=String(row.parentName||'').trim()||'Имя не указано';
-    return 'Родитель '+[name,words(row.parentName).length===1?surname:''].filter(Boolean).join(' ');
+    const role=String(row.relationship||'').trim();
+    return [role&&norm(role)!=='родитель'?role:'',name,words(row.parentName).length===1?surname:''].filter(Boolean).join(' ');
   }
+  function closeEditor(){
+    editing=null;editor.classList.add('hidden');controls.classList.remove('hidden');list.classList.remove('hidden');editStatus.textContent='';render();
+  }
+  function openEditor(row,focusField='parentName'){
+    if(!canEdit||busy)return;
+    const expected=Object.fromEntries(['parentName','childName','childSurname','phone','relationship'].map(key=>[key,String(row[key]||'')]));
+    editing={entryId:row.entryId,expected};
+    const fields=editor.elements;
+    fields.parentName.value=expected.parentName;
+    fields.phone.value='+'+expected.phone;
+    fields.childName.value=expected.childName;
+    fields.childSurname.value=expected.childSurname;
+    const roles=['Родитель','Мама','Папа','Бабушка','Дедушка','Тётя','Дядя','Сестра','Брат','Опекун','Законный представитель','Другой родственник'];
+    if(expected.relationship&&!roles.includes(expected.relationship))roles.push(expected.relationship);
+    fields.relationship.replaceChildren(...roles.map(role=>{const option=document.createElement('option');option.value=role;option.textContent=role==='Родитель'?'Автоматически':role;return option}));
+    fields.relationship.value=expected.relationship||'Родитель';
+    editStatus.textContent='';controls.classList.add('hidden');list.classList.add('hidden');editor.classList.remove('hidden');
+    fields[focusField]?.focus({preventScroll:true});
+  }
+  editor.querySelector('.medsi-directory-cancel').onclick=()=>{if(!busy)closeEditor()};
+  editor.onsubmit=async event=>{
+    event.preventDefault();if(!canEdit||busy||!editing)return;
+    const {entryId,expected}=editing,body={expected};
+    for(const key of ['parentName','childName','childSurname','phone','relationship'])body[key]=editor.elements[key].value.trim();
+    setBusy(true);editStatus.textContent='';
+    try{
+      const data=await request('/lab/admin/parent-directory/'+encodeURIComponent(entryId)+'/edit',{method:'POST',body});
+      records=records.map(row=>row.entryId===entryId?data.row:row);closeEditor();
+    }catch(error){editStatus.textContent=error.message}
+    finally{setBusy(false)}
+  };
   function render(){
     const value=norm(search.value),digits=value.replace(/\D/g,'');
     const phoneQuery=/^[+\d\s()\-]+$/.test(value)&&digits.length>0;
     const groups=groupContacts(records);
     const matched=groups.filter(group=>!value||group.rows.some(row=>
-      norm([group.title,row.childName,row.childSurname,row.parentName,row.phone].join(' ')).includes(value)||
+      norm([group.title,row.childName,row.childSurname,parentLabel(row,group.surname),row.phone].join(' ')).includes(value)||
       phoneQuery&&[row.phone,'8'+String(row.phone||'').slice(-10)].some(phone=>String(phone||'').replace(/\D/g,'').includes(digits))));
     count.textContent='Детей: '+groups.length+' · контактов: '+records.length+(value?' · найдено: '+matched.length:'');
     list.replaceChildren();
@@ -96,30 +140,17 @@
       group.rows.forEach(row=>{
         const contact=document.createElement('div');contact.className='medsi-directory-contact';
         const info=document.createElement('div');info.className='medsi-directory-info';
-        const parent=document.createElement('span');parent.className='medsi-directory-parent';parent.textContent=parentLabel(row,group.surname);
-        const phone=document.createElement('span');phone.className='medsi-directory-phone';phone.textContent='Телефон: +'+row.phone;
+        const parent=document.createElement(canEdit?'button':'span');parent.className='medsi-directory-parent';parent.textContent=parentLabel(row,group.surname);
+        if(canEdit){parent.type='button';parent.classList.add('medsi-directory-field-button');parent.setAttribute('aria-label','Изменить родство: '+parent.textContent);parent.onclick=()=>openEditor(row,'relationship')}
+        const phone=document.createElement(canEdit?'button':'span');phone.className='medsi-directory-phone';phone.textContent='Телефон: +'+row.phone;
+        if(canEdit){phone.type='button';phone.classList.add('medsi-directory-field-button');phone.onclick=()=>openEditor(row,'phone')}
         info.append(parent,phone);
         contact.append(info);card.append(contact);
-        if(doctor||window.MedsiStaffPreview)return;
+        if(!canEdit)return;
         const actions=document.createElement('div');actions.className='medsi-directory-actions';
-        if(canImport){
-          const edit=document.createElement('button');edit.type='button';edit.className='medsi-directory-remove medsi-directory-edit';edit.setAttribute('aria-label','Уточнить имя и фамилию родителя');edit.title='Уточнить имя и фамилию';
-          edit.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5 4 4M4 20l5-1L20 8a2.8 2.8 0 0 0-4-4L5 15z"/></svg>';
-          edit.onclick=async()=>{
-            if(busy)return;
-            const entered=window.prompt('Имя и фамилия родителя',row.parentName||'');if(entered===null)return;
-            const parentName=words(entered).join(' ');
-            if(parentName===row.parentName)return;
-            if(words(parentName).length<2||parentName.length>160){feedback.textContent='Укажите имя и фамилию родителя.';return;}
-            setBusy(true);feedback.textContent='Сохраняем…';
-            try{
-              await request('/lab/admin/parent-directory/'+encodeURIComponent(row.entryId)+'/name',{method:'POST',body:{parentName,expectedParentName:row.parentName||''}});
-              row.parentName=parentName;render();feedback.textContent='Имя и фамилия сохранены.';
-            }catch(error){feedback.textContent=error.message}
-            finally{setBusy(false)}
-          };
-          actions.append(edit);
-        }
+        const edit=document.createElement('button');edit.type='button';edit.className='medsi-directory-remove medsi-directory-edit';edit.setAttribute('aria-label','Редактировать контакт');edit.title='Редактировать контакт';
+        edit.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5 4 4M4 20l5-1L20 8a2.8 2.8 0 0 0-4-4L5 15z"/></svg>';
+        edit.onclick=()=>openEditor(row);actions.append(edit);
         const remove=document.createElement('button');remove.type='button';remove.className='medsi-directory-remove';
         remove.setAttribute('aria-label','Удалить запись из справочника контактов');
         remove.title='Удалить запись';
@@ -180,7 +211,7 @@
     }));
   }
   let returnToSettings=false;
-  const shut=()=>{if(busy&&!doctor)return;if(doctor&&overlay.contains(document.activeElement))document.activeElement.blur();overlay.classList.add('hidden');if(returnToSettings){id('tutorSettingsOpen')?.click();id('medsiParentDirectoryCard')?.focus({preventScroll:true})}else if(doctor)id('medsiParentDirectoryCard')?.focus({preventScroll:true})};
+  const shut=()=>{if(busy&&!doctor)return;if(editing){closeEditor();return;}if(doctor&&overlay.contains(document.activeElement))document.activeElement.blur();overlay.classList.add('hidden');if(returnToSettings){id('tutorSettingsOpen')?.click();id('medsiParentDirectoryCard')?.focus({preventScroll:true})}else if(doctor)id('medsiParentDirectoryCard')?.focus({preventScroll:true})};
   close.onclick=shut;
   overlay.addEventListener('click',event=>{if(event.target===overlay)shut()});
   overlay.addEventListener('keydown',event=>{if(event.key==='Escape')shut()});

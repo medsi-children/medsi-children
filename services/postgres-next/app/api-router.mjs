@@ -292,7 +292,8 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     return parentDirectory.list();
   }));
   router.post('/admin/parent-directory/import',run(async(req,res)=>{
-    const auth=await educator(req,res);if(!auth)return;
+    const auth=await staff(req,res);if(!auth)return;
+    if(auth.role!=='administrator')return res.status(403).json({ok:false,message:'Импорт доступен только администратору.'});
     if(rejectPreview(auth,res))return;
     return parentDirectory.importRows(req.body?.rows);
   }));

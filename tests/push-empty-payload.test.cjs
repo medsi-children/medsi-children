@@ -111,3 +111,13 @@ test('worker registration version is refreshed on both parent and educator scree
   assert.match(read('index.html'),/notify-client\.js\?v=20261129-staff-push-2/);
   assert.match(read('tutors.html'),/notify-client\.js\?v=20261129-staff-push-2/);
 });
+
+test('team push opens the authenticated team route and never focuses a staff preview',async()=>{
+ const source=fs.readFileSync(require('node:path').join(__dirname,'../sw.js'),'utf8'),listeners={},opened=[],focused=[];
+ const origin='https://example.test';
+ const self={location:{origin},registration:{scope:origin+'/team'},addEventListener:(name,fn)=>listeners[name]=fn};
+ const clients={matchAll:async()=>[{url:origin+'/team?staffPreview=1',focus:async()=>focused.push('preview')},{url:origin+'/tutors',focus:async()=>focused.push('educator')}],openWindow:async url=>opened.push(url)};
+ vm.runInNewContext(source,{self,clients,URL,Promise});
+ let done;listeners.notificationclick({notification:{close(){},data:{url:'/tutors'}},waitUntil:p=>done=p});await done;
+ assert.deepEqual(focused,[]);assert.deepEqual(opened,[origin+'/team']);
+});

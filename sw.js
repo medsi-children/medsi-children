@@ -110,7 +110,7 @@ self.addEventListener('notificationclick', event => {
   const scope = self.registration.scope ? new URL(self.registration.scope).pathname : '/';
   // Specialist subscriptions receive the existing staff chat stream, but a
   // notification must launch the panel whose worker received it.
-  if(target.origin===self.location.origin && /^\/tutors(?:\.html|\/)?$/.test(target.pathname) && ['/doctors','/psychology','/admin'].includes(scope))target.pathname=scope;
+  if(target.origin===self.location.origin && /^\/tutors(?:\.html|\/)?$/.test(target.pathname) && ['/team','/doctors','/psychology','/admin','/administrator'].includes(scope.replace(/\/$/,'')))target.pathname=scope.replace(/\/$/,'');
   const targetUrl = target.href;
   function normalizePanelPath(path) {
     const value = String(path || '/').replace(/\/$/,'').replace(/\.html$/,'') || '/';
@@ -128,8 +128,9 @@ self.addEventListener('notificationclick', event => {
     });
 
     for (const client of clientsList) {
-      const clientPath = normalizePanelPath(new URL(client.url || '/', self.location.origin).pathname);
-      if (clientPath === targetPath && 'focus' in client) {
+      const clientUrl=new URL(client.url || '/', self.location.origin);
+      const clientPath = normalizePanelPath(clientUrl.pathname);
+      if (clientUrl.origin===self.location.origin&&clientUrl.searchParams.get('staffPreview')!=='1'&&clientPath === targetPath && 'focus' in client) {
         await client.focus();
         return;
       }

@@ -68,9 +68,9 @@ export function createCurrentParentRegistrationService({sql,sessions,now=()=>Dat
       // create duplicates or overwrite the previously recorded details.
       // No child/parent FK: later discharge must not erase the archive.
       await tx`INSERT INTO parent_directory_archive
-        (entry_id,phone10,parent_name,child_name,child_surname,source,registered_at,created_at)
+        (entry_id,phone10,parent_name,child_name,child_surname,source,registered_at,created_at,relationship,linked_profile_generation)
         VALUES (${'registration_'+attemptId},${phone10},${parentName},${childName},
-          ${''},${'registration'},${null},${at})
+          ${''},${'registration'},${null},${at},${inferParentRelationship(parentName)},${attemptId})
         ON CONFLICT (phone10) DO NOTHING`;
       return {ok:true,duplicate:false};
     });

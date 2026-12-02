@@ -7,6 +7,8 @@ import {createCurrentParentRegistrationService} from '../app/current-parent-regi
 import {createCurrentReportPublisher} from '../app/current-report-publications.mjs';
 import {createCurrentParentReportReader} from '../app/current-parent-report-reader.mjs';
 import {createCurrentEducatorDashboardStore} from '../app/current-educator-dashboard.mjs';
+import {createCurrentEducatorRosterStore} from '../app/current-educator-roster.mjs';
+import {createParentDirectory} from '../app/parent-directory.mjs';
 import {createCurrentReportBackfill} from '../app/current-report-backfill.mjs';
 import {currentStaffPublications} from '../app/current-child-identity.mjs';
 import {planCurrentReport} from '../app/current-report-plan.mjs';
@@ -264,13 +266,36 @@ test('admission-free end-to-end: parent timing, two parents, namesakes, therapy 
     await publish('psychology',therapy,'ci_current_therapy0001');
     assert.equal((await reader.current(phoneC)).reports.find(r=>r.kind==='psychology').text,therapy);
 
+    // Existing staff corrections are backfilled once; later changes are atomic
+    // with roster edits and survive ordinary discharge.
+    await sql`UPDATE parent_profiles SET relationship=${'Бабушка'} WHERE phone10=${phoneA}`;
+    await sql`DELETE FROM migration_state WHERE stream_id=${'parent_directory_relationship_seed_v1'}`;
+    await ensureParentDirectoryArchive(sql);
+    const directory=createParentDirectory({sql,now});
+    const lookup=async phone=>(await directory.list()).rows.find(row=>row.phone==='7'+phone);
+    assert.equal((await lookup(phoneA)).relationship,'Бабушка');
+    const beforeEdit=await lookup(phoneA);
+    const edited=await directory.editContact(beforeEdit.entryId,{...beforeEdit,expected:beforeEdit,parentName:'Синтетический взрослый',phone:'89991000044',relationship:'Дедушка'});
+    assert.equal(edited.updated,true);assert.equal(edited.row.phone,'79991000044');
+    const [[activeBefore]]=await sql`SELECT phone10,relationship,parent_name FROM parent_profiles WHERE phone10=${phoneA}`;
+    assert.equal(activeBefore.relationship,'Дедушка');assert.equal(activeBefore.phone10,phoneA);
+    assert.equal(activeBefore.parent_name,'Синтетический родитель');
+    assert.equal((await directory.editContact(beforeEdit.entryId,{...beforeEdit,expected:beforeEdit,relationship:'Мама'})).updated,false);
+    const collision=await directory.editContact(edited.row.entryId,{...edited.row,expected:edited.row,phone:'7'+phoneB});
+    assert.equal(collision.duplicate,true);
+    await createCurrentEducatorRosterStore(sql,{now}).update({kind:'parent',phone10:phoneA,childId:firstProfile.child_id,
+      parentName:'Синтетический родитель',relationship:'Опекун',expectedParentName:'Синтетический родитель',expectedRelationship:'Дедушка'});
+    assert.equal((await lookup('9991000044')).relationship,'Опекун');
+    await ensureParentDirectoryArchive(sql);
+    assert.equal((await lookup('9991000044')).relationship,'Опекун');
     // Deletion is triggered by removing registered parent profiles only.
     await sql`DELETE FROM parent_profiles WHERE phone10=${phoneA}`;
     assert.equal(await sql.begin({isolation:'serializableReadWrite'},tx=>
       purgeCurrentRegisteredChild(tx,firstProfile.child_id,clock)),false);
     await sql`DELETE FROM parent_profiles WHERE phone10=${phoneB}`;
+    assert.equal((await lookup('9991000044')).relationship,'Опекун');
     const [archiveA]=await sql`SELECT entry_id FROM parent_directory_archive
-      WHERE phone10=${phoneA} AND source=${'registration'}`;
+      WHERE phone10=${'9991000044'} AND source=${'registration'}`;
     assert.equal(archiveA.length,1,
       'a removed active profile must leave its historical registration intact');
     assert.equal(await sql.begin({isolation:'serializableReadWrite'},tx=>

@@ -1,3 +1,6 @@
+import {effectiveParentRelationship} from './current-parent-relationship.mjs';
+import {syncArchivedRelationship} from './parent-directory.mjs';
+
 // One-time, additive compatibility update for the admission-free model.
 // Admission data is read only to rescue verified old report ownership before
 // retirement. Unknown assignments remain unassigned. This stage is idempotent.
@@ -81,6 +84,8 @@ export async function ensureParentDirectoryArchive(sql){
       parent_name TEXT NOT NULL,
       child_name TEXT NOT NULL,
       child_surname TEXT NOT NULL DEFAULT '',
+      relationship TEXT NOT NULL DEFAULT '',
+      linked_profile_generation TEXT NOT NULL DEFAULT '',
       source TEXT NOT NULL,
       registered_at BIGINT,
       created_at BIGINT NOT NULL
@@ -89,6 +94,8 @@ export async function ensureParentDirectoryArchive(sql){
     // Keep the oldest richer legacy row when available, otherwise the newest
     // registration. This migration only touches the independent archive.
     await tx`LOCK TABLE parent_directory_archive IN SHARE ROW EXCLUSIVE MODE`;
+    await tx`ALTER TABLE parent_directory_archive ADD COLUMN IF NOT EXISTS relationship TEXT NOT NULL DEFAULT ''`;
+    await tx`ALTER TABLE parent_directory_archive ADD COLUMN IF NOT EXISTS linked_profile_generation TEXT NOT NULL DEFAULT ''`;
     await tx`WITH ranked AS (
       SELECT entry_id, ROW_NUMBER() OVER (
         PARTITION BY phone10 ORDER BY
@@ -127,6 +134,19 @@ export async function ensureParentDirectoryArchive(sql){
         ON CONFLICT (phone10) DO NOTHING`;
       await tx`INSERT INTO migration_state (stream_id,cursor_value)
         VALUES (${marker},${'seeded'}) ON CONFLICT (stream_id) DO NOTHING`;
+    }
+    // Snapshot currently saved staff roles into existing contacts once.
+    // Never recreate intentionally removed contacts or touch historical-only rows.
+    const rolesMarker='parent_directory_relationship_seed_v1';
+    const [[rolesSeed]]=await tx`SELECT stream_id FROM migration_state WHERE stream_id=${rolesMarker}`;
+    if(!rolesSeed){
+      const [profiles]=await tx`SELECT p.phone10,p.parent_name,p.child_name,p.relationship,p.profile_generation,
+        c.registered_first_name,c.surname FROM parent_profiles p
+        LEFT JOIN children c ON c.child_id=p.child_id`;
+      for(const profile of profiles)await syncArchivedRelationship(tx,profile,
+        effectiveParentRelationship(profile.relationship,profile.parent_name));
+      await tx`INSERT INTO migration_state (stream_id,cursor_value)
+        VALUES (${rolesMarker},${'seeded'}) ON CONFLICT (stream_id) DO NOTHING`;
     }
     return {ok:true};
   });

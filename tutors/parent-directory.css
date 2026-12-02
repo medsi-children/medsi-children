@@ -35,3 +35,19 @@
 .medsi-directory-feedback:empty{display:none}
 #medsiDirectorySearch::placeholder{font-size:.84rem}
 @media(max-width:560px){.medsi-directory-entry{gap:9px}.medsi-directory-contact+.medsi-directory-contact{padding-top:9px}}
+
+.medsi-directory-panel .hidden{display:none!important}
+.medsi-directory-field-button{display:block;border:0;background:transparent;padding:0;text-align:left;font-family:inherit;line-height:1.45;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+.medsi-directory-field-button:focus-visible{outline:2px solid #16b8c0;outline-offset:3px;border-radius:4px}
+.medsi-directory-edit:hover{background:#e2f5f7;color:#16838b;border-color:#c1e9ed}
+.medsi-directory-editor{display:grid;gap:12px;overflow:auto;overscroll-behavior:contain;padding:4px 21px 21px;min-height:0}
+.medsi-directory-editor h3{margin:0 0 2px;color:#1599a4;font-size:1.05rem}
+.medsi-directory-editor label{display:grid;gap:5px;font-size:.81rem;font-weight:650;color:#63868a}
+.medsi-directory-editor input,.medsi-directory-editor select{box-sizing:border-box;min-width:0;width:100%;height:44px;padding:9px 12px;border:1px solid #bfe2e6;border-radius:12px;color:#315b62;background:#f7fcfd;font:inherit;font-size:16px}
+.medsi-directory-editor-buttons{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.medsi-directory-editor-buttons button{border:0;border-radius:12px;min-height:44px;font:inherit;font-weight:700;cursor:pointer}
+.medsi-directory-cancel{background:#edf5f6;color:#54757b}
+.medsi-directory-save{background:#2499a3;color:white}
+.medsi-directory-edit-status{margin:0;color:#a3485c;font-size:.85rem}
+.medsi-directory-edit-status:empty{display:none}
+@media(max-width:560px){.medsi-directory-editor{padding:4px 13px 15px}}

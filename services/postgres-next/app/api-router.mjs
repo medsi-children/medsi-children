@@ -304,6 +304,12 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     if(!result.updated)return res.status(409).json({ok:false,message:'Контакт изменился. Откройте справочник заново.'});
     return result;
   }));
+  router.post('/admin/parent-directory/:entryId/edit',run(async(req,res)=>{
+    const auth=await educator(req,res);if(!auth)return;
+    const result=await parentDirectory.editContact(req.params.entryId,req.body);
+    if(!result.updated)return res.status(409).json({ok:false,message:result.duplicate?'Этот номер уже есть в справочнике.':'Контакт изменился. Откройте справочник заново.'});
+    return result;
+  }));
   router.delete('/admin/parent-directory/:entryId',run(async(req,res)=>{
     const auth=await educator(req,res);if(!auth)return;
     if(rejectPreview(auth,res))return;

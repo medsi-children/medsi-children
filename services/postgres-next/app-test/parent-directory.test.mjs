@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createParentDirectory,validateParentDirectoryImport} from '../app/parent-directory.mjs';
+import {createParentDirectory,validateParentDirectoryImport,sameDirectoryChild,syncArchivedRelationship,validateDirectoryEdit} from '../app/parent-directory.mjs';
 
 function fixture(){
   const archive=new Map(),currentProfiles=new Set(['9000000001']);
@@ -86,4 +86,37 @@ test('parent surname is preserved from optional CSV column and administrator cor
  const stored=[...archive.values()][0];stored.source='registration';stored.child_name='Лиза Примерова';stored.child_surname='';
  row=(await service.list()).rows[0];assert.equal(row.childSurname,'Примерова');assert.equal(row.childName,'Лиза Примерова');
  stored.source='legacy_import';assert.equal((await service.list()).rows[0].childSurname,'');
+});
+
+test('historical relationship uses shared name inference while saved staff roles take priority',async()=>{
+ const {service,archive}=fixture();
+ await service.importRows([{...importData[0],parentName:'Элеонора Примерова'}, {...importData[1],parentName:'Павел Образцов'}]);
+ let rows=(await service.list()).rows;
+ assert.equal(rows.find(r=>r.phone==='79000000001').relationship,'Мама');
+ assert.equal(rows.find(r=>r.phone==='79000000002').relationship,'Папа');
+ const stored=[...archive.values()][0];stored.relationship='Бабушка';
+ assert.equal((await service.list()).rows.find(r=>r.phone==='79000000001').relationship,'Бабушка');
+});
+test('archive role sync never transfers a relationship to another child or recreates a deleted contact',async()=>{
+ const row={entry_id:'legacy_synthetic',phone10:'9000000001',child_name:'Лиза',child_surname:'Примерова',linked_profile_generation:''};
+ const profile={phone10:'9000000001',child_name:'Лиза Примерова',parent_name:'Анна',profile_generation:'reg_synthetic'};
+ assert.equal(sameDirectoryChild(row,profile),true);
+ assert.equal(sameDirectoryChild(row,{...profile,child_name:'Лиза Другая'}),false);
+ assert.equal(sameDirectoryChild({...row,child_surname:''},profile),false);
+ assert.equal(sameDirectoryChild({...row,child_surname:'',parent_name:'Анна'},profile),true);
+ assert.equal(sameDirectoryChild({...row,child_surname:'',parent_name:'Ирина'},profile),false);
+ let existing=[row],writes=[];
+ const tx=async(strings,...values)=>{if(strings[0].includes('SELECT'))return [existing];writes.push(values);return [[]];};
+ assert.equal(await syncArchivedRelationship(tx,profile,'Бабушка'),true);
+ assert.deepEqual(writes,[['Бабушка','reg_synthetic',row.entry_id]]);
+ assert.equal(await syncArchivedRelationship(tx,{...profile,child_name:'Лиза Другая'},'Мама'),false);
+ existing=[];assert.equal(await syncArchivedRelationship(tx,profile,'Мама'),false);
+ assert.equal(writes.length,1);
+});
+test('contact edit validates full revision and phone normalization',()=>{
+ const fields={parentName:'Анна Примерова',childName:'Лиза',childSurname:'Примерова',phone:'79000000001',relationship:'Бабушка'};
+ const body={...fields,expected:fields,phone:'8 (900) 000-00-02'};
+ assert.equal(validateDirectoryEdit(body).phone10,'9000000002');
+ assert.throws(()=>validateDirectoryEdit({...body,phone:'123'}),/phone/);
+ assert.throws(()=>validateDirectoryEdit({...body,expected:{}}),/revision/);
 });

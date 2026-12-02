@@ -489,6 +489,7 @@ test('historical parent directory import is administrator-only and preview sessi
   services.parentDirectory={
     list:async()=>{calls.push('list');return {ok:true,rows:[]}},
     importRows:async rows=>{calls.push('import');return {ok:true,total:rows.length,inserted:rows.length,skipped:0}},
+    editContact:async(id,body)=>{calls.push('edit');return {ok:true,updated:id==='legacy_synthetic_123'&&!!body.expected}},
     renameParent:async(id,body)=>{calls.push('rename');return {ok:true,updated:id==='legacy_synthetic_123'&&body.expectedParentName==='Анна'}},
     remove:async id=>{calls.push('remove');return {ok:true,deleted:id==='legacy_synthetic_123'}}
   };
@@ -514,7 +515,9 @@ test('historical parent directory import is administrator-only and preview sessi
     assert.equal((await req('/lab/admin/parent-directory/legacy_synthetic_123','synthetic-educator','DELETE')).status,200);
     for(const token of ['synthetic-parent','synthetic-preview','synthetic-educator','synthetic-doctor','synthetic-psychologist',''])assert.notEqual((await req('/lab/admin/parent-directory/legacy_synthetic_123/name',token,'POST',{parentName:'Анна Примерова',expectedParentName:'Анна'})).status,200);
     assert.equal((await req('/lab/admin/parent-directory/legacy_synthetic_123/name','synthetic-admin','POST',{parentName:'Анна Примерова',expectedParentName:'Анна'})).status,200);
-    assert.deepEqual(calls,['list','import','remove','rename']);
+    for(const token of ['synthetic-parent','synthetic-preview','synthetic-doctor','synthetic-psychologist',''])assert.notEqual((await req('/lab/admin/parent-directory/legacy_synthetic_123/edit',token,'POST',{expected:{}})).status,200);
+    for(const token of ['synthetic-educator','synthetic-admin'])assert.equal((await req('/lab/admin/parent-directory/legacy_synthetic_123/edit',token,'POST',{expected:{}})).status,200);
+    assert.deepEqual(calls,['list','import','remove','rename','edit','edit']);
   }finally{await new Promise(resolve=>server.close(resolve));}
 });
 

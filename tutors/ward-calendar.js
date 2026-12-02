@@ -195,7 +195,7 @@
         event.annual?'Каждый год':event.occurrenceStart!==event.occurrenceEnd?dateLabel(event.occurrenceStart)+' — '+dateLabel(event.occurrenceEnd):'Весь день'));
       if(event.description)info.append(node('p','ward-calendar-event-description',event.description));
       row.append(icon,info);
-      if(event.category!=='discharge'&&!previewing()){
+      if(event.category!=='discharge'&&event.source!=='group-therapy-disk'&&!previewing()){
         const editButton=button('ward-calendar-edit','',()=>edit(event));editButton.innerHTML=svg('<path d="m14 5 5 5M4 20l4-1 12-12-4-4L4 16Z"/>');editButton.setAttribute('aria-label','Изменить событие');
         row.append(editButton);
       }
@@ -431,7 +431,7 @@
       document.body.dataset.screen='screenChoose';openCalendar.focus({preventScroll:true});renderCard();void homeShift.invalidate();
     }
     function edit(event){
-      if(previewing()||form||manualBusy)return;
+      if(event?.source==='group-therapy-disk'||previewing()||form||manualBusy)return;
       const dialog=node('dialog','ward-calendar-editor');form=dialog;
       const editor=node('form');editor.append(node('h3','',event?'Изменить событие':'Новое событие'));
       const field=(name,input)=>{const label=node('label','',name);label.append(input);editor.append(label);return input};

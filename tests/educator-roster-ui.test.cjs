@@ -911,7 +911,7 @@ test('shared calendar exposes optional multiline event descriptions safely',()=>
  assert.match(css,/\.ward-calendar-event-description\{[^}]*white-space:pre-wrap/);
  for(const html of ['tutors.html','doctors.html']){
    assert.match(read(html),/ward-calendar\.css\?v=20261130-event-description-1/);
-   assert.match(read(html),/ward-calendar\.js\?v=20261202-contact-labels-1/);
+   assert.match(read(html),/ward-calendar\.js\?v=20261202-group-therapy-1/);
  }
 });
 

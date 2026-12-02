@@ -1570,3 +1570,67 @@ test('full registry name and short plan name in dated nested folder reconcile a 
  assert.equal(after.admission,'2026-11-27');assert.equal(after.discharge,'2026-12-18');
  assert.equal(readPlanDates(records.get(older)).discharge,'2026-10-18');
 });
+
+test('group therapy workbook recognizes yellow schedule cells across December and January, not green headings',async()=>{
+ const {readGroupTherapySchedule,isTherapyYellow}=await import('../app/group-therapy-schedule.mjs');
+ for(const color of ['FFFF00','FFF033','FFFFCC'])assert.equal(isTherapyYellow(color),true,color);
+ for(const color of ['FFFFFF','E2EFDA','00FF00','FF0000','BFBFBF','FF9900'])assert.equal(isTherapyYellow(color),false,color);
+ const bytes=therapyBook({'D6':2,'C7':3,'E8':4,'C13':2,'AG20':2});
+ const events=readGroupTherapySchedule(bytes);
+ assert.deepEqual(events.map(e=>[e.start,e.title]),[['2026-12-01','Групповая терапия: Специалист Б'],['2026-12-02','Групповая терапия: Специалист А'],['2026-12-03','Групповая терапия: Специалист В'],['2027-01-01','Групповая терапия: Специалист А']]);
+ assert.equal(events[0].description,'Сегодня Специалист Б ведёт групповую терапию');
+ assert.deepEqual(readGroupTherapySchedule(therapyBook({})),[]);
+ assert.throws(()=>readGroupTherapySchedule(bytes,{startYear:2027}),/scheduleDayInvalid/);
+ assert.throws(()=>readGroupTherapySchedule(therapyBook({},true)),/scheduleDayInvalid/);
+});
+function therapyBook(marks,broken=false){
+ const zip=new AdmZip(),ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+ const xml=(tag,content)=>'<'+tag+' xmlns="'+ns+'">'+content+'</'+tag+'>';
+ const add=(path,s)=>zip.addFile(path,Buffer.from(s));
+ add('xl/workbook.xml','<workbook xmlns="'+ns+'" xmlns:r="'+rel+'"><sheets><sheet name="Лист1" sheetId="1" r:id="rId1"/></sheets></workbook>');
+ add('xl/_rels/workbook.xml.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="'+rel+'/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
+ add('xl/styles.xml',xml('styleSheet','<fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE2EFDA"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF033"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFFCC"/></patternFill></fill></fills><cellXfs>'+[0,1,2,3,4].map(i=>'<xf fillId="'+i+'"/>').join('')+'</cellXfs>'));
+ const cells=new Map(),cell=(r,v,s=0)=>cells.set(r,'<c r="'+r+'" s="'+s+'" t="inlineStr"><is><t>'+v+'</t></is></c>'),col=n=>n<=26?String.fromCharCode(64+n):'A'+String.fromCharCode(64+n-26);
+ cell('A2','ГРАФИК ГРУПП');
+ const months='ДЕКАБРЬ ЯНВАРЬ ФЕВРАЛЬ МАРТ АПРЕЛЬ МАЙ ИЮНЬ ИЮЛЬ АВГУСТ СЕНТЯБРЬ ОКТЯБРЬ НОЯБРЬ'.split(' '),week='ВС ПН ВТ СР ЧТ ПТ СБ'.split(' ');
+ for(let i=0;i<12;i++){
+  const row=3+7*i,y=2026+(i?1:0),m=i||12;
+  cell('A'+row,months[i]);
+  for(let j=0;j<4;j++)cell('A'+(row+3+j),'Специалист '+['А','Б','В','Г'][j]);
+  for(let d=1;d<=new Date(Date.UTC(y,m,0)).getUTCDate();d++){
+   const c=col(d+2);cell(c+(row+1),week[new Date(Date.UTC(y,m-1,d)).getUTCDay()],1);cell(c+(row+2),String(broken&&i===0&&d===2?3:d),1);
+  }
+ }
+ for(const [r,s] of Object.entries(marks))cell(r,'',s);
+ add('xl/worksheets/sheet1.xml',xml('worksheet','<sheetData><row>'+[...cells.values()].join('')+'</row></sheetData>'));
+ return zip.toBuffer();
+}
+test('group therapy sync replaces imported snapshot, retains manual events and last good data on failure',{
+ skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT
+},async t=>{
+ const {createGroupTherapySchedule}=await import('../app/group-therapy-schedule.mjs');
+ const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),database:process.env.PGDATABASE||'postgres',max:2});
+ t.after(()=>pool.end());const sql=createPostgresSql(pool),id=randomUUID(),folder='disk:/делопроизводство',name='график групповых терапий.xlsx',path=folder+'/'+name;
+ let bytes=therapyBook({D6:2}),missing=false,clock=1;
+ const disk={list:async p=>{assert.equal(p,folder);return missing?[]:[{type:'file',name,path}]},stat:async p=>({sha256:hash(bytes)}),download:async p=>bytes};
+ const schedule=createGroupTherapySchedule({sql,disk,now:()=>clock++,logger:{warn(){}}});
+ const calendar=createWardCalendar(sql,{groupTherapy:schedule});
+ try{
+  await sql`DROP TABLE IF EXISTS ward_group_therapy_snapshot`;
+  await calendar.save({id,title:'Manual synthetic therapy',category:'therapy',start:'2026-12-02'},'educator');
+  assert.equal(await schedule.start(),true);
+  let events=(await calendar.list('2026-12')).events;
+  const imported=events.find(e=>e.source==='group-therapy-disk');assert.equal(imported.start,'2026-12-02');
+  assert.ok(events.some(e=>e.id===id));assert.equal(await schedule.sync(),true);
+  assert.equal((await calendar.list('2026-12')).events.filter(e=>e.source==='group-therapy-disk').length,1);
+  await assert.rejects(()=>calendar.remove({id:imported.id,revision:randomUUID()}),/INVALID_CALENDAR_EVENT/);
+  missing=true;assert.equal(await schedule.sync(),false);assert.equal((await calendar.list('2026-12')).events.filter(e=>e.source==='group-therapy-disk').length,1);
+  missing=false;bytes=therapyBook({},true);assert.equal(await schedule.sync(),false);
+  assert.equal((await calendar.list('2026-12')).events.filter(e=>e.source==='group-therapy-disk').length,1);
+  bytes=therapyBook({C13:3});assert.equal(await schedule.sync(),true);
+  assert.equal((await calendar.list('2026-12')).events.filter(e=>e.source==='group-therapy-disk').length,0);
+  assert.ok((await calendar.list('2026-12')).events.some(e=>e.id===id));
+  const restarted=createGroupTherapySchedule({sql,disk});assert.equal((await restarted.list('2027-01'))[0].start,'2027-01-01');
+  bytes=therapyBook({});assert.equal(await schedule.sync(),true);assert.deepEqual(await schedule.list('2027-01'),[]);
+ }finally{schedule.stop();await sql`DELETE FROM ward_calendar_events WHERE event_id=${id}`;await sql`DELETE FROM ward_group_therapy_snapshot WHERE source_id='group-therapy-disk'`;}
+});

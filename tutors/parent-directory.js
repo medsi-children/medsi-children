@@ -66,7 +66,7 @@
   const fullWord=value=>/^[\p{L}][\p{L}-]+$/u.test(value||'');
   function childIdentity(row){
     const parts=words(row.childName),surname=String(row.childSurname||'').trim();
-    if(!surname)return {title:parts.join(' ')||'Имя ребёнка не указано',surname:'',key:''};
+    if(!surname)return {title:parts.join(' ')||'Имя ребёнка не указано',firstName:parts.join(' '),surname:'',key:''};
     const last=parts[parts.length-1]||'';
     if(norm(last)===norm(surname))parts.pop();
     else if(parts.length>1&&norm(parts[0])===norm(surname))parts.shift();
@@ -76,7 +76,7 @@
     // Historical records have no persistent child ID. Only exact complete
     // names can be grouped; first names and initials alone are insufficient.
     const key=parts.length===1&&fullWord(first)&&fullWord(surname)?norm(first)+'\u0000'+norm(surname):'';
-    return {title,surname,key};
+    return {title,firstName:first,surname,key};
   }
   function groupContacts(rows){
     const groups=new Map();
@@ -102,7 +102,7 @@
     const fields=editor.elements;
     fields.parentName.value=expected.parentName;
     fields.phone.value='+'+expected.phone;
-    fields.childName.value=expected.childName;
+    fields.childName.value=childIdentity(row).firstName;
     fields.childSurname.value=expected.childSurname;
     const roles=['Родитель','Мама','Папа','Бабушка','Дедушка','Тётя','Дядя','Сестра','Брат','Опекун','Законный представитель','Другой родственник'];
     if(expected.relationship&&!roles.includes(expected.relationship))roles.push(expected.relationship);

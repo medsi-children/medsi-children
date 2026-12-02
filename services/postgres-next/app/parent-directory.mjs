@@ -43,12 +43,18 @@ export function sameDirectoryChild(row,profile){
   const generation=String(profile.profile_generation||'');
   if(generation&&(row.linked_profile_generation===generation||row.entry_id==='registration_'+generation))return true;
   const key=childKey(row.child_name,row.child_surname);
-  return Boolean(key&&[childKey(profile.child_name,''),childKey(profile.registered_first_name,profile.surname)].includes(key));
+  if(key)return [childKey(profile.child_name,''),childKey(profile.registered_first_name,profile.surname)].includes(key);
+  // In older imports a child may have only a given name. Accept that narrow
+  // case only with the same phone (checked by caller), child first name and
+  // parent first name. Never ignore an existing contradictory surname.
+  const first=identity(row.child_name),currentFirst=identity(profile.registered_first_name)||identity(profile.child_name).split(' ')[0];
+  const parentFirst=identity(row.parent_name).split(' ')[0];
+  return Boolean(!identity(row.child_surname)&&first&&!first.includes(' ')&&first===currentFirst&&parentFirst&&parentFirst===identity(profile.parent_name).split(' ')[0]);
 }
 export async function syncArchivedRelationship(tx,profile,relationship){
   if(!PHONE.test(String(profile.phone10||'')))return false;
   const generation=String(profile.profile_generation||'');
-  const [rows]=await tx`SELECT entry_id,child_name,child_surname,linked_profile_generation,phone10 FROM parent_directory_archive
+  const [rows]=await tx`SELECT entry_id,child_name,child_surname,linked_profile_generation,phone10,parent_name FROM parent_directory_archive
     WHERE phone10=${profile.phone10} OR (linked_profile_generation=${generation} AND linked_profile_generation<>'') FOR UPDATE`;
   const linked=generation?rows.filter(row=>row.linked_profile_generation===generation):[];
   if(linked.length>1)return false;

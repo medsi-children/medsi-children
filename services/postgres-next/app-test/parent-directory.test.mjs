@@ -103,6 +103,8 @@ test('archive role sync never transfers a relationship to another child or recre
  assert.equal(sameDirectoryChild(row,profile),true);
  assert.equal(sameDirectoryChild(row,{...profile,child_name:'Лиза Другая'}),false);
  assert.equal(sameDirectoryChild({...row,child_surname:''},profile),false);
+ assert.equal(sameDirectoryChild({...row,child_surname:'',parent_name:'Анна'},profile),true);
+ assert.equal(sameDirectoryChild({...row,child_surname:'',parent_name:'Ирина'},profile),false);
  let existing=[row],writes=[];
  const tx=async(strings,...values)=>{if(strings[0].includes('SELECT'))return [existing];writes.push(values);return [[]];};
  assert.equal(await syncArchivedRelationship(tx,profile,'Бабушка'),true);

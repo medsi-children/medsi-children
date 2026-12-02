@@ -48,7 +48,7 @@ test('an educator can edit an old placeholder profile using its displayed inferr
   const sql={begin:async(_options,callback)=>{
     const tx=async(strings,...values)=>{
       const query=strings.join('?').replace(/\s+/g,' ').trim();
-      if(query.startsWith('SELECT parent_name,relationship,child_id FROM parent_profiles'))return [[record]];
+      if(query.startsWith('SELECT parent_name,relationship,child_id,child_name,profile_generation FROM parent_profiles'))return [[record]];
       if(query.startsWith('UPDATE parent_profiles SET parent_name=')){
         writes.push(values);
         record.parent_name=values[0];record.relationship=values[1];

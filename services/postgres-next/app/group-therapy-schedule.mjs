@@ -22,7 +22,7 @@ function xml(zip,path,optional=false){
   const raw=entry.getData().toString('utf8');
   if(/<!DOCTYPE|<!ENTITY/i.test(raw))fail('scheduleXmlInvalid');
   let invalid=false;
-  const doc=new DOMParser({errorHandler:{warning:()=>{invalid=true},error:()=>{invalid=true},fatalError:()=>{invalid=true}}}).parseFromString(raw,'application/xml');
+  const doc=new DOMParser({onError:()=>{invalid=true}}).parseFromString(raw,'application/xml');
   if(invalid||!doc.documentElement)fail('scheduleXmlInvalid');
   return doc;
 }

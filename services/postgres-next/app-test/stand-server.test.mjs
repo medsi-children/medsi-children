@@ -474,12 +474,15 @@ test('push dispatch needs explicit opt-in plus a valid matching VAPID pair',()=>
   assert.equal(shouldDispatchPush({...enabled,MEDSI_NEXT_PUSH_DISPATCH_ENABLED:'0'}),false);
 });
 
-test('historical parent directory is educator-only and preview sessions cannot change it',async()=>{
+test('historical parent directory import is administrator-only and preview sessions cannot change it',async()=>{
   const services=fakeServices();
   const calls=[];
   services.sessions.verifyWorker=async token=>{
     if(token==='synthetic-parent')return {role:'parent',phone10:'9000000001'};
     if(token==='synthetic-educator')return {role:'educator',preview:false};
+    if(token==='synthetic-admin')return {role:'administrator',preview:false};
+    if(token==='synthetic-doctor')return {role:'doctor',preview:false};
+    if(token==='synthetic-psychologist')return {role:'psychologist',preview:false};
     if(token==='synthetic-preview')return {role:'educator',preview:true};
     return null;
   };
@@ -505,7 +508,8 @@ test('historical parent directory is educator-only and preview sessions cannot c
     }
     assert.deepEqual(calls,[]);
     assert.equal((await req('/lab/admin/parent-directory','synthetic-educator')).status,200);
-    assert.equal((await req('/lab/admin/parent-directory/import','synthetic-educator','POST',{rows:[{}]})).status,200);
+    for(const token of ['synthetic-educator','synthetic-doctor','synthetic-psychologist'])assert.equal((await req('/lab/admin/parent-directory/import',token,'POST',{rows:[{}]})).status,403);
+    assert.equal((await req('/lab/admin/parent-directory/import','synthetic-admin','POST',{rows:[{}]})).status,200);
     assert.equal((await req('/lab/admin/parent-directory/legacy_synthetic_123','synthetic-educator','DELETE')).status,200);
     assert.deepEqual(calls,['list','import','remove']);
   }finally{await new Promise(resolve=>server.close(resolve));}

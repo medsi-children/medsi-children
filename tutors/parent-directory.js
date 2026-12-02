@@ -2,6 +2,7 @@
   'use strict';
   if(document.getElementById('medsiParentDirectoryDialog'))return;
   const doctor=Boolean(window.MedsiDoctors)||!['educator','administrator'].includes(window.MedsiStaffRole||'educator');
+  const canImport=!window.MedsiStaffPreview&&window.MedsiStaffRole==='administrator'&&!doctor;
   const overlay=document.createElement('div');
   overlay.id='medsiParentDirectoryDialog';
   overlay.className='medsi-directory-overlay hidden';
@@ -21,10 +22,10 @@
         <input type="search" id="medsiDirectorySearch" placeholder="Поиск по ребёнку, родителю или телефону" aria-label="Поиск по справочнику контактов">
         <div class="medsi-directory-tools">
           <span id="medsiDirectoryCount" role="status">Загрузка записей…</span>
-          ${doctor?'':`<button type="button" id="medsiDirectoryImport" class="medsi-directory-import">Импорт CSV</button>
-          <input type="file" id="medsiDirectoryFile" accept=".csv,text/csv" class="hidden">`}
+          ${canImport?`<button type="button" id="medsiDirectoryImport" class="medsi-directory-import">Импорт CSV</button>
+          <input type="file" id="medsiDirectoryFile" accept=".csv,text/csv" class="hidden">`: ''}
         </div>
-        ${doctor?'':`<p class="medsi-directory-help">В справочнике сохраняются новые регистрации. Ранее сохранённые контакты можно импортировать из CSV один раз. Совпадающие номера автоматически объединяются: один телефон, одна запись.</p>`}
+        ${canImport?`<p class="medsi-directory-help">В справочнике сохраняются новые регистрации. Ранее сохранённые контакты можно импортировать из CSV один раз. Совпадающие номера автоматически объединяются: один телефон, одна запись.</p>`: ''}
         <p id="medsiDirectoryFeedback" role="status" class="medsi-directory-feedback"></p>
       </div>
       <div id="medsiDirectoryList" class="medsi-directory-list"></div>
@@ -140,7 +141,7 @@
   overlay.addEventListener('keydown',event=>{if(event.key==='Escape')shut()});
   search.addEventListener('input',render);
   if(importButton)importButton.onclick=()=>fileInput.click();
-  if(fileInput)fileInput.onchange=async()=>{
+  if(canImport&&fileInput)fileInput.onchange=async()=>{
     const file=fileInput.files?.[0];fileInput.value='';if(!file)return;
     try{
       if(file.size>500*1024)throw new Error('CSV слишком большой. Максимум 500 КБ.');

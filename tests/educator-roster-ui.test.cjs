@@ -629,7 +629,7 @@ test('shared staff login storage is separate from admin and background calls can
  assert.match(source,/const D1_KEY='medsi_d1_educator_session_v1'\+roleSuffix/);
  const fragment=source.slice(source.indexOf('  function requestFreshD1(){'),source.indexOf('  function scheduleD1Warm(){'));
  let calls=0,cleared=0,saved=0,resolve;
- const harness=new Function('callApi','clearAuth','showGate','extractD1','saveAuth',`const staffPreview=false;let authReady=false,tutorToken='',d1RefreshPromise=null; ${fragment};return {requestFreshD1,login(t){authReady=true;tutorToken=t},logout(){authReady=false;tutorToken=''}}`)(()=>{calls++;return new Promise(r=>resolve=r)},()=>cleared++,()=>{},r=>r.d1Session,()=>saved++);
+ const harness=new Function('callApi','clearAuth','showGate','extractD1','saveAuth',`const requireCurrentTeam=()=>{},checkTeamRole=()=>true;const staffPreview=false;let authReady=false,tutorToken='',d1RefreshPromise=null; ${fragment};return {requestFreshD1,login(t){authReady=true;tutorToken=t},logout(){authReady=false;tutorToken=''}}`)(()=>{calls++;return new Promise(r=>resolve=r)},()=>cleared++,()=>{},r=>r.d1Session,()=>saved++);
  await assert.rejects(harness.requestFreshD1(),/AUTH_REQUIRED/);assert.equal(calls,0);
  harness.login('old');const pending=harness.requestFreshD1();harness.login('new');resolve({ok:false});await assert.rejects(pending,/AUTH_CHANGED/);assert.equal(cleared,0);assert.equal(saved,0);
  const good=harness.requestFreshD1();resolve({ok:true,d1Session:{token:'role-token'}});assert.equal((await good).token,'role-token');assert.equal(saved,1);
@@ -977,11 +977,33 @@ test('parent QR close icon is symmetrically centered without font metrics',()=>{
 
 test('contact directory labels are consistent while existing navigation is preserved',()=>{
  const html=read('tutors.html'),legacy=read('doctors.html'),settings=read('tutors/next-settings.js'),directory=read('tutors/parent-directory.js'),calendar=read('tutors/ward-calendar.js'),css=read('tutors/home-card-concept-v4.css');
- for(const page of [html,legacy]){assert.match(page,/>Справочник контактов<\/span>/);assert.match(page,/>Контакты родителей всех детей, лежавших в клинике\.<\/span>/);assert.match(page,/>Телефоны<\/span>/);assert.match(page,/parent-directory\.js\?v=20261202-contact-labels-1/);assert.match(page,/home-card-concept-v4\.css\?v=20261202-contact-labels-1/);}
+ for(const page of [html,legacy]){assert.match(page,/>Справочник контактов<\/span>/);assert.match(page,/>Контакты родителей всех детей, лежавших в клинике\.<\/span>/);assert.match(page,/>Телефоны<\/span>/);assert.match(page,/parent-directory\.js\?v=20261202-role-safety-1/);assert.match(page,/home-card-concept-v4\.css\?v=20261202-contact-labels-1/);}
  assert.match(legacy,/>Контакты родителей текущих детей в стационаре\.<\/span>/);
  assert.match(settings,/>Справочник контактов<\/span>\s*<span class="medsi-tile-sub">Контакты родителей всех детей<\/span>/);
  assert.match(directory,/<h2 id="medsiDirectoryTitle">Справочник контактов<\/h2>/);assert.match(directory,/Контакты родителей всех детей, лежавших в клинике/);
  assert.match(directory,/MedsiDoctors.request\('\/parent-directory'\)/);assert.match(directory,/request\('\/lab\/admin\/parent-directory'\)/);
  assert.match(calendar,/directoryCard\?\.addEventListener\('click',\(\)=>window\.MedsiParentDirectory\?\.open\(\)\)/);
  assert.match(css,/\.menu-card-directory \.menu-card-title\{white-space:normal!important/);
+});
+
+test('unified session owns the role even on old educator launch URLs',()=>{
+ const html=read('tutors.html');
+ const script=html.match(/<script>\s*\(function\(\)\{\s*var route=[\s\S]*?<\/script>/)[0].replace(/^<script>|<\/script>$/g,'');
+ for(const path of ['/team','/tutors','/tutors.html'])for(const role of ['educator','administrator','doctor','psychologist']){
+  const window={},document={documentElement:{dataset:{}}};
+  new Function('window','document','location','localStorage','sessionStorage',script)(window,document,{pathname:path,search:''},{getItem:()=>JSON.stringify({role,token:'synthetic'})},{getItem:()=>null});
+  assert.equal(window.MedsiTeamRoute,true);assert.equal(window.MedsiStaffRole,role);
+ }
+});
+test('stale tab cannot overwrite or remove a newer unified login; mismatch uses verified server role',()=>{
+ const js=read('tutors/full-web.js');
+ const helper=js.slice(js.indexOf('  const validStaffRole='),js.indexOf('  function extractD1'));
+ let stored='old',reloads=0,cleared=0;
+ const make=()=>new Function('safeGet','safeSet','reload','clear','helper',`let authReady=true,tutorToken='token',d1Session={},teamSelection='old';const unified=true,staffRole='educator',educator=true,TEAM_KEY='key',location={reload},showGate=()=>{},setCheckingText=()=>{},clearAuth=clear;${helper};return {requireCurrentTeam,checkTeamRole,sessionMatches}`)(()=>stored,(_,value)=>stored=value,()=>reloads++,()=>cleared++,helper);
+ const api=make();
+ assert.equal(api.sessionMatches({staffRole:'doctor'}),false);assert.equal(api.sessionMatches({}),false);
+ stored='new';assert.throws(()=>api.requireCurrentTeam(),/AUTH_CHANGED/);assert.equal(stored,'new');assert.equal(reloads,1);
+ stored='old';assert.equal(make().checkTeamRole({staffRole:'administrator'}),false);assert.deepEqual(JSON.parse(stored),{role:'administrator',token:'token'});assert.equal(cleared,0);
+ assert.match(js,/if\(authStorageKey!==TEAM_KEY\|\|teamSelectionCurrent\(\)\)safeRemove\(authStorageKey\)/);
+ assert.match(js,/if\(unified\)\{authStorageKey=TEAM_KEY;\/\* Only explicit login/);
 });

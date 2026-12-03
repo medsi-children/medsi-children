@@ -225,6 +225,7 @@ test('doctor routes require authorization; doctor cookie cannot publish psychoth
   const login=await fetch(base+'/login',{method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({login:'test',password:'test-pass'})});
   assert.equal(login.status,200);
+  assert.match(login.headers.get('set-cookie'),/Max-Age=31536000(?:;|$)/);
   const cookie=login.headers.get('set-cookie').split(';')[0];
   const patientResponse=await fetch(base+'/patients',{headers:{cookie}});
   assert.equal(patientResponse.status,200);

@@ -1,7 +1,7 @@
 import permissions from '../../../tutors/staff-permissions.js';
 import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes,randomUUID,scrypt,timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
-import {verifyCompatibleWorkerSession,signCompatibleWorkerSession,configuredStaffRoles} from './session-auth.mjs';
+import {verifyCompatibleWorkerSession,signCompatibleWorkerSession,configuredStaffRoles,SESSION_YEAR_MS,SESSION_RENEW_WINDOW_MS} from './session-auth.mjs';
 
 const derive=promisify(scrypt),KEY='staff_team_auth_v1',DAY=86400000;
 const profiles=['educator','doctor','psychologist','director','administrator'];
@@ -55,7 +55,7 @@ export function wrapTeamSessions(base,{store,authEnv},env,{now=Date.now}={}){
   const reserveVersion=()=>validReserve(env)&&[authEnv.NEXT_TUTOR_PASSWORD,authEnv.NEXT_LEGACY_TUTOR_PASSWORD,authEnv.DOCTORS_PASSWORD,authEnv.PSYCHOLOGY_PASSWORD,authEnv.DIRECTOR_PASSWORD].every(p=>!p||!equal(p,env.ADMINISTRATOR_PASSWORD))?createHmac('sha256',secret).update(JSON.stringify(['team-reserve-v1',env.ADMINISTRATOR_LOGIN,env.ADMINISTRATOR_PASSWORD])).digest('base64url'):'';
   const legacyAllowed=async()=>Boolean((await store.read()).legacyEnabled);
   const issue=(profile,version)=>{
-    const role=profile==='reserve'?'administrator':roleOf(profile),expiresAt=now()+(role==='administrator'?DAY:30*DAY);
+    const role=profile==='reserve'?'administrator':roleOf(profile),expiresAt=now()+SESSION_YEAR_MS;
     const token=signCompatibleWorkerSession({role,phone10:'',exp:expiresAt,teamProfile:profile,teamVersion:version},secret);
     return {ok:true,token,d1Session:{token,expiresAt,staffRole:role,teamProfile:profile}};
   };
@@ -103,7 +103,15 @@ export function wrapTeamSessions(base,{store,authEnv},env,{now=Date.now}={}){
     return {role:claims.role,profile:claims.viewProfile,expiresAt:Number(claims.exp)};
   }
   const resume=claims=>({ok:true,d1Session:{token:null,expiresAt:Number(claims.exp),staffRole:claims.role,teamProfile:claims.teamProfile}});
-  const renewTeam=async token=>{const claims=await verifyTeamClaims(token);if(!claims)return {ok:false};const result=resume(claims);result.d1Session.token=token;return result};
+  const renewTeam=async token=>{
+    const claims=await verifyTeamClaims(token);if(!claims)return {ok:false};
+    // Validate the live credential generation BEFORE extending a signed login.
+    // Existing short sessions upgrade once; healthy yearly tokens are reused
+    // to avoid constant rotation and races across open tabs/devices.
+    if(Number(claims.exp)<=now()+SESSION_RENEW_WINDOW_MS)
+      return issue(claims.teamProfile,claims.teamVersion);
+    const result=resume(claims);result.d1Session.token=token;return result;
+  };
   const loginTeam=async(login,password,expectedRole)=>{
     if(!present(login)||!present(password)||login.length>100||password.length>256)return {ok:false,message:'Неверный логин или пароль.'};
     if((!expectedRole||expectedRole==='administrator')&&reserveVersion()&&equal(loginKey(login),loginKey(env.ADMINISTRATOR_LOGIN))&&equal(password,env.ADMINISTRATOR_PASSWORD))return issue('reserve',reserveVersion());
@@ -153,7 +161,9 @@ export function wrapTeamSessions(base,{store,authEnv},env,{now=Date.now}={}){
     return store.update(async s=>{
       if(profiles.some(p=>p!==profile&&loginKey(s.profiles[p]?.login)===loginKey(login)))throw Error('Invalid profile. Такой логин уже используется.');
       const old=s.profiles[profile];if(!passwordHash&&!old?.passwordHash)throw Error('Invalid profile. Введите пароль.');
-      s.profiles[profile]={login,passwordHash:passwordHash||old.passwordHash,enabled,version:randomUUID()};
+      const changed=!old||old.login!==login||old.enabled!==enabled||!!passwordHash;
+      s.profiles[profile]={login,passwordHash:passwordHash||old.passwordHash,enabled,
+        version:changed?randomUUID():old.version};
       return {ok:true};
     });
   }

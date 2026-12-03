@@ -130,7 +130,7 @@ test('regular staff share tutor credentials and a login token but receive role-s
  assert.deepEqual(configuredStaffRoles({...env,DOCTORS_ENABLED:'0'}),creds);
 });
 
-test('administrator requires unique strong credentials and expires after one day',async()=>{
+test('administrator requires unique strong credentials and expires after one year',async()=>{
  const env={NEXT_TUTOR_LOGIN:'tutor',NEXT_TUTOR_PASSWORD:'tutor-test-password',DOCTORS_LOGIN:'doctor',DOCTORS_PASSWORD:'doctor-test-password',PSYCHOLOGY_LOGIN:'psych',PSYCHOLOGY_PASSWORD:'psych-test-password',ADMINISTRATOR_LOGIN:'admin',ADMINISTRATOR_PASSWORD:'synthetic-admin-pass'};
  const creds=configuredStaffRoles(env);
  assert.ok(creds.administrator);
@@ -142,7 +142,12 @@ test('administrator requires unique strong credentials and expires after one day
  assert.equal(service.loginStaff('administrator','tutor',env.NEXT_TUTOR_PASSWORD).ok,false);
  const result=service.loginStaff('administrator',env.ADMINISTRATOR_LOGIN,env.ADMINISTRATOR_PASSWORD);
  assert.equal(result.ok,true);
- assert.equal(result.d1Session.expiresAt,now+86400000);
+ assert.equal(result.d1Session.expiresAt,now+365*86400000);
+ const claims=verifyCompatibleWorkerSession(result.token,secret,now);
+ const short=signCompatibleWorkerSession({...claims,exp:now+86400000},secret);
+ const upgraded=await service.renewStaff('administrator',short);
+ assert.equal(upgraded.d1Session.expiresAt,now+365*86400000);
+ assert.notEqual(upgraded.d1Session.token,short);
  assert.equal((await service.verifyWorker(result.token)).role,'administrator');
  assert.equal(service.verifyTutor(result.token),false);
  assert.equal((await service.renewStaff('doctor',result.token)).ok,false);
@@ -262,4 +267,59 @@ test('team migration preserves legacy sessions across removed environment variab
  const third=await make(env);assert.equal(await third.verifyTutor(old.token),false);
  assert.equal((await third.loginTutor(env.NEXT_TUTOR_LOGIN,env.NEXT_TUTOR_PASSWORD)).ok,false);
  assert.ok((await third.loginTeam(env.ADMINISTRATOR_LOGIN,env.ADMINISTRATOR_PASSWORD)).ok);
+});
+
+test('all managed roles get a year; short valid sessions upgrade without bypassing revocation',async()=>{
+ const DAY=86400000,YEAR=365*DAY;
+ let clock=Date.UTC(2026,11,3,12),stored=null;
+ const env={NEXT_SESSION_SECRET:secret,NEXT_TUTOR_LOGIN:'synthetic-legacy',NEXT_TUTOR_PASSWORD:'synthetic-legacy-password',NEXT_TUTOR_VERSION:'synthetic-v1',ADMINISTRATOR_LOGIN:'synthetic-reserve',ADMINISTRATOR_PASSWORD:'synthetic-reserve-password'};
+ const sql={async begin(_opts,fn){return fn(async(strings,...values)=>{
+  const q=strings.join('?');
+  if(q.includes('INSERT INTO migration_state')){stored??=values[1];return [[]]}
+  if(q.includes('SELECT cursor_value FROM migration_state'))return [[{cursor_value:stored}]];
+  if(q.includes('UPDATE migration_state SET cursor_value')){stored=values[0];return [[]]}
+  throw Error('Unexpected synthetic state query');
+ })}};
+ const prepared=await prepareTeamAuth(sql,env);
+ const base=createSessionService({sql:fakeDb(),secret,login:env.NEXT_TUTOR_LOGIN,password:env.NEXT_TUTOR_PASSWORD,tutorVersion:env.NEXT_TUTOR_VERSION,now:()=>clock});
+ const service=wrapTeamSessions(base,prepared,env,{now:()=>clock});
+ const reserve=await service.loginTeam(env.ADMINISTRATOR_LOGIN,env.ADMINISTRATOR_PASSWORD);
+ assert.equal(reserve.d1Session.expiresAt,clock+YEAR);
+ assert.equal(base.issueEducator().expiresAt,clock+YEAR);
+ const parent=await base.issueParent('9000000001');
+ assert.equal(parent.expiresAt,clock+YEAR);
+ assert.equal((await service.renewTeam(parent.token)).ok,false);
+ for(const profile of ['educator','doctor','psychologist','director','administrator']){
+  const account={profile,login:'synthetic-'+profile,password:'synthetic-password-'+profile,enabled:true};
+  await service.teamProfileSave(reserve.token,account);
+  const login=await service.loginTeam(account.login,account.password);
+  assert.equal(login.d1Session.expiresAt,clock+YEAR,profile);
+  const claims=await service.verifyWorker(login.token);
+  assert.equal(claims.teamProfile,profile);
+  assert.equal((await service.renewTeam(login.token)).d1Session.token,login.token,'healthy annual login should not rotate');
+  const short=signCompatibleWorkerSession({...claims,exp:clock+DAY},secret);
+  const upgraded=await service.renewTeam(short);
+  assert.equal(upgraded.ok,true);assert.equal(upgraded.d1Session.expiresAt,clock+YEAR);
+  assert.notEqual(upgraded.d1Session.token,short);
+  assert.equal((await service.verifyWorker(upgraded.d1Session.token)).teamProfile,profile);
+  clock+=2*DAY; // Simulates a Mac resuming after the old one-day deadline.
+  assert.equal(await service.verifyWorker(short),null);
+  assert.ok(await service.verifyWorker(upgraded.d1Session.token));
+  assert.equal((await service.renewTeam(short)).ok,false,'expired credentials must not revive');
+  await service.teamProfileSave(reserve.token,{profile,login:account.login,enabled:true});
+  assert.ok(await service.verifyWorker(upgraded.d1Session.token),'unchanged profile save must retain login');
+  await service.teamProfileSave(reserve.token,{...account,password:'synthetic-changed-password-'+profile});
+  assert.equal((await service.renewTeam(upgraded.d1Session.token)).ok,false,'password reset revokes renewal');
+  const changed=await service.loginTeam(account.login,'synthetic-changed-password-'+profile);
+  await service.teamProfileSave(reserve.token,{profile,login:account.login,enabled:false});
+  assert.equal((await service.renewTeam(changed.token)).ok,false,'disabled account stays disabled');
+ }
+ const valid=await service.verifyWorker(reserve.token);
+ const nearEnd=signCompatibleWorkerSession({...valid,exp:clock+DAY},secret);
+ const upgradedReserve=await service.renewTeam(nearEnd);
+ assert.equal(upgradedReserve.d1Session.expiresAt,clock+YEAR);
+ const forged=signCompatibleWorkerSession({...valid,exp:clock+DAY,teamVersion:'different-generation'},secret);
+ assert.equal((await service.renewTeam(forged)).ok,false);
+ const preview=await service.issueStaffPreview(reserve.token,'doctor');
+ assert.equal((await service.renewTeam(preview.token)).ok,false);
 });

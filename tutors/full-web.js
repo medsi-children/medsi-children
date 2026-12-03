@@ -12,6 +12,7 @@
   let d1Session=null;
   let d1RefreshPromise=null;
   let d1WarmTimer=null;
+  const SESSION_RENEW_WINDOW_MS=30*86400000;
   let overlay=null;
   let overlayCleanup=null;
   let parentsCache=[];
@@ -44,7 +45,38 @@
     clearAuth();if(unified)location.reload();else showGate(false);return false;
   }
   function extractD1(res){if(!res)return null;if(res.d1Session&&res.d1Session.token)return res.d1Session;if(res.session&&res.session.token)return res.session;if(res.token)return res;return null}
-  function saveAuth(token,session){tutorToken=String(token||'');if(tutorToken){if(unified){authStorageKey=TEAM_KEY;/* Only explicit login or verified role correction may update TEAM_KEY. */}else if(session?.teamProfile){authStorageKey=PROFILE_KEY;safeSet(PROFILE_KEY,tutorToken);}else{authStorageKey=staffRole==='doctor'&&!tutorToken.startsWith('tutor1.')?DIRECTOR_KEY:TUTOR_KEY;safeSet(authStorageKey,tutorToken);if(staffRole==='doctor'&&authStorageKey===TUTOR_KEY)safeRemove(DIRECTOR_KEY);}}if(session&&session.token){if(d1Session)Object.assign(d1Session,session);else d1Session={...session};safeSet(D1_KEY,JSON.stringify(d1Session))}}
+  function saveAuth(token,session){
+    const previous=String(token||'');
+    // Managed profiles and signed specialist logins use the renewed token
+    // as their primary login too. Legacy tutor1 credentials stay separate.
+    const next=session?.token&&(session.teamProfile||(!previous.startsWith('tutor1.')&&sessionMatches(session)))
+      ?String(session.token):previous;
+    if(unified){
+      authStorageKey=TEAM_KEY;
+      // Only a server-verified renewal of THIS selection may rotate storage.
+      // A late response cannot resurrect a logout or overwrite another role.
+      requireCurrentTeam();
+      if(next!==previous){
+        const selection=JSON.stringify({role:session.staffRole,token:next});
+        safeSet(TEAM_KEY,selection);
+        if(safeGet(TEAM_KEY)!==selection)throw Error('Не удалось сохранить вход.');
+        teamSelection=selection;
+      }
+    }
+    tutorToken=next;
+    if(tutorToken&&!unified){
+      if(session?.teamProfile){authStorageKey=PROFILE_KEY;safeSet(PROFILE_KEY,tutorToken);}
+      else{
+        authStorageKey=staffRole==='doctor'&&!tutorToken.startsWith('tutor1.')?DIRECTOR_KEY:TUTOR_KEY;
+        safeSet(authStorageKey,tutorToken);
+        if(staffRole==='doctor'&&authStorageKey===TUTOR_KEY)safeRemove(DIRECTOR_KEY);
+      }
+    }
+    if(session&&session.token){
+      if(d1Session)Object.assign(d1Session,session);else d1Session={...session};
+      safeSet(D1_KEY,JSON.stringify(d1Session));
+    }
+  }
   function clearAuth(){authReady=false;tutorToken='';d1Session=null;d1RefreshPromise=null;if(d1WarmTimer){clearTimeout(d1WarmTimer);d1WarmTimer=null}if(authRetryTimer){clearTimeout(authRetryTimer);authRetryTimer=null}if(authStorageKey!==TEAM_KEY||teamSelectionCurrent())safeRemove(authStorageKey);safeRemove(D1_KEY);window.MedsiEducatorPrewarm?.clear();window.MedsiOverlayFastCache?.clear();authStorageKey=TUTOR_KEY}
   function phone10(v){return String(v||'').replace(/\D+/g,'').slice(-10)}
   function displayPhone(v){const p=phone10(v);return p?'8'+p:''}
@@ -123,7 +155,7 @@
     d1WarmTimer=setTimeout(()=>{
       d1WarmTimer=null;
       const expiry=Number(d1Session&&d1Session.expiresAt||0);
-      if(d1Session&&expiry>Date.now()+10*60*1000)return;
+      if(d1Session&&expiry>Date.now()+SESSION_RENEW_WINDOW_MS)return;
       requestFreshD1().then(session=>{if(session){prewarmParents();refreshUnreadBadge()}}).catch(()=>{});
     },80);
   }
@@ -544,6 +576,18 @@
   window.medsiForgetCachedChatToken=()=>{safeRemove(D1_KEY);d1Session=null;return true};window.medsiLogoutTutor=async()=>{if(staffPreview){window.MedsiStaffPreviewExit?.();return;}try{await Promise.race([(async()=>{if(window.MedsiPush&&await MedsiPush.getEnabled())await MedsiPush.toggle()})(),new Promise(resolve=>setTimeout(resolve,1500))])}catch(_){}clearAuth();location.replace('/team')};if(unified&&!staffPreview){
     window.addEventListener?.('storage',event=>{if((event.key===TEAM_KEY||event.key===null)&&!teamSelectionCurrent())reloadChangedTeam()});
     window.addEventListener?.('pageshow',event=>{if(event.persisted&&!teamSelectionCurrent())reloadChangedTeam()});
+  }
+  function resumeSavedSession(){
+    if(staffPreview||document.hidden)return;
+    if(unified&&!teamSelectionCurrent()){reloadChangedTeam();return;}
+    if(authReady){scheduleD1Warm();return;}
+    if(!authBusy&&!authVerifyInFlight)void verifySaved();
+  }
+  if(!staffPreview){
+    document.addEventListener?.('visibilitychange',resumeSavedSession);
+    window.addEventListener?.('focus',resumeSavedSession);
+    window.addEventListener?.('pageshow',resumeSavedSession);
+    window.addEventListener?.('online',resumeSavedSession);
   }
   const launch=()=>{window.medsiTutorBootReady=true;verifySaved()};if(window.MedsiTutorBoot)window.MedsiTutorBoot.start(launch);else launch();
 })();

@@ -1005,7 +1005,7 @@ test('stale tab cannot overwrite or remove a newer unified login; mismatch uses 
  stored='new';assert.throws(()=>api.requireCurrentTeam(),/AUTH_CHANGED/);assert.equal(stored,'new');assert.equal(reloads,1);
  stored='old';assert.equal(make().checkTeamRole({staffRole:'administrator'}),false);assert.deepEqual(JSON.parse(stored),{role:'administrator',token:'token'});assert.equal(cleared,0);
  assert.match(js,/if\(authStorageKey!==TEAM_KEY\|\|teamSelectionCurrent\(\)\)safeRemove\(authStorageKey\)/);
- assert.match(js,/if\(unified\)\{authStorageKey=TEAM_KEY;\/\* Only explicit login/);
+ assert.match(js,/Only a server-verified renewal of THIS selection/);
 });
 
 test('calendar omits all-day captions while retaining annual and multi-day context',()=>{
@@ -1025,4 +1025,57 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
  assert.match(read('doctors/panel.js'),/id\('screenPatients'\)\.scrollTop=0/);
+});
+
+test('verified renewal persists the new unified login and late responses cannot resurrect a logout or another role',()=>{
+ const source=read('tutors/full-web.js');
+ const helpers=source.slice(source.indexOf('  const validStaffRole='),source.indexOf('  function clearAuth()'));
+ const initial=JSON.stringify({role:'administrator',token:'old-synthetic-token'});
+ function setup(){
+  const storage=new Map([['team',initial]]);let reloads=0;
+  const api=new Function('safeGet','safeSet','location',`
+    let tutorToken='old-synthetic-token',teamSelection=${JSON.stringify(initial)},authStorageKey='team',d1Session=null,authReady=true;
+    const unified=true,staffRole='administrator',educator=false,TEAM_KEY='team',PROFILE_KEY='profile',TUTOR_KEY='tutor',DIRECTOR_KEY='director',D1_KEY='d1';
+    const showGate=()=>{},setCheckingText=()=>{},clearAuth=()=>{};
+    ${helpers}
+    return {saveAuth,teamSelectionCurrent,state:()=>({tutorToken,teamSelection,d1Session})};
+  `)(k=>storage.get(k)||'',(k,v)=>storage.set(k,v),{reload:()=>reloads++});
+  return {api,storage,reloads:()=>reloads};
+ }
+ const session={token:'renewed-synthetic-token',staffRole:'administrator',teamProfile:'administrator',expiresAt:Date.now()+365*86400000};
+ const current=setup();current.api.saveAuth('old-synthetic-token',session);
+ assert.deepEqual(JSON.parse(current.storage.get('team')),{role:'administrator',token:session.token});
+ assert.equal(JSON.parse(current.storage.get('d1')).token,session.token);
+ assert.equal(current.api.state().tutorToken,session.token);assert.equal(current.api.teamSelectionCurrent(),true);
+ for(const replacement of [null,JSON.stringify({role:'doctor',token:'other-synthetic-token'})]){
+  const stale=setup();if(replacement===null)stale.storage.delete('team');else stale.storage.set('team',replacement);
+  assert.throws(()=>stale.api.saveAuth('old-synthetic-token',session),/AUTH_CHANGED/);
+  assert.equal(stale.storage.get('team'),replacement??undefined);
+  assert.equal(stale.storage.has('d1'),false);assert.equal(stale.reloads(),1);
+ }
+});
+
+test('Mac foreground recovery renews soon-expiring sessions and retains login on a temporary network failure',async()=>{
+ const source=read('tutors/full-web.js');
+ const resume=source.slice(source.indexOf('  function resumeSavedSession(){'),source.indexOf('  const launch=()=>'));
+ const listeners={},doc={hidden:false,addEventListener:(name,fn)=>listeners[name]=fn};let warms=0,checks=0,reloads=0;
+ const api=new Function('window','document','scheduleD1Warm','verifySaved','reloadChangedTeam',`
+   const staffPreview=false,unified=true;let authReady=true,authBusy=false,authVerifyInFlight=false,current=true;
+   const teamSelectionCurrent=()=>current;
+   ${resume}
+   return {ready:v=>authReady=v,current:v=>current=v};
+ `)({addEventListener:(name,fn)=>listeners[name]=fn},doc,()=>warms++,()=>checks++,()=>reloads++);
+ for(const event of ['focus','pageshow','online','visibilitychange'])listeners[event]();
+ assert.equal(warms,4);doc.hidden=true;listeners.visibilitychange();assert.equal(warms,4);
+ doc.hidden=false;api.ready(false);listeners.online();assert.equal(checks,1);
+ api.current(false);listeners.focus();assert.equal(reloads,1);
+ const refresh=source.slice(source.indexOf('  function requestFreshD1(){'),source.indexOf('  function scheduleD1Warm(){'));
+ let clears=0,saves=0;
+ const request=new Function('callApi','clearAuth','saveAuth',`
+   const staffPreview=false,requireCurrentTeam=()=>{},checkTeamRole=()=>true;
+   let authReady=true,tutorToken='saved-synthetic',d1RefreshPromise=null;
+   ${refresh};return requestFreshD1;
+ `)(async()=>{throw Error('temporary-network-failure')},()=>clears++,()=>saves++);
+ await assert.rejects(request(),/temporary-network-failure/);
+ assert.equal(clears,0);assert.equal(saves,0);
 });

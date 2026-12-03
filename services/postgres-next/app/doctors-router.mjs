@@ -2,12 +2,12 @@ import express from 'express';
 import {createHmac, timingSafeEqual} from 'node:crypto';
 import {createDoctorsRoster} from './doctors-roster.mjs';
 import {createWardCalendar} from './ward-calendar.mjs';
-import {isSpecialist} from './session-auth.mjs';
+import {isSpecialist,SESSION_YEAR_MS} from './session-auth.mjs';
 import permissions from '../../../tutors/staff-permissions.js';
 import {allowStaffPreviewDoctors} from './staff-preview-policy.mjs';
 
 const COOKIE = 'medsi_doctor';
-const SESSION_SECONDS = 30*86400;
+const SESSION_SECONDS = SESSION_YEAR_MS/1000;
 const fail = (res,status,message) => res.status(status).json({ok:false,message});
 function equal(a,b) {
   const first=Buffer.from(String(a)), second=Buffer.from(String(b));

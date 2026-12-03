@@ -1,6 +1,8 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 const ONE_DAY = 86400000;
+export const SESSION_YEAR_MS=365*ONE_DAY;
+export const SESSION_RENEW_WINDOW_MS=30*ONE_DAY;
 const PHONE = /^\d{10}$/;
 export const isSpecialist=role=>role==='doctor'||role==='psychologist'||role==='administrator';
 export const canManage=role=>role==='educator'||role==='administrator';
@@ -150,7 +152,7 @@ export function createSessionService({
     }
     return claims;
   };
-  const issueParent = async (phone10, expiry=now()+365*ONE_DAY, options={}) => {
+  const issueParent = async (phone10, expiry=now()+SESSION_YEAR_MS, options={}) => {
     if (!PHONE.test(phone10)) throw new Error('Invalid parent phone.');
     const profile=await loadParent(phone10);
     if (!profile) throw new Error('Parent profile is missing.');
@@ -161,7 +163,7 @@ export function createSessionService({
     return { token:signCompatibleWorkerSession(claims,secret),expiresAt:expiry };
   };
   const issueEducator = () => {
-    const expiry=now()+5*365*ONE_DAY;
+    const expiry=now()+SESSION_YEAR_MS;
     return {token:signCompatibleWorkerSession({role:'educator',phone10:'',exp:expiry},secret),expiresAt:expiry};
   };
   const verifyTutor = token =>
@@ -181,7 +183,7 @@ export function createSessionService({
   };
   const sharedRole=role=>role==='doctor'||role==='psychologist';
   const issueSpecialist=(role,account)=>{
-    const expiresAt=now()+(role==='administrator'?ONE_DAY:30*ONE_DAY);
+    const expiresAt=now()+SESSION_YEAR_MS;
     const token=signCompatibleWorkerSession({role,phone10:'',exp:expiresAt,staffVersion:staffVersion(role,account),...(account?{staffAccount:account}:{})},secret);
     return {token,expiresAt,staffRole:role};
   };
@@ -202,7 +204,8 @@ export function createSessionService({
     if(sharedRole(role)&&staffVersion(role)&&verifyTutor(token))return {ok:true,d1Session:issueSpecialist(role)};
     const claims=await verifyWorker(token);
     if(!isSpecialist(role)||claims?.role!==role)return {ok:false};
-    return {ok:true,d1Session:{token,expiresAt:Number(claims.exp),staffRole:role}};
+    return {ok:true,d1Session:Number(claims.exp)<=now()+SESSION_RENEW_WINDOW_MS
+      ?issueSpecialist(role,claims.staffAccount):{token,expiresAt:Number(claims.exp),staffRole:role}};
   };
   return {verifyWorker,issueParent,issueEducator,verifyTutor,loginTutor,renewTutor,loadParent,loginStaff,renewStaff};
 }

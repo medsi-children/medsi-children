@@ -154,7 +154,7 @@
       const card=document.createElement('button');card.className='chat-card'+(chat.hasUnread?' unread':'');card.type='button';card.dataset.phone=chat.phone||'';
       const cardTitle=document.createElement('div');cardTitle.className='chat-card-title';cardTitle.textContent=chat.childName||'Без имени ребёнка';
       if(staffRole==='educator'&&typeof chat.online==='boolean'){
-        const dot=document.createElement('span');dot.className='medsi-chat-presence'+(chat.online?' is-online':'');dot.setAttribute('role','img');dot.setAttribute('aria-label',chat.online?'Онлайн':'Не в сети');cardTitle.appendChild(dot);
+        const dot=document.createElement('span');dot.className='medsi-chat-presence'+(chat.online?' is-online':'');dot.dataset.presenceCheckedAt=String(Date.now());dot.setAttribute('role','img');dot.setAttribute('aria-label',chat.online?'Онлайн':'Не в сети');cardTitle.appendChild(dot);
       }
       const cardMeta=document.createElement('div');cardMeta.className='chat-card-meta';cardMeta.textContent=(chat.relationship||'Родитель')+' '+shortName(chat.parentName)+'\nТелефон: '+(chat.phone?displayPhone(chat.phone):'—');
       const last=document.createElement('div');last.className='chat-card-last '+(chat.lastSide==='educator'?'educator':'parent');last.textContent=preview(chat);

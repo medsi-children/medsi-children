@@ -11,29 +11,35 @@
 .educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled.is-send-mode>#chatReplySendBtn,
 .medsi-voice-enabled:not(.is-send-mode)>.medsi-voice-mic{visibility:visible;opacity:1;transform:scale(1)}
 @media(max-width:560px){#parentChatCompose.medsi-voice-enabled{grid-template-columns:42px minmax(0,1fr) 48px!important}}
-/* The legacy ID-based send/attach rules use !important. Override them at
-   higher specificity and switch out of grid while recording, so named
-   grid areas cannot create implicit rows or reserve an empty send column. */
-#parentChatCompose.medsi-voice-enabled.is-voice-active,
-.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled.is-voice-active{display:flex!important;flex-direction:row!important;align-items:center!important;gap:0!important;grid-template-columns:none!important;grid-template-areas:none!important}
-#parentChatCompose.medsi-voice-enabled.is-voice-active>:not(.medsi-voice-draft),
-.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled.is-voice-active>:not(.medsi-voice-draft){display:none!important}
-#parentChatCompose.medsi-voice-enabled.is-voice-active>.medsi-voice-draft:not([hidden]),
-.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled.is-voice-active>.medsi-voice-draft:not([hidden]){display:flex!important;flex:1 1 100%!important;width:100%!important;max-width:100%!important;margin:0!important;align-self:center!important}
-#parentChatCompose.medsi-voice-enabled.is-voice-active.is-voice-holding,
-.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled.is-voice-active.is-voice-holding{gap:7px!important}
-#parentChatCompose.medsi-voice-enabled.is-voice-active.is-voice-holding>.medsi-voice-mic:not([hidden]),
-.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled.is-voice-active.is-voice-holding>.medsi-voice-mic:not([hidden]){display:inline-flex!important;order:2;flex:0 0 48px!important;align-self:center!important;opacity:1!important;visibility:visible!important;pointer-events:none!important;transform:none!important}
-#parentChatCompose.medsi-voice-enabled.is-voice-active.is-voice-holding>.medsi-voice-draft:not([hidden]),
-.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled.is-voice-active.is-voice-holding>.medsi-voice-draft:not([hidden]){order:1;flex:1 1 0%!important;width:auto!important;min-width:0!important}
+/* Keep the grid and the microphone's action slot stable in every state.
+   The recording strip overlaps the normal controls instead of replacing
+   them with display:none, allowing the outgoing layer to animate too. */
+#parentChatCompose.medsi-voice-enabled,
+.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled{position:relative!important;display:grid!important;grid-template-rows:minmax(48px,auto)!important;isolation:isolate}
+#parentChatCompose.medsi-voice-enabled>.medsi-voice-ordinary,
+.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled>.medsi-voice-ordinary{transition:opacity .26s cubic-bezier(.22,.8,.24,1),transform .3s cubic-bezier(.22,.8,.24,1),visibility 0s linear!important;transform-origin:center bottom}
+#parentChatCompose.medsi-voice-enabled.is-voice-active>.medsi-voice-ordinary,
+.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled.is-voice-active>.medsi-voice-ordinary{opacity:0!important;transform:translateY(7px) scale(.96)!important;visibility:hidden!important;pointer-events:none!important;transition:opacity .2s ease,transform .28s cubic-bezier(.22,.8,.24,1),visibility 0s linear .2s!important}
+#parentChatCompose.medsi-voice-enabled>.medsi-voice-draft,
+.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled>.medsi-voice-draft{position:absolute!important;grid-column:1/-1!important;grid-row:1!important;inset:auto 0 0!important;z-index:2;display:flex!important;width:auto!important;max-width:none!important;margin:0!important;opacity:1;visibility:visible;transform:translateY(0) scale(1);transform-origin:center bottom;transition:opacity .26s cubic-bezier(.22,.8,.24,1),transform .32s cubic-bezier(.22,.8,.24,1),right .32s cubic-bezier(.22,.8,.24,1),visibility 0s linear!important}
+#parentChatCompose.medsi-voice-enabled>.medsi-voice-draft[data-layout="holding"],
+.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled>.medsi-voice-draft[data-layout="holding"]{right:55px!important}
+#parentChatCompose.medsi-voice-enabled>.medsi-voice-draft[hidden],
+.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled>.medsi-voice-draft[hidden]{display:flex!important;opacity:0!important;visibility:hidden!important;transform:translateY(7px) scale(.96)!important;pointer-events:none!important;transition:opacity .2s ease,transform .28s cubic-bezier(.22,.8,.24,1),visibility 0s linear .2s!important}
+#parentChatCompose.medsi-voice-enabled.is-voice-active:not(.is-voice-holding)>.medsi-voice-mic,
+.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled.is-voice-active:not(.is-voice-holding)>.medsi-voice-mic{opacity:0!important;visibility:hidden!important;pointer-events:none!important;transform:scale(.88)!important}
+#parentChatCompose.medsi-voice-enabled.is-voice-holding>.medsi-voice-mic:not([hidden]),
+.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled.is-voice-holding>.medsi-voice-mic:not([hidden]){z-index:3;opacity:1!important;visibility:visible!important;pointer-events:none!important;transform:none!important}
 html.medsi-voice-gesture,html.medsi-voice-gesture body,html.medsi-voice-gesture body *{user-select:none!important;-webkit-user-select:none!important;-webkit-touch-callout:none!important}
 .medsi-voice-enabled.is-voice-holding,.medsi-voice-enabled.is-voice-holding *{touch-action:none!important;user-select:none!important;-webkit-user-select:none!important;-webkit-touch-callout:none!important}
 .medsi-voice-mic{grid-area:send!important;align-self:end;width:48px;height:48px;min-width:48px;padding:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border:1.5px solid rgba(22,184,192,.35);border-radius:50%;background:#f7fdfd;color:#16aeb7;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
-.medsi-voice-mic svg,.medsi-voice-action svg,.medsi-voice-play svg{width:22px;height:22px;display:block;pointer-events:none}
+ .medsi-voice-mic svg,.medsi-voice-action svg,.medsi-voice-play svg{width:22px;height:22px;display:block;pointer-events:none}
+.medsi-voice-mic svg{transition:transform .32s cubic-bezier(.2,1.4,.4,1)}
+.medsi-voice-mic.is-voice-recording svg,.medsi-voice-mic.is-voice-connecting svg{transform:scale(1.13)}
 .medsi-voice-mic:disabled{opacity:.42;cursor:default}
 .medsi-voice-mic.is-voice-connecting,.medsi-voice-mic.is-voice-recording{background:#18bcc5;color:#fff;border-color:#18bcc5}
 .medsi-voice-enabled>.medsi-voice-mic{transition:opacity .16s ease,transform .16s ease,background-color .2s ease,color .2s ease,border-color .2s ease!important}
-.medsi-voice-mic.is-voice-recording{animation:medsiMicPulse 1.45s ease-out infinite}
+ .medsi-voice-mic.is-voice-recording{animation:medsiMicPulse 1.45s ease-out infinite}
 @keyframes medsiMicPulse{0%{box-shadow:0 0 0 0 rgba(24,188,197,.32)}75%,100%{box-shadow:0 0 0 10px rgba(24,188,197,0)}}
 @media(prefers-reduced-motion:reduce){.medsi-voice-mic.is-voice-recording{animation:none}}
 .medsi-voice-mic:active:not(:disabled){background:#e1f4f4;transform:scale(.94)}
@@ -47,7 +53,7 @@ html.medsi-voice-gesture,html.medsi-voice-gesture body,html.medsi-voice-gesture 
 /* The internal sending state restores the normal composer; only a genuine
    failure brings the recorded draft back. Keep the row height stable. */
 .medsi-voice-enabled.is-voice-pending>.medsi-voice-mic{opacity:.72;pointer-events:none}
-.medsi-voice-enabled.is-voice-pending .medsi-voice-draft{display:none!important}
+/* Pending upload uses the normal composer; the previous layer fades out. */
 .medsi-voice-preview{flex:1;min-width:0}
 .medsi-voice-actions{display:flex;align-items:center;gap:5px;flex:0 0 auto}
 .medsi-voice-action{display:inline-flex;align-items:center;justify-content:center;flex:0 0 36px;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;color:#56949a;cursor:pointer}
@@ -71,9 +77,9 @@ html.medsi-voice-gesture,html.medsi-voice-gesture body,html.medsi-voice-gesture 
 .medsi-voice-preview .medsi-voice-play svg{width:19px;height:19px}
 .medsi-voice-preview .medsi-voice-timeline{height:24px}
 .medsi-voice-preview .medsi-voice-wave i{max-height:22px}
-.medsi-voice-audio,.medsi-voice-mic[hidden],.medsi-voice-draft[hidden],.medsi-voice-draft [hidden],.medsi-voice-player [hidden]{display:none!important}
+ .medsi-voice-audio,.medsi-voice-mic[hidden],.medsi-voice-draft [hidden],.medsi-voice-player [hidden]{display:none!important}
 .medsi-voice-action:focus-visible,.medsi-voice-play:focus-visible,.medsi-voice-mic:focus-visible{outline:2px solid #269da6;outline-offset:3px}
-@media(prefers-reduced-motion:reduce){.medsi-voice-draft[data-mode="recording"] .medsi-voice-status::before{animation:none}.medsi-voice-enabled>*{transition:none!important}}
+@media(prefers-reduced-motion:reduce){.medsi-voice-draft[data-mode="recording"] .medsi-voice-status::before{animation:none} .medsi-voice-enabled>*,.medsi-voice-mic svg{transition:none!important}}
 .medsi-media-retry{box-sizing:border-box;width:100%;margin:7px 0;padding:10px 12px;border:1px solid rgba(22,184,192,.25);border-radius:15px;background:#f4fbfb;color:#285a62;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .medsi-media-retry button{border:1px solid rgba(22,184,192,.25);border-radius:12px;padding:8px 12px;background:#fff;color:#28737a;font:inherit;font-size:.85rem;font-weight:700;cursor:pointer}
 .medsi-media-retry button:disabled{opacity:.5}

@@ -4,10 +4,11 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'..','chat-overlay/voice-composer.js'),'utf8');
-function setup({delayed=false,slowSend=false}={}){
+function setup({delayed=false,slowSend=false,ordinaryControls=false}={}){
   const events=new Map(),windowEvents=new Map(),calls=[],errors=[],tracks={stops:0};let hasText=false;
   function el(){const handlers=new Map(),attrs={},classes=new Set();return {children:[],style:{},dataset:{},attrs,handlers,paused:true,duration:2,currentTime:0,classList:{add(...v){v.forEach(x=>classes.add(x))},remove(...v){v.forEach(x=>classes.delete(x))},toggle(v,on){if(on)classes.add(v);else classes.delete(v)},contains(v){return classes.has(v)}},setAttribute(k,v){attrs[k]=v},addEventListener(k,f){handlers.set(k,f)},append(...a){this.children.push(...a)},appendChild(a){this.append(a)},replaceChildren(){this.children=[]},remove(){},load(){},play(){this.paused=false;handlers.get('play')?.();return Promise.resolve()},pause(){this.paused=true;handlers.get('pause')?.()}}}
   const composer=el(),window={PointerEvent:function(){},addEventListener(k,f){windowEvents.set(k,f)},removeEventListener(k){windowEvents.delete(k)}},document={hidden:false,createElement:el,addEventListener(k,f){events.set(k,f)},removeEventListener(){}};
+  if(ordinaryControls){composer.append(el(),el(),el());}
   let context={profile:'synthetic'},resolvePermission,resolveSend,reject=true;
   const stream={getTracks:()=>[{stop(){tracks.stops++}}]};
   class MediaRecorder{
@@ -50,19 +51,19 @@ test('compact custom player uses real duration, seek, play/pause and exclusive p
   audio.handlers.get('error')();assert.equal(toggle.attrs['aria-label'],'Повторить воспроизведение');toggle.onclick();assert.equal(audio.paused,false);
 });
 
-test('voice mode replaces the entire original composer in both panels, including ID-styled send controls',()=>{
+test('recording and ordinary layers share a stable grid, with reversible CSS transitions',()=>{
   const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
   const css=read('chat-overlay/voice-composer.css');
-  const active=['#parentChatCompose.medsi-voice-enabled.is-voice-active','.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled.is-voice-active'];
+  const active=['#parentChatCompose.medsi-voice-enabled','.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled'];
   for(const scope of active){
-    assert.ok(css.includes(scope+'{display:flex!important')||css.includes(scope+','));
-    assert.ok(css.includes(scope+'>:not(.medsi-voice-draft)'));
-    assert.ok(css.includes(scope+'>.medsi-voice-draft:not([hidden])'));
+    assert.ok(css.includes(scope+'.is-voice-active>.medsi-voice-ordinary'));
+    assert.ok(css.includes(scope+'>.medsi-voice-draft[hidden]'));
+    assert.ok(css.includes(scope+'>.medsi-voice-draft[data-layout="holding"]'));
   }
-  assert.match(css,/>:not\(\.medsi-voice-draft\)\{display:none!important\}/);
-  assert.match(css,/\.medsi-voice-draft:not\(\[hidden\]\)\{display:flex!important;flex:1 1 100%!important;width:100%!important/);
-  assert.match(css,/grid-template-columns:none!important;grid-template-areas:none!important/);
-  for(const page of ['index.html','tutors.html'])assert.ok(read(page).includes('voice-composer.css?v=20261206-fluid-1'));
+  assert.match(css,/grid-template-rows:minmax\(48px,auto\)!important/);
+  assert.match(css,/\.medsi-voice-draft\[hidden\]\{display:flex!important;opacity:0!important;visibility:hidden!important/);
+  assert.match(css,/visibility 0s linear \.2s!important/);
+  for(const page of ['index.html','tutors.html'])assert.ok(read(page).includes('voice-composer.css?v=20261206-layer-motion-1'));
 });
 
 test('holding microphone keeps the original mic visible and sends on release, short tap retains manual review',async()=>{
@@ -137,4 +138,22 @@ test('new message animation is limited to appended rows, not optimistic confirma
     assert.equal(run().quiet,false);assert.equal(run({pending:true}).quiet,true);assert.equal(run({resync:true}).quiet,true);assert.equal(run({stick:false}).quiet,true);assert.equal(run({row:{timestamp:50}}).quiet,true);
   }
   assert.match(read('chat-overlay/chat-motion-ui.css'),/@keyframes medsiMessageArrive/);
+});
+
+test('holding and release crossfade the same elements and deactivate only hidden controls',async()=>{
+  const h=setup({slowSend:true,ordinaryControls:true});
+  const [attach,input,send,mic,panel]=h.composer.children;
+  assert.equal(panel.hidden,true);assert.equal(panel.inert,true);
+  assert.equal(attach.inert,false);assert.equal(input.inert,false);
+  const ev=timeStamp=>({pointerId:1,isPrimary:true,button:0,timeStamp,preventDefault(){}});
+  mic.handlers.get('pointerdown')(ev(0));await flush();
+  assert.equal(panel.hidden,false);assert.equal(panel.inert,false);
+  assert.equal(panel.dataset.layout,'holding');
+  assert.equal(attach.inert,true);assert.equal(input.inert,true);assert.equal(send.inert,true);
+  h.windowEvents.get('pointerup')(ev(800));await flush();
+  assert.equal(panel.hidden,true);assert.equal(panel.inert,true);
+  assert.equal(panel.dataset.layout,'holding');
+  assert.equal(input.inert,false);assert.equal(h.composer.children[3],mic);
+  assert.equal(h.calls.length,1);h.success();await flush();
+  assert.equal(panel.dataset.mode,'idle');
 });

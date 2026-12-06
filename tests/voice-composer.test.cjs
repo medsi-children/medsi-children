@@ -5,9 +5,9 @@ const path=require('node:path');
 const vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'..','chat-overlay/voice-composer.js'),'utf8');
 function setup({delayed=false}={}){
-  const events=new Map(),calls=[],errors=[],tracks={stops:0};
-  function el(){const handlers=new Map(),attrs={};return {children:[],style:{},dataset:{},attrs,handlers,paused:true,duration:2,currentTime:0,classList:{add(){},remove(){},toggle(){}},setAttribute(k,v){attrs[k]=v},addEventListener(k,f){handlers.set(k,f)},append(...a){this.children.push(...a)},appendChild(a){this.append(a)},replaceChildren(){this.children=[]},remove(){},load(){},play(){this.paused=false;handlers.get('play')?.();return Promise.resolve()},pause(){this.paused=true;handlers.get('pause')?.()}}}
-  const composer=el(),window={addEventListener(){},removeEventListener(){}},document={hidden:false,createElement:el,addEventListener(k,f){events.set(k,f)},removeEventListener(){}};
+  const events=new Map(),windowEvents=new Map(),calls=[],errors=[],tracks={stops:0};let hasText=false;
+  function el(){const handlers=new Map(),attrs={},classes=new Set();return {children:[],style:{},dataset:{},attrs,handlers,paused:true,duration:2,currentTime:0,classList:{add(...v){v.forEach(x=>classes.add(x))},remove(...v){v.forEach(x=>classes.delete(x))},toggle(v,on){if(on)classes.add(v);else classes.delete(v)},contains(v){return classes.has(v)}},setAttribute(k,v){attrs[k]=v},addEventListener(k,f){handlers.set(k,f)},append(...a){this.children.push(...a)},appendChild(a){this.append(a)},replaceChildren(){this.children=[]},remove(){},load(){},play(){this.paused=false;handlers.get('play')?.();return Promise.resolve()},pause(){this.paused=true;handlers.get('pause')?.()}}}
+  const composer=el(),window={PointerEvent:function(){},addEventListener(k,f){windowEvents.set(k,f)},removeEventListener(k){windowEvents.delete(k)}},document={hidden:false,createElement:el,addEventListener(k,f){events.set(k,f)},removeEventListener(){}};
   let context={profile:'synthetic'},resolvePermission,reject=true;
   const stream={getTracks:()=>[{stop(){tracks.stops++}}]};
   class MediaRecorder{
@@ -18,8 +18,8 @@ function setup({delayed=false}={}){
   }
   class File{constructor(chunks,name,opts){this.size=chunks.reduce((n,c)=>n+c.size,0);this.name=name;this.type=opts.type}}
   vm.runInNewContext(source,{window,document,MediaRecorder,File,navigator:{mediaDevices:{getUserMedia:()=>delayed?new Promise(r=>{resolvePermission=()=>r(stream)}):Promise.resolve(stream)}},URL:{createObjectURL:()=> 'blob:synthetic',revokeObjectURL(){}},setInterval:()=>1,clearInterval(){},crypto:{randomUUID:()=> 'voice-test-id'}});
-  const widget=window.MedsiVoiceComposer.mount({composer,getContext:()=>context,canStart:()=>true,onError:e=>errors.push(e),send:async(file,id,c)=>{calls.push({file,id,c});if(reject)throw Error('synthetic failure')}});
-  return {api:window.MedsiVoiceComposer,widget,composer,calls,errors,tracks,events,document,allow:()=>resolvePermission?.(),success:()=>{reject=false},switchProfile:()=>{context={profile:'other'}}};
+  const widget=window.MedsiVoiceComposer.mount({composer,hasContent:()=>hasText,getContext:()=>context,canStart:()=>true,onError:e=>errors.push(e),send:async(file,id,c)=>{calls.push({file,id,c});if(reject)throw Error('synthetic failure')}});
+  return {api:window.MedsiVoiceComposer,widget,composer,calls,errors,tracks,events,document,windowEvents,setText(v){hasText=v;widget.sync()},allow:()=>resolvePermission?.(),success:()=>{reject=false},switchProfile:()=>{context={profile:'other'}}};
 }
 const flush=()=>new Promise(r=>setImmediate(r));
 test('voice is reviewed before upload, releases microphone and retries same file and id',async()=>{
@@ -62,5 +62,29 @@ test('voice mode replaces the entire original composer in both panels, including
   assert.match(css,/>:not\(\.medsi-voice-draft\)\{display:none!important\}/);
   assert.match(css,/\.medsi-voice-draft:not\(\[hidden\]\)\{display:flex!important;flex:1 1 100%!important;width:100%!important/);
   assert.match(css,/grid-template-columns:none!important;grid-template-areas:none!important/);
-  for(const page of ['index.html','tutors.html'])assert.ok(read(page).includes('voice-composer.css?v=20261206-single-row-1'));
+  for(const page of ['index.html','tutors.html'])assert.ok(read(page).includes('voice-composer.css?v=20261206-shared-action-1'));
+});
+
+test('holding microphone finishes on release, short tap still allows manual stop and no implicit send',async()=>{
+  const h=setup(),mic=h.composer.children[0],panel=h.composer.children[1],stop=panel.children[2].children[1];
+  const ev=(timeStamp)=>({pointerId:1,isPrimary:true,button:0,timeStamp,preventDefault(){}});
+  mic.handlers.get('pointerdown')(ev(100));await flush();
+  assert.equal(panel.dataset.mode,'recording');
+  h.windowEvents.get('pointerup')(ev(800));
+  assert.equal(panel.dataset.mode,'review');assert.equal(h.tracks.stops,1);assert.equal(h.calls.length,0);
+  h.widget.reset();mic.handlers.get('pointerdown')(ev(1000));await flush();h.windowEvents.get('pointerup')(ev(1100));
+  assert.equal(panel.dataset.mode,'recording');stop.onclick();assert.equal(panel.dataset.mode,'review');
+  h.widget.dispose();
+});
+test('release during slow permission request does not start a forgotten recording',async()=>{
+  const h=setup({delayed:true}),mic=h.composer.children[0];
+  const ev=timeStamp=>({pointerId:1,isPrimary:true,button:0,timeStamp,preventDefault(){}});
+  mic.handlers.get('pointerdown')(ev(0));h.windowEvents.get('pointerup')(ev(500));h.allow();await flush();
+  assert.equal(h.widget.hasDraft(),false);assert.equal(h.tracks.stops,1);assert.equal(h.calls.length,0);
+});
+test('text and attachments reserve the shared action for send, empty input restores mic',()=>{
+  const h=setup(),mic=h.composer.children[0];assert.equal(h.composer.classList.contains('is-send-mode'),false);
+  h.setText(true);assert.equal(h.composer.classList.contains('is-send-mode'),true);assert.equal(mic.disabled,true);
+  mic.onclick();assert.equal(h.widget.hasDraft(),false);
+  h.setText(false);assert.equal(h.composer.classList.contains('is-send-mode'),false);assert.equal(mic.disabled,false);
 });

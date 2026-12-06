@@ -10,10 +10,10 @@
       const nodes=[...box.children].filter(el=>el.matches&&el.matches('.msg,.parent-chat-msg')&&!el.dataset.medsiAnimated);
       nodes.forEach((el,i)=>{
         el.dataset.medsiAnimated='1';
-        el.style.setProperty('--medsi-message-delay',Math.min(i*22,154)+'ms');
+        el.style.setProperty('--medsi-message-delay',Math.min(i*(el.classList.contains('medsi-message-new')?16:22),154)+'ms');
         el.classList.add('medsi-message-enter');
-        const finish=()=>{el.classList.remove('medsi-message-enter');el.style.removeProperty('--medsi-message-delay')};
-        el.addEventListener('animationend',finish,{once:true});
+        const finish=()=>{el.classList.remove('medsi-message-enter','medsi-message-new');el.style.removeProperty('--medsi-message-delay')};
+        el.addEventListener('animationend',event=>{if(event.target===el)finish()});
         setTimeout(finish,500);
       });
     }

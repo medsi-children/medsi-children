@@ -113,7 +113,17 @@
   function isStartLike(id){return id==='screenStart'||id==='screenChoose'}
   function initPush(){if(previewMode||pushReady||!window.MedsiPush)return;pushReady=true;const ph=onlyDigits(safeGet(PHONE_KEY)||safeGet(LEGACY_PHONE_KEY));MedsiPush.init({frameId:'__no_parent_iframe__',appEndpointUrl:PUSH_APP_URL,pushServiceUrl:PUSH_SERVICE_URL,identity:validPhone(ph)?{role:'parent',phone:ph}:null})}
   function syncPushIdentity(){if(previewMode||!window.MedsiPush)return;if(validPhone(currentPhone))MedsiPush.setIdentity({role:'parent',phone:currentPhone,parentSession:parentSession||''});else MedsiPush.clearIdentity()}
-  function show(id){['screenStart','screenNames','screenPhoneReg','screenAuth','screenRegistrationPending','screenAuthPending','screenChoose','screenReport','screenReportHistory','screenSchedule','screenChat'].forEach(x=>$(x).classList.toggle('hidden',x!==id));document.body.dataset.screen=id;$('appCard').classList.toggle('start-mode',id==='screenStart');$('headerBlock').classList.toggle('hidden',isStartLike(id)||id==='screenChat'||id==='screenRegistrationPending'||id==='screenAuthPending');const el=$(id);el.classList.remove('screen-enter');void el.offsetWidth;el.classList.add('screen-enter');setTimeout(()=>el.classList.remove('screen-enter'),300);setChips();if(window.MedsiPush)MedsiPush.setPanelVisible(!previewMode&&(id==='screenChoose'||id==='screenChat'));window.scrollTo(0,0)}
+
+  let presencePending=false,presenceSentAt=0,presenceToken='';
+  async function sendPresence(){
+    const screen=document.body.dataset.screen||'';
+    if(previewMode||document.hidden||!currentPhone||!parentSession||!['screenChoose','screenChat','screenReport','screenReportHistory','screenSchedule'].includes(screen)||presencePending)return;
+    const token=parentSession,at=Date.now();if(token===presenceToken&&at-presenceSentAt<8000)return;
+    presencePending=true;presenceToken=token;presenceSentAt=at;
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+    try{await fetch(BACKEND_ORIGIN+'/lab/parent-presence',{method:'POST',headers:{'content-type':'application/json','x-medsi-chat-session':token},body:'{}',cache:'no-store',signal:controller.signal})}catch(_){}finally{clearTimeout(timer);presencePending=false}
+  }
+  function show(id){['screenStart','screenNames','screenPhoneReg','screenAuth','screenRegistrationPending','screenAuthPending','screenChoose','screenReport','screenReportHistory','screenSchedule','screenChat'].forEach(x=>$(x).classList.toggle('hidden',x!==id));document.body.dataset.screen=id;$('appCard').classList.toggle('start-mode',id==='screenStart');$('headerBlock').classList.toggle('hidden',isStartLike(id)||id==='screenChat'||id==='screenRegistrationPending'||id==='screenAuthPending');const el=$(id);el.classList.remove('screen-enter');void el.offsetWidth;el.classList.add('screen-enter');setTimeout(()=>el.classList.remove('screen-enter'),300);setChips();if(window.MedsiPush)MedsiPush.setPanelVisible(!previewMode&&(id==='screenChoose'||id==='screenChat'));window.scrollTo(0,0);void sendPresence()}
   function setHeader(title,meta){$('title').textContent=title;$('meta').textContent=meta||''}
   function setChips(){const screen=document.body.dataset.screen||'',registrationPending=screen==='screenRegistrationPending',authPending=screen==='screenAuthPending',pendingVisible=registrationPending||authPending,authed=!!currentPhone&&!!parentSession&&!['screenStart','screenNames','screenPhoneReg','screenAuth','screenRegistrationPending','screenAuthPending'].some(id=>!$(id).classList.contains('hidden'));let displayChild=childName||'',displayPhone=currentPhone?('8'+onlyDigits(currentPhone).slice(-10)):'';if(registrationPending){const pending=readJson(REG_ATTEMPT_KEY)||{};displayChild=String(pending.childName||regChildName||'').trim();displayPhone=pending.phone?('8'+onlyDigits(pending.phone).slice(-10)):''}else if(authPending){const pending=readJson(REAUTH_KEY)||{};displayChild='';displayPhone=pending.phone?('8'+onlyDigits(pending.phone).slice(-10)):''}const chips=$('chips'),visible=authed||pendingVisible;chips.classList.toggle('hidden',!visible);chips.style.display=visible?'flex':'none';$('childChip').textContent=displayChild;$('childChip').classList.toggle('hidden',!displayChild);$('phoneChip').textContent=displayPhone;$('phoneChip').classList.toggle('hidden',!displayPhone);const logout=$('logoutBtn');if(logout){logout.textContent='Выйти';logout.classList.remove('hidden')}}
   function setBadge(id,visible){const el=$(id);if(!el)return;el.classList.toggle('hidden',!visible);requestAnimationFrame(()=>el.classList.toggle('show',!!visible))}
@@ -435,6 +445,10 @@
   window.MedsiParentApp.helpersReady=()=>{initPush();syncPushIdentity();};
   function resume(){if(document.hidden||!currentPhone||!parentSession)return;if(document.body.dataset.screen==='screenChoose')refreshParentMenu();else if(document.body.dataset.screen==='screenReport')openReport(currentReportKind,true);}
   window.addEventListener('online',resume);window.addEventListener('pageshow',resume);document.addEventListener('visibilitychange',resume);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){presenceSentAt=0;void sendPresence()}});
+  window.addEventListener('pageshow',()=>{presenceSentAt=0;void sendPresence()});
+  window.addEventListener('online',()=>{presenceSentAt=0;void sendPresence()});
+  setInterval(sendPresence,15000);
   boot();
   window.MedsiParentApp.ready=true;
 })();

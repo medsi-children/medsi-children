@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="/parents/dashboard-ui.css?v=20261128-rose-banner-2">
   <link rel="stylesheet" href="/parents/chat-ui.css?v=20261015-assistant-layout-3">
   <link rel="stylesheet" href="/chat-overlay/composer-ui.css?v=20260907-1">
+  <link rel="stylesheet" href="/chat-overlay/voice-composer.css?v=20261206-1">
   <link rel="stylesheet" href="/chat-overlay/media-ui.css?v=20260907-1">
   <link rel="stylesheet" href="/chat-overlay/gallery-ui.css?v=20261125-spinner-1">
   <link rel="stylesheet" href="/chat-overlay/chat-motion-ui.css?v=20260907-1">
@@ -156,12 +157,12 @@
   window.MedsiLoadParentChat=function(){
     if(window.MedsiParentChatScreen)return Promise.resolve();
     if(chatPending)return chatPending;
-    chatPending=series(['/chat-overlay/transport.js?v=20261129-video-parts-1','/chat-overlay/gallery-ui.js?v=20261125-spinner-1','/parents/smart-bot.js?v=20261206-shared-replies-2','/parents/prewarm.js?v=20261022-preview-isolation','/parents/chat-screen.js?v=20261129-admin-1']).finally(function(){chatPending=null;});
+    chatPending=series(['/chat-overlay/transport.js?v=20261206-voice-presence-1','/chat-overlay/voice-composer.js?v=20261206-1','/chat-overlay/gallery-ui.js?v=20261125-spinner-1','/parents/smart-bot.js?v=20261206-shared-replies-2','/parents/prewarm.js?v=20261022-preview-isolation','/parents/chat-screen.js?v=20261206-voice-presence-1']).finally(function(){chatPending=null;});
     return chatPending;
   };
   var status=document.getElementById('parentBootStatus');
   var message=status.querySelector('p'),retryButton=status.querySelector('button');
-  var parentScript='/parents/full-web.js?v=20261202-parent-surname-1';
+  var parentScript='/parents/full-web.js?v=20261206-voice-presence-1';
   var bootPending=false,bootFinished=false,bootAttempts=0,bootRetryTimer=0;
   function bootStatus(text,offerRetry,code){
     if(bootFinished)return;
@@ -174,7 +175,7 @@
   window.MedsiAssistantReady=Promise.resolve();
   function loadAfterBoot(){
     window.MedsiLoadParentChat().then(function(){
-      return series(["/chat-overlay/media-preload.js?v=20260907-1", "/chat-overlay/upload-ux.js?v=20261129-video-parts-1", "/chat-overlay/composer-ui.js?v=20260907-1", "/chat-overlay/reaction-icons.js?v=20260907-twemoji-2", "/chat-overlay/message-enhancements.js?v=20260924-message-input-1", "/chat-overlay/message-long-press.js?v=20261007-2", "/chat-overlay/chat-motion.js?v=20260911-first-open-only-1", "/chat-overlay/bottom-lock.js?v=20260906-1", "/chat-overlay/video-link.js?v=1"],true);
+      return series(["/chat-overlay/media-preload.js?v=20260907-1", "/chat-overlay/upload-ux.js?v=20261206-voice-presence-1", "/chat-overlay/composer-ui.js?v=20260907-1", "/chat-overlay/reaction-icons.js?v=20260907-twemoji-2", "/chat-overlay/message-enhancements.js?v=20261206-voice-presence-1", "/chat-overlay/message-long-press.js?v=20261206-voice-presence-1", "/chat-overlay/chat-motion.js?v=20260911-first-open-only-1", "/chat-overlay/bottom-lock.js?v=20260906-1", "/chat-overlay/video-link.js?v=1"],true);
     }).catch(function(){});
     series(['/parents/push-gateway.js?v=20260907-1','/notify-client.js?v=20261129-staff-push-2'],true).then(function(){window.MedsiParentApp.helpersReady();}).catch(function(){});
     ["/parents/psychology-format.js?v=20261130-explicit-prose-1", "/parents/chat-opening.js?v=20260907-1", "/parents/report-disclaimer.js?v=20261128-group-therapy-heading-1", "/chat-overlay/gesture-navigation.js?v=20260907-hint-1"].forEach(function(src){load(src,1).catch(function(){});});

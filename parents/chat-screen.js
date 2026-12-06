@@ -26,6 +26,7 @@
   }
   let state=null,rows=[],busy=false,dead=false,chatClosed=false,chatPending=false,lightbox=null,reactionMenu=null,liveTimer=0,liveRunning=false,initialMessagesRendered=false,retryDraft=null,assistantCard=null,assistantDraft='',assistantBypass='';
 
+  let voiceComposer=null,mediaDraft=null,mediaRetryPanel=null;
   const quickReplies=window.MedsiQuickReplies||{};
   const ASSISTANT_ANSWERS={
     groupTherapyParticipants:quickReplies.groupTherapyParticipants,
@@ -129,7 +130,7 @@
   function closeAssistantCard(keepDraft=true,bypass=false){
     if(assistantCard){assistantCard.remove();assistantCard=null}
     const input=$('parentChatInput');if(bypass&&keepDraft)assistantBypass=assistantDraft;
-    assistantDraft='';input.disabled=busy||chatClosed||chatPending;$('parentChatSend').disabled=busy||chatClosed||chatPending;$('parentChatAttach').disabled=busy||chatClosed||chatPending;
+    assistantDraft='';input.disabled=busy||chatClosed||chatPending;$('parentChatSend').disabled=busy||chatClosed||chatPending;$('parentChatAttach').disabled=busy||chatClosed||chatPending;voiceComposer?.sync();
   }
   function assistantButton(label,action,kind){const button=document.createElement('button');button.type='button';button.className='parent-assistant-action'+(kind?' '+kind:'');button.textContent=label;button.onclick=action;return button}
   function showAssistantCard(text,answer){
@@ -171,7 +172,7 @@
     actions.append(assistantButton('Да',beginAnswer),assistantButton('Нет',()=>{const draft=assistantDraft;closeAssistantCard(false);assistantBypass=draft;$('parentChatCompose').onsubmit({preventDefault(){}})},'secondary'));
     card._suggestion=suggestion;
     card.append(close,mascot,title,body,actions);host.appendChild(card);assistantCard=card;
-    $('parentChatInput').disabled=true;$('parentChatSend').disabled=true;$('parentChatAttach').disabled=true;
+    $('parentChatInput').disabled=true;$('parentChatSend').disabled=true;$('parentChatAttach').disabled=true;voiceComposer?.sync();
   }
   function showAssistantFollowup(resolved){
     if(!assistantCard)return;const body=assistantCard.querySelector('.parent-assistant-copy'),actions=assistantCard.querySelector('.parent-assistant-actions');
@@ -214,7 +215,7 @@
   function scrollBottom(smooth){const box=$('parentChatMessages');if(!box)return;requestAnimationFrame(()=>box.scrollTo({top:box.scrollHeight,behavior:smooth?'smooth':'auto'}))}
   function showError(msg){const e=$('parentChatError');if(!e)return;e.textContent=String(msg||'Не удалось открыть чат.');e.classList.toggle('is-reconnecting',String(msg).startsWith('Восстанавливаем'));e.classList.remove('hidden')}
   function clearError(){const e=$('parentChatError');if(!e)return;e.textContent='';e.classList.add('hidden')}
-  function setBusy(v){busy=!!v;const disabled=busy||chatClosed||chatPending;$('parentChatInput').disabled=disabled;$('parentChatSend').disabled=disabled;$('parentChatAttach').disabled=disabled}
+  function setBusy(v){busy=!!v;const disabled=busy||chatClosed||chatPending;$('parentChatInput').disabled=disabled;$('parentChatSend').disabled=disabled;$('parentChatAttach').disabled=disabled;voiceComposer?.sync();if(mediaRetryPanel)mediaRetryPanel.querySelectorAll('button').forEach(b=>b.disabled=disabled)}
   function messageText(value){return String(value||'').replace(/\r\n?/g,'\n').trim()}
   function newMessageId(){return typeof crypto!=='undefined'&&typeof crypto.randomUUID==='function'?crypto.randomUUID():'msg-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)}
   function focusComposer(){
@@ -243,7 +244,7 @@
     },Math.max(150,Number(delay)||LIVE_REFRESH_MS))
   }
   function showClosedChat(){
-    chatClosed=true;chatPending=false;rows=[];stopLive();clearError();closeReactionMenu();
+    voiceComposer?.reset();clearMediaDraft();chatClosed=true;chatPending=false;rows=[];stopLive();clearError();closeReactionMenu();
     const box=$('parentChatMessages');
     if(box){box.replaceChildren();const e=document.createElement('div');e.className='parent-chat-empty';e.textContent='Чат с воспитателями закрыт.';box.appendChild(e)}
     $('parentChatInput').value='';setBusy(false);
@@ -300,14 +301,15 @@
         const gallery=window.MedsiChatGallery.render(m.fileId,t);
         if(gallery)el.appendChild(gallery);
       }
-      const u=mediaUrl(m);
+      if(m.type==='audio'&&window.MedsiVoiceComposer){const player=window.MedsiVoiceComposer.player(mediaUrl(m));if(player)el.appendChild(player);}
+      const u=m.type==='audio'?'':mediaUrl(m);
       const previewUrl=m.type==='image'&&typeof t.mediaPreviewUrl==='function'?t.mediaPreviewUrl(m.fileId,'w960'):u;
       if(u){
         const frame=document.createElement('div');frame.className='parent-chat-media-frame';
         const md=document.createElement(m.type==='video'?'video':'img');md.className='parent-chat-media';
         const markReady=()=>{frame.classList.add('medsi-media-ready');md.classList.add('is-loaded','medsi-media-ready');if(stick&&nearBottom())scrollBottom(false)};
         if(m.type==='video'){
-          frame.style.cursor='default';md.controls=true;md.preload='metadata';md.onloadedmetadata=markReady;
+          frame.style.cursor='default';md.controls=true;md.playsInline=true;md.preload='metadata';md.onloadedmetadata=markReady;
         } else {
           md.alt='Фотография из чата';md.loading='lazy';md.decoding='async';
           let retries=0;
@@ -321,7 +323,7 @@
       if(m.text){const b=document.createElement('div');b.textContent=String(m.text);el.appendChild(b)}
       if(m.reaction){const r=document.createElement('span');r.className='parent-chat-reaction';r.textContent=String(m.reaction);el.appendChild(r)}
       const tm=document.createElement('span');tm.className='parent-chat-time';tm.textContent=fmt(m.timestamp);el.appendChild(tm);
-      const openContext=e=>{if(e.type==='click'&&e.target.closest('img,video,button,.parent-chat-reaction'))return;e.preventDefault();e.stopPropagation();openReactionMenu(m,el)};
+      const openContext=e=>{if(e.type==='click'&&e.target.closest('img,video,audio,button,.medsi-voice-player,.parent-chat-reaction'))return;e.preventDefault();e.stopPropagation();openReactionMenu(m,el)};
       el.onclick=openContext;
       el.addEventListener('medsi:message-longpress',openContext);
       return el
@@ -399,7 +401,7 @@
   }
 
   async function open(next){
-    closeAssistantCard(false);assistantBypass='';stopLive();dead=false;chatClosed=false;chatPending=false;state={...next,phone:p10(next&&next.phone)};rows=[];initialMessagesRendered=false;clearError();closeReactionMenu();setBusy(false);if(window.MedsiMediaPreload)window.MedsiMediaPreload.reset();
+    voiceComposer?.reset();clearMediaDraft();closeAssistantCard(false);assistantBypass='';stopLive();dead=false;chatClosed=false;chatPending=false;state={...next,phone:p10(next&&next.phone)};rows=[];initialMessagesRendered=false;clearError();closeReactionMenu();setBusy(false);if(window.MedsiMediaPreload)window.MedsiMediaPreload.reset();
     document.body.classList.toggle('parent-preview-chat',!!state.readOnly);
     $('parentChatChild').textContent=state.childName||state.parentName||'Ребёнок';
     $('parentChatPhone').textContent=state.phone?'8'+state.phone:'';
@@ -424,7 +426,7 @@
     }
     if(state===active&&!dead&&!chatClosed)scheduleLive(opened?LIVE_REFRESH_MS:1500)
   }
-  function close(){document.body.classList.remove('parent-preview-chat');closeAssistantCard(false);assistantBypass='';stopLive();dead=true;state=null;rows=[];chatClosed=false;chatPending=false;setBusy(false);clearError();closeLightbox();closeReactionMenu()}
+  function close(){voiceComposer?.reset();clearMediaDraft();document.body.classList.remove('parent-preview-chat');closeAssistantCard(false);assistantBypass='';stopLive();dead=true;state=null;rows=[];chatClosed=false;chatPending=false;setBusy(false);clearError();closeLightbox();closeReactionMenu()}
 
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state&&!dead&&!chatClosed)scheduleLive(250)});
   window.addEventListener('online',()=>{if(state&&!dead&&!chatClosed)scheduleLive(250)});
@@ -458,9 +460,56 @@
       }
     }finally{if(state===active&&!dead){setBusy(false);focusComposer()}}
   };
-  $('parentChatAttach').onclick=()=>{if(state&&!state.readOnly&&!chatClosed)$('parentChatFile').click()};
+  function clearMediaDraft(){mediaDraft=null;if(mediaRetryPanel){mediaRetryPanel.remove();mediaRetryPanel=null}voiceComposer?.sync()}
+  function showMediaRetry(draft){
+    if(mediaDraft!==draft||state!==draft.context||dead)return;
+    if(!mediaRetryPanel){
+      mediaRetryPanel=document.createElement('div');mediaRetryPanel.className='medsi-media-retry';
+      const label=document.createElement('span');label.textContent='Файлы сохранены для повторной отправки.';
+      const retry=document.createElement('button');retry.type='button';retry.textContent='Повторить';retry.onclick=()=>{if(mediaDraft&&!busy)sendSelectedFiles(mediaDraft)};
+      const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Отмена';cancel.onclick=clearMediaDraft;
+      mediaRetryPanel.append(label,retry,cancel);$('parentChatCompose').insertAdjacentElement('beforebegin',mediaRetryPanel);
+    }
+    voiceComposer?.sync();
+  }
+  async function submitMedia(draft){
+    const active=draft.context;
+    if(state!==active||dead||active.readOnly||busy||chatClosed||chatPending||assistantCard)throw Error('Чат недоступен. Повторите отправку.');
+    setBusy(true);clearError();
+    const check=()=>{if(state!==active||dead||chatClosed)throw Error('Чат закрыт.')};
+    try{
+      let session=await currentSession();check();
+      const withRenewal=async operation=>{
+        try{return await operation(session)}catch(error){
+          if(Number(error.status)!==401||!active.getSession)throw error;
+          check();session=await currentSession(true);check();return operation(session);
+        }
+      };
+      for(let i=draft.uploaded.length;i<draft.files.length;i++){
+        check();const f=draft.files[i],up=await withRenewal(s=>t.upload(s,active.phone,f));
+        check();const expected=f.type.startsWith('audio/')?'audio':f.type.startsWith('video/')?'video':'image';
+        if(!up?.fileId||expected==='audio'&&up.type!=='audio')throw Error('Загрузка файла не подтверждена.');
+        draft.uploaded.push({fileId:up.fileId,type:up.type||expected});
+      }
+      const media=draft.uploaded.length>1?{type:'gallery',fileId:window.MedsiChatGallery.pack(draft.uploaded)}:draft.uploaded[0];
+      check();const sent=await withRenewal(s=>t.sendMessage(s,'parent',active.phone,{...media,text:'',clientMessageId:draft.clientMessageId}));
+      if(state!==active||dead)return;
+      const confirmed=sent&&sent.message;
+      if(confirmed&&confirmed.messageKey&&!rows.some(m=>messageKey(m)===confirmed.messageKey))render(rows.concat(confirmed),{stick:true});
+      refresh({stick:true,fresh:true}).catch(()=>{if(state===active&&!dead)scheduleLive(1200)});
+    }finally{if(state===active&&!dead)setBusy(false)}
+  }
+  async function sendSelectedFiles(draft){
+    try{await submitMedia(draft);if(mediaDraft===draft)clearMediaDraft()}
+    catch(err){if(state!==draft.context||dead)return;if(isChatClosedError(err))showClosedChat();else{showError(err?.message||'Не удалось отправить файлы.');showMediaRetry(draft)}}
+  }
+  $('parentChatAttach').onclick=()=>{
+    if(!state||state.readOnly||chatClosed||busy)return;
+    if(mediaDraft||voiceComposer?.hasDraft()){showError('Сначала отправьте или отмените подготовленное сообщение.');return}
+    $('parentChatFile').click();
+  };
   $('parentChatFile').onchange=async()=>{
-    if(!state||state.readOnly||busy||chatClosed)return;
+    if(!state||state.readOnly||busy||chatClosed||mediaDraft||voiceComposer?.hasDraft())return;
     const input=$('parentChatFile'),files=Array.from(input.files||[]);
     input.value='';if(!files.length)return;
     if(files.length>10){showError('Можно отправить не более 10 файлов одновременно.');return}
@@ -471,28 +520,14 @@
     if(files.some(f=>f.size>maxBytes)||files.reduce((total,f)=>total+f.size,0)>150*1024*1024){
       showError('До 100 МБ на файл и до 150 МБ за одну отправку.');return
     }
-    setBusy(true);clearError();
-    try{
-      const session=await currentSession(),uploaded=[];
-      for(const f of files){
-        const up=await t.upload(session,state.phone,f);
-        uploaded.push({fileId:up.fileId,type:up.type||(f.type.startsWith('video/')?'video':'image')});
-      }
-      const media=uploaded.length>1
-        ?{type:'gallery',fileId:window.MedsiChatGallery.pack(uploaded)}
-        :uploaded[0];
-      const sent=await t.sendMessage(session,'parent',state.phone,{...media,text:''});
-      clearError();
-      const confirmed=sent&&sent.message;
-      if(confirmed&&confirmed.messageKey&&!rows.some(m=>messageKey(m)===confirmed.messageKey))
-        render(rows.concat(confirmed),{stick:true});
-      refresh({stick:true,fresh:true}).catch(()=>scheduleLive(1200));
-    }catch(err){
-      if(isChatClosedError(err))showClosedChat();
-      else showError((err&&err.message||'Не удалось отправить файлы.')+
-        ' Проверьте чат перед повторной отправкой.');
-    }finally{setBusy(false)}
+    mediaDraft={context:state,files,uploaded:[],clientMessageId:newMessageId()};voiceComposer?.sync();
+    await sendSelectedFiles(mediaDraft);
   };
+  const voiceDrafts=new WeakMap();
+  voiceComposer=window.MedsiVoiceComposer?.mount({composer:$('parentChatCompose'),getContext:()=>state&&!dead&&!state.readOnly&&!chatClosed&&!chatPending?state:null,canStart:()=>!busy&&!assistantCard&&!mediaDraft,onError:showError,send:async(file,id,context)=>{
+    if(!voiceDrafts.has(file))voiceDrafts.set(file,{context,files:[file],uploaded:[],clientMessageId:id});
+    try{await submitMedia(voiceDrafts.get(file))}catch(error){if(context===state&&!dead&&isChatClosedError(error))showClosedChat();throw error}
+  }});
 
   window.MedsiParentChatScreen={open,close,refresh};
 })();

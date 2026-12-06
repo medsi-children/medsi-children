@@ -20,7 +20,7 @@
   function messageSig(m){return JSON.stringify([messageRole(m),m&&m.side||'',m&&m.type||'',m&&m.text||'',m&&m.fileId||'',m&&m.reaction||'',m&&m.editedAt||'',m&&m.timestamp||'',m&&m.replyToKey||'',m&&m.reply&&m.reply.messageKey||'',m&&m.reply&&m.reply.text||'',m&&m.readByParent,m&&m.readByParentAt,m&&m.parentRead,m&&m.parentReadAt,m&&m.read_by_parent,m&&m.parent_read_at])}
   function isPending(m){return String(m&&m.messageKey||'').startsWith('pending-')}
   function samePendingMessage(pending,confirmed){return isPending(pending)&&!isPending(confirmed)&&messageRole(pending)===messageRole(confirmed)&&String(pending&&pending.side||'')===String(confirmed&&confirmed.side||'')&&String(pending&&pending.type||'')===String(confirmed&&confirmed.type||'')&&String(pending&&pending.text||'')===String(confirmed&&confirmed.text||'')&&String(pending&&pending.fileId||'')===String(confirmed&&confirmed.fileId||'')&&Math.abs(Number(pending&&pending.timestamp||0)-Number(confirmed&&confirmed.timestamp||0))<120000}
-  function preview(c){if(!c)return'';if(c.lastType==='image')return c.lastText||'[Фотография]';if(c.lastType==='video')return c.lastText||'[Видео]';if(c.lastType==='gallery')return c.lastText||'[Медиагруппа]';return c.lastText||'Нет сообщений'}
+  function preview(c){if(!c)return'';if(c.lastType==='image')return c.lastText||'[Фотография]';if(c.lastType==='video')return c.lastText||'[Видео]';if(c.lastType==='audio')return c.lastText||'[Голосовое сообщение]';if(c.lastType==='gallery')return c.lastText||'[Медиагруппа]';return c.lastText||'Нет сообщений'}
   function replyLabel(r){
     if(!r)return'';
     if(r.text){
@@ -35,6 +35,7 @@
     }
     if(r.type==='image')return'Фотография';
     if(r.type==='video')return'Видео';
+    if(r.type==='audio')return'Голосовое сообщение';
     if(r.type==='gallery')return'Медиагруппа';
     return'Сообщение';
   }
@@ -114,6 +115,7 @@
     let threadRequestId=0;
     let chatsRequestId=0;
     let initialMessagesRendered=false;
+    let voiceComposer=null;
     function showListScreen(){
       document.body.dataset.screen='screenChats';
       title.textContent='Чат с родителями';
@@ -151,6 +153,9 @@
     function makeCard(chat){
       const card=document.createElement('button');card.className='chat-card'+(chat.hasUnread?' unread':'');card.type='button';card.dataset.phone=chat.phone||'';
       const cardTitle=document.createElement('div');cardTitle.className='chat-card-title';cardTitle.textContent=chat.childName||'Без имени ребёнка';
+      if(staffRole==='educator'&&typeof chat.online==='boolean'){
+        const dot=document.createElement('span');dot.className='medsi-chat-presence'+(chat.online?' is-online':'');dot.setAttribute('role','img');dot.setAttribute('aria-label',chat.online?'Онлайн':'Не в сети');cardTitle.appendChild(dot);
+      }
       const cardMeta=document.createElement('div');cardMeta.className='chat-card-meta';cardMeta.textContent=(chat.relationship||'Родитель')+' '+shortName(chat.parentName)+'\nТелефон: '+(chat.phone?displayPhone(chat.phone):'—');
       const last=document.createElement('div');last.className='chat-card-last '+(chat.lastSide==='educator'?'educator':'parent');last.textContent=preview(chat);
       card.append(makeControls(chat,!chat.hasUnread),cardTitle,cardMeta,last);
@@ -234,7 +239,8 @@
         const gallery=window.MedsiChatGallery.render(m.fileId,window.MedsiOverlayTransport);
         if(gallery)el.appendChild(gallery);
       }
-      const url=mediaUrl(m),previewUrl=m.type==='image'&&window.MedsiOverlayTransport&&typeof window.MedsiOverlayTransport.mediaPreviewUrl==='function'?window.MedsiOverlayTransport.mediaPreviewUrl(m.fileId,'w960'):url;if(url){const wrap=document.createElement('div');wrap.className='msg-image-wrap';const media=document.createElement(m.type==='video'?'video':'img');if(m.type==='image'){media.loading='lazy';media.decoding='async';}const markReady=()=>{wrap.classList.add('loaded','medsi-media-ready');};media.addEventListener('load',markReady,{once:true});media.addEventListener('loadedmetadata',markReady,{once:true});let retries=0;media.addEventListener('error',()=>{if(m.type==='image'&&retries++<1){setTimeout(()=>{media.src=previewUrl;},800);}else wrap.classList.add('medsi-media-error');});if(m.type==='video'){media.controls=true;media.preload='metadata'}wrap.appendChild(media);el.appendChild(wrap);media.src=previewUrl;if((media.tagName==='IMG'&&media.complete&&media.naturalWidth>0)||(media.tagName==='VIDEO'&&media.readyState>=1))markReady()}
+      if(m.type==='audio'&&window.MedsiVoiceComposer){const player=window.MedsiVoiceComposer.player(mediaUrl(m));if(player)el.appendChild(player);}
+      const url=m.type==='audio'?'':mediaUrl(m),previewUrl=m.type==='image'&&window.MedsiOverlayTransport&&typeof window.MedsiOverlayTransport.mediaPreviewUrl==='function'?window.MedsiOverlayTransport.mediaPreviewUrl(m.fileId,'w960'):url;if(url){const wrap=document.createElement('div');wrap.className='msg-image-wrap';const media=document.createElement(m.type==='video'?'video':'img');if(m.type==='image'){media.loading='lazy';media.decoding='async';}const markReady=()=>{wrap.classList.add('loaded','medsi-media-ready');};media.addEventListener('load',markReady,{once:true});media.addEventListener('loadedmetadata',markReady,{once:true});let retries=0;media.addEventListener('error',()=>{if(m.type==='image'&&retries++<1){setTimeout(()=>{media.src=previewUrl;},800);}else wrap.classList.add('medsi-media-error');});if(m.type==='video'){media.controls=true;media.preload='metadata';media.playsInline=true}wrap.appendChild(media);el.appendChild(wrap);media.src=previewUrl;if((media.tagName==='IMG'&&media.complete&&media.naturalWidth>0)||(media.tagName==='VIDEO'&&media.readyState>=1))markReady()}
       if(m.text){const body=document.createElement('div');body.className='msg-body';body.textContent=String(m.text);el.appendChild(body)}
       if(m.reaction){const r=document.createElement('span');r.className='msg-reaction';r.textContent=m.reaction;el.appendChild(r)}
       const time=document.createElement('span');time.className='msg-time';time.textContent=[fmt(m.timestamp),m.editedAt?'изм.':''].filter(Boolean).join(' · ');el.appendChild(time);
@@ -286,10 +292,10 @@
     }
     async function openThread(chat){
       threadRequestId++;
-      setReply(null);editing=null;clearFile();editor.textContent='';
+      voiceComposer?.reset();setReply(null);editing=null;clearFile();editor.textContent='';
       activeRows=[];
       initialMessagesRendered=false;
-      activeChat=chat;
+      activeChat=chat;voiceComposer?.sync();
       if(window.MedsiMediaPreload)window.MedsiMediaPreload.reset();
       showThreadScreen();renderThreadHeader(chat);
       const cached=getCached(chat.phone);
@@ -323,7 +329,7 @@
     function setReply(m){replyTo=m||null;chatReplyPreview.classList.toggle('hidden',!replyTo);chatReplyPreview.querySelector('#chatReplyPreviewTitle').textContent=replyTo?'Ответ на сообщение':'';chatReplyPreview.querySelector('#chatReplyPreviewText').textContent=replyTo?replyLabel(replyTo):'';if(replyTo){editing=null;focusEditor()}}
     function setEdit(m){editing=m||null;if(editing){replyTo=null;chatReplyPreview.classList.add('hidden');editor.textContent=String(editing.text||'');focusEditor()}}
     function openMessageMenu(m,el,e){
-      if(!m||!m.messageKey||String(m.messageKey).startsWith('pending-'))return;e.preventDefault();e.stopPropagation();closeMessageMenu();
+      if(!m||!m.messageKey||String(m.messageKey).startsWith('pending-')||e.type==='click'&&e.target?.closest?.('audio,video,button,.medsi-voice-player'))return;e.preventDefault();e.stopPropagation();closeMessageMenu();
       const rs=contextMenu.querySelector('.chat-context-reactions');REACTIONS.forEach(r=>{const b=document.createElement('button');b.className='msg-reaction-btn';b.type='button';b.textContent=r;b.onclick=async()=>{closeMessageMenu();try{await transport.react(session,m.messageKey,r);refreshThread(true)}catch(err){overlay.showError(err.message)}};rs.appendChild(b)});
       const acts=contextMenu.querySelector('.chat-context-actions');acts.appendChild(contextAction('↩','Ответить',()=>setReply(m)));const own=m.side==='educator'&&(staffRole==='administrator'||messageRole(m)===staffRole);if(own&&['text','image','video'].includes(m.type))acts.appendChild(contextAction('✎','Редактировать',()=>setEdit(m)));if(own||(manage&&m.side==='parent'))acts.appendChild(contextAction('⌫','Удалить',async()=>{if(!confirm('Удалить это сообщение?'))return;try{await transport.remove(session,'educator',m.messageKey);refreshThread(false)}catch(err){overlay.showError(err.message)}},true));
       contextMenu.classList.remove('hidden');const r=el.getBoundingClientRect(),w=310;contextMenu.style.left=Math.min(innerWidth-w-12,Math.max(12,r.left+(r.width-w)/2))+'px';let top=r.bottom+8;if(top+220>innerHeight)top=Math.max(12,r.top-220);contextMenu.style.top=top+'px';
@@ -332,7 +338,7 @@
     function clearFile(){
       pendingFiles=[];pendingMessageId='';
       pendingUrls.forEach(url=>URL.revokeObjectURL(url));pendingUrls=[];
-      imagePreview.replaceChildren();imagePreview.classList.add('hidden');
+      imagePreview.replaceChildren();imagePreview.classList.add('hidden');voiceComposer?.sync();
     }
     function drawFilePreview(){
       imagePreview.replaceChildren();
@@ -352,14 +358,15 @@
         };
         tile.append(media,remove);imagePreview.append(tile);
       });
-      imagePreview.classList.toggle('hidden',!pendingFiles.length);
+      imagePreview.classList.toggle('hidden',!pendingFiles.length);voiceComposer?.sync();
     }
-    function setSending(v){sending=!!v;send.disabled=sending;attach.disabled=sending;editor.contentEditable=sending?'false':'true'}
+    function setSending(v){sending=!!v;send.disabled=sending;attach.disabled=sending;editor.contentEditable=sending?'false':'true';voiceComposer?.sync()}
     async function submit(){
       if(!activeChat||sending)return;const value=transport.normalizeEducatorText(editorText());if(!value&&!pendingFiles.length)return;setSending(true);
       const targetChat=activeChat;
       const targetPhone=phone10(targetChat.phone);
       const targetFiles=pendingFiles.slice();
+      const targetMessageId=pendingMessageId;
       const targetReply=replyTo;
       const targetEditing=editing;
       try{
@@ -370,6 +377,7 @@
         else if(targetFiles.length){
           const uploaded=[];
           for(const file of targetFiles){
+            if(disposed||activeChat!==targetChat)throw Error('Чат закрыт.');
             const up=await transport.upload(session,targetPhone,file);
             uploaded.push({fileId:up.fileId,type:up.type||(file.type.startsWith('video/')?'video':'image')});
           }
@@ -377,8 +385,9 @@
           const media=group
             ?{type:'gallery',fileId:window.MedsiChatGallery.pack(uploaded)}
             :uploaded[0];
+          if(disposed||activeChat!==targetChat)throw Error('Чат закрыт.');
           await transport.sendMessage(session,'educator',targetPhone,{
-            ...media,text:value,clientMessageId:pendingMessageId||undefined,
+            ...media,text:value,clientMessageId:targetMessageId||undefined,
             replyToKey:targetReply&&targetReply.messageKey||''
           });
           if(activeChat===targetChat){editor.textContent='';setReply(null);clearFile();await refreshThread(false)}
@@ -396,10 +405,10 @@
     btnChatsBack.onclick=()=>overlay.close();
     btnNewChat.onclick=()=>overlay.showError('Экран выбора нового родителя перенесём следующим блоком из оригинала.');
     btnRefreshChats.onclick=()=>loadChats(true);
-    btnThreadBack.onclick=()=>{threadRequestId++;activeChat=null;setReply(null);editing=null;clearFile();editor.textContent='';bucket='unread';loadChats(false)};
+    btnThreadBack.onclick=()=>{threadRequestId++;voiceComposer?.reset();activeChat=null;voiceComposer?.sync();setReply(null);editing=null;clearFile();editor.textContent='';bucket='unread';loadChats(false)};
     btnQuickReplies.onclick=()=>quickPanel.classList.toggle('hidden');
     btnVideo.onclick=()=>fileInput.click();
-    attach.onclick=()=>fileInput.click();
+    attach.onclick=()=>{if(!voiceComposer?.hasDraft())fileInput.click();else overlay.showError('Сначала отправьте или отмените голосовое сообщение.');};
     send.onclick=submit;
     fileInput.onchange=()=>{
       const files=Array.from(fileInput.files||[]);fileInput.value='';
@@ -422,12 +431,25 @@
     chatReplyPreview.querySelector('#chatReplyCancel').onclick=()=>setReply(null);
     document.addEventListener('click',closeMessageMenu);
 
+    const voiceReplies=new WeakMap();
+    voiceComposer=window.MedsiVoiceComposer?.mount({composer:chatCompose,getContext:()=>!disposed&&activeChat?activeChat:null,canStart:()=>!sending&&!editing&&!pendingFiles.length,onError:message=>overlay.showError(message),send:async(file,id,target)=>{
+      if(disposed||activeChat!==target||sending||editing||pendingFiles.length)throw Error('Завершите текущую отправку и повторите.');
+      if(!voiceReplies.has(file))voiceReplies.set(file,replyTo?.messageKey||'');
+      setSending(true);
+      try{
+        const phone=phone10(target.phone),up=await transport.upload(session,phone,file);
+        if(disposed||activeChat!==target)throw Error('Чат закрыт.');
+        if(up.type!=='audio')throw Error('Сервер не подтвердил голосовое сообщение.');
+        await transport.sendMessage(session,'educator',phone,{type:'audio',fileId:up.fileId,text:'',clientMessageId:id,replyToKey:voiceReplies.get(file)});
+        if(!disposed&&activeChat===target){if(replyTo?.messageKey===voiceReplies.get(file))setReply(null);refreshThread(false).catch(()=>{});}
+      }finally{if(!disposed)setSending(false);}
+    }});
     loadChats(false);
     return()=>{
       disposed=true;
       document.removeEventListener('medsi:refresh-educator-chats',refreshChats);
       if(window.__medsiEducatorApplyThreadRefresh===applyLiveRows)delete window.__medsiEducatorApplyThreadRefresh;
-      if(pendingUrl)URL.revokeObjectURL(pendingUrl);
+      voiceComposer?.dispose();clearFile();document.removeEventListener('click',closeMessageMenu);
       contextMenu.remove();
       overlay.root.classList.remove('educator-exact-clone');
       if(oldScreen)document.body.dataset.screen=oldScreen;else delete document.body.dataset.screen;

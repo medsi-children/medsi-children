@@ -110,3 +110,29 @@ test('new registrations persist mama or papa immediately; unknown names stay neu
   assert.equal(await registerRole('Павел'),'Папа');
   assert.equal(await registerRole('Саша'),'Родитель');
 });
+
+
+test('roster exposes canonical report headings without renaming registered children',()=>{
+  const children=[
+    {child_id:'synthetic_a',registered_first_name:'Аня',surname:'Тестова'},
+    {child_id:'synthetic_b',registered_first_name:'АННА',surname:'Примерова'},
+    {child_id:'synthetic_c',registered_first_name:'Саша',surname:'Образцов'}
+  ];
+  const profiles=[
+    ...children.map((c,i)=>({phone10:'900000000'+i,child_id:c.child_id})),
+    {phone10:'9000000004',child_name:'Аннушка Условная',child_id:''},
+    {phone10:'9000000005',child_name:'Катерина Синтетическая',child_id:'missing_synthetic'}
+  ];
+  const nameVariants=[
+    {preferred_name:'Аня',variants_json:'["Аня","Анна","Аннушка"]'},
+    {preferred_name:'Катя',variants_json:'["Катерина","Екатерина"]'},
+    {preferred_name:'Александр',variants_json:'["Саша"]'},
+    {preferred_name:'Александра',variants_json:'["Саша"]'}
+  ];
+  const roster=assembleCurrentEducatorRoster({children,profiles,nameVariants,
+    authenticated:profiles.map(p=>({phone10:p.phone10}))});
+  assert.deepEqual(roster.reportNames,{аня:'Аня',анна:'Аня',аннушка:'Аня',катерина:'Катя'});
+  assert.equal(roster.children.find(c=>c.childId==='synthetic_b').firstName,'АННА');
+  assert.equal(roster.unlinked[0].childName,'Аннушка Условная');
+  assert.equal(roster.review[0].childName,'Катерина Синтетическая');
+});

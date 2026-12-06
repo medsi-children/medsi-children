@@ -30,7 +30,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
   assert.match(html,/next-settings\.css\?v=20261130-child-report-group-1/);
-  assert.match(html,/next-settings\.js\?v=20261202-contact-labels-1/);
+  assert.match(html,/next-settings\.js\?v=20261206-report-canonical-names-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -354,7 +354,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261202-contact-labels-1/);
+  assert.match(html,/next-settings\.js\?v=20261206-report-canonical-names-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -1078,4 +1078,31 @@ test('Mac foreground recovery renews soon-expiring sessions and retains login on
  `)(async()=>{throw Error('temporary-network-failure')},()=>clears++,()=>saves++);
  await assert.rejects(request(),/temporary-network-failure/);
  assert.equal(clears,0);assert.equal(saves,0);
+});
+
+
+test('copy uses server-resolved preferred names before counting namesakes',async()=>{
+  const source=read('tutors/next-settings.js');
+  const begin=source.indexOf('  function rosterReportTemplate('),end=source.indexOf('  async function refreshRoster(',begin);
+  const copies=[],pane={children:[],append(node){this.children.push(node)}};
+  const textNode=(tag,className,text)=>({tag,className,textContent:text,children:[],append(item){this.children.push(item)}});
+  const controller=new Function('textNode','icon','navigator','notifyOperation',source.slice(begin,end)+';return {rosterReportTemplate,appendRosterCopy};')(
+    textNode,()=>'<svg/>',{clipboard:{writeText:async value=>copies.push(value)}},()=>{});
+  const children=[
+    {childId:'synthetic_a',firstName:'Аня',surname:'Тестова'},
+    {childId:'synthetic_b',firstName:'АННА',surname:'Примерова'},
+    {childId:'synthetic_b',firstName:'АННА',surname:'Примерова'},
+    {childId:'synthetic_c',firstName:'Екатерина',surname:'Образцова'},
+    {childId:'synthetic_d',firstName:'Игорь',surname:'Тестов'}
+  ];
+  const unlinked=[{childName:'Аннушка Синтетическая',parentName:'Не копировать'}];
+  const review=[{childName:'Катя Условная'}];
+  const reportNames={аня:'Аня',анна:'Аня',аннушка:'Аня',екатерина:'Катя',катя:'Катя'};
+  const expected='Аня Т. -\n\nАня П. -\n\nКатя О. -\n\nИгорь -\n\nАня С. -\n\nКатя У. -';
+  assert.equal(controller.rosterReportTemplate(children,unlinked,review,reportNames),expected);
+  controller.appendRosterCopy(pane,children,unlinked,review,reportNames);
+  await pane.children[0].onclick();
+  assert.deepEqual(copies,[expected]);
+  assert.equal(children[1].firstName,'АННА');
+  assert.equal(controller.rosterReportTemplate([{firstName:'Анна',surname:'Тестова'}],[],[],reportNames),'Аня -');
 });

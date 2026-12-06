@@ -2,6 +2,7 @@ import {createCurrentChildLinkStore} from './current-child-link-store.mjs';
 import {effectiveParentRelationship} from './current-parent-relationship.mjs';
 import {syncArchivedRelationship} from './parent-directory.mjs';
 import {createCurrentReportBackfill} from './current-report-backfill.mjs';
+import {canonicalCurrentName} from './current-child-identity.mjs';
 const PHONE=/^\d{10}$/;
 const ID=/^[A-Za-z0-9_-]{8,128}$/;
 const name=x=>String(x||'').trim().normalize('NFC').replace(/\s+/g,' ');
@@ -11,7 +12,7 @@ const validId=x=>{const s=String(x||'');if(!ID.test(s))throw Error('Invalid chil
 // Only children with REGISTERED profiles appear in the registered-parent
 // directory. The staff source itself keeps the unregistered children.
 export function assembleCurrentEducatorRoster({children=[],profiles=[],current=[],
-  authenticated=[],heads=[]}={}){
+  authenticated=[],heads=[],nameVariants=[]}={}){
   const childById=new Map(children.map(c=>[String(c.child_id),c]));
   const registered=new Set(authenticated.map(x=>String(x.phone10)));
   const linked=new Map(),unlinked=[],review=[];
@@ -42,7 +43,20 @@ export function assembleCurrentEducatorRoster({children=[],profiles=[],current=[
   const cards=[...linked.values()].map(c=>({...c,
     parents:c.parents.sort((a,b)=>a.parentName.localeCompare(b.parentName,'ru'))}))
     .sort((a,b)=>(a.surname+a.firstName).localeCompare(b.surname+b.firstName,'ru'));
-  return {ok:true,children:cards,
+  // Resolve report headings using the same dictionary and ambiguity rules as
+  // the current report engine. Do not change registered names or identities.
+  const nameKey=value=>name(value).toLocaleLowerCase('ru-RU').replace(/ё/g,'е');
+  const preferredByKey=new Map(nameVariants.map(row=>[nameKey(row.preferred_name),row.preferred_name]));
+  const reportNames=new Map();
+  const firstNames=[...cards.map(c=>c.firstName),...unlinked.concat(review).map(p=>name(p.childName).split(' ')[0])];
+  for(const first of new Set(firstNames)){
+    const canonical=canonicalCurrentName(first,nameVariants);
+    const preferred=preferredByKey.get(canonical);
+    // A shared alias (or a preferred spelling that is itself ambiguous) must
+    // never silently select a different name family.
+    if(preferred&&canonicalCurrentName(preferred,nameVariants)===canonical)reportNames.set(nameKey(first),preferred);
+  }
+  return {ok:true,children:cards,reportNames:Object.fromEntries(reportNames),
     unlinked:unlinked.sort((a,b)=>a.phone.localeCompare(b.phone)),
     review:review.sort((a,b)=>a.phone.localeCompare(b.phone)),
     counts:{activeChildren:cards.length,
@@ -57,14 +71,15 @@ export function createCurrentEducatorRosterStore(sql,{now=()=>Date.now()}={}){
     try{await linking.reconcile()}catch(_){}
     try{await backfill.recover()}catch(_){}
     return sql.begin({isolation:'snapshotReadOnly',idempotent:true},async tx=>{
-      const [[children],[profiles],[current],[auth],[heads]]=await Promise.all([
+      const [[children],[profiles],[current],[auth],[heads],[nameVariants]]=await Promise.all([
         tx`SELECT child_id,registered_first_name,surname FROM children`,
         tx`SELECT phone10,parent_name,relationship,child_name,child_id FROM parent_profiles`,
         tx`SELECT phone10,child_id,publication_id,kind,text FROM parent_current_reports`,
         tx`SELECT phone10 FROM parent_auth_profiles`,
-        tx`SELECT kind,publication_id FROM report_publication_head`
+        tx`SELECT kind,publication_id FROM report_publication_head`,
+        tx`SELECT preferred_name,variants_json FROM name_variants ORDER BY base_key`
       ]);
-      return assembleCurrentEducatorRoster({children,profiles,current,authenticated:auth,heads});
+      return assembleCurrentEducatorRoster({children,profiles,current,authenticated:auth,heads,nameVariants});
     });
   }
   async function update(payload={}){

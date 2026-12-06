@@ -340,17 +340,23 @@
       if(result)return result;
     }
 
-    try {
-      return await uploadAttempt(auth, phone, file, uploadId);
-    } catch (error) {
-      if (error.status === 401 && window.MedsiEducatorSession) {
-        auth = requireSession(await window.MedsiEducatorSession.renew(auth.token));
-        return uploadAttempt(auth, phone, file, uploadId);
+    let renewed=false,lastError;
+    const attempts=largeVideo?3:2;
+    for(let attempt=0;attempt<attempts;attempt++){
+      try{
+        const result=await uploadAttempt(auth,phone,file,uploadId);
+        try{onProgress?.(Number(file?.size||0),Number(file?.size||0))}catch(_){}
+        return result;
+      }catch(error){
+        lastError=error;
+        if(error.status===401&&window.MedsiEducatorSession&&!renewed){
+          auth=requireSession(await window.MedsiEducatorSession.renew(auth.token));renewed=true;attempt--;continue;
+        }
+        if(!isTransientUploadError(error)||attempt===attempts-1)throw error;
+        await new Promise(resolve=>setTimeout(resolve,700*2**attempt));
       }
-      if (!isTransientUploadError(error)) throw error;
-      await new Promise(resolve => setTimeout(resolve, 700));
-      return uploadAttempt(auth, phone, file, uploadId);
     }
+    throw lastError;
   }
 
   function reportSubmit(session, payload, settings) {

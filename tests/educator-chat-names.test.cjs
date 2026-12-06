@@ -85,7 +85,7 @@ test('new chat picker uses the same parent/child detail labels',()=>{
 });
 
 test('educator chat scripts have fresh cache keys, unrelated identity API remains intact',()=>{
-  assert.match(html,/educator-chat\.js\?v=20261206-voice-presence-1/);
+  assert.match(html,/educator-chat\.js\?v=20261206-smooth-media-1/);
   assert.match(html,/educator-new-chat\.js\?v=20261129-admin-1/);
   const backend=read('services/postgres-next/app/chat-operations.mjs');
   assert.match(backend,/childName:\[child\.registered_first_name,child\.surname\]/);
@@ -127,7 +127,7 @@ test('quoted replies finish on complete words and show ellipsis, including long 
   assert.match(css,/-webkit-line-clamp:4/);
   assert.match(css,/font-size:\.85rem/);
   assert.match(css,/word-break:normal/);
-  assert.match(html,/educator-chat\.js\?v=20261206-voice-presence-1/);
+  assert.match(html,/educator-chat\.js\?v=20261206-smooth-media-1/);
   assert.match(html,/educator-exact\.css\?v=20261129-staff-roles-1/);
 });
 

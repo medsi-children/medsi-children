@@ -115,7 +115,7 @@
     let threadRequestId=0;
     let chatsRequestId=0;
     let initialMessagesRendered=false;
-    let voiceComposer=null;
+    let voiceComposer=null,mediaStatus=null;
     function showListScreen(){
       document.body.dataset.screen='screenChats';
       title.textContent='Чат с родителями';
@@ -272,7 +272,7 @@
       const fragment=document.createDocumentFragment();nodes.forEach(node=>fragment.appendChild(node));chatThreadBox.replaceChildren(fragment)
       requestAnimationFrame(()=>{if(stick)chatThreadBox.scrollTo({top:chatThreadBox.scrollHeight,behavior:'auto'});else if(opts&&opts.preserveExact)chatThreadBox.scrollTop=Math.max(0,oldTop)})
     }
-    async function refreshThread(preserve){
+    async function refreshThread(preserve,silent=false){
       if(!activeChat)return;
       const targetPhone=phone10(activeChat.phone);
       const requestId=++threadRequestId;
@@ -287,7 +287,7 @@
         setCached(targetPhone,nextRows);
         renderRows(nextRows,!preserve||gap<80,{preserveExact:preserve&&gap>80,animateInitial:!initialMessagesRendered});
       }catch(err){
-        if(requestId===threadRequestId&&activeChat&&phone10(activeChat.phone)===targetPhone){showThreadLoadFailure();overlay.showError(err.message||'Не удалось загрузить чат.')}
+        if(requestId===threadRequestId&&activeChat&&phone10(activeChat.phone)===targetPhone){if(!silent){showThreadLoadFailure();overlay.showError(err.message||'Не удалось загрузить чат.')}}
       }
     }
     async function openThread(chat){
@@ -336,7 +336,7 @@
     }
 
     function clearFile(){
-      pendingFiles=[];pendingMessageId='';
+      mediaStatus?.dismiss();mediaStatus=null;pendingFiles=[];pendingMessageId='';
       pendingUrls.forEach(url=>URL.revokeObjectURL(url));pendingUrls=[];
       imagePreview.replaceChildren();imagePreview.classList.add('hidden');voiceComposer?.sync();
     }
@@ -351,6 +351,8 @@
         const remove=document.createElement('button');remove.type='button';remove.className='preview-remove-btn';
         remove.textContent='×';remove.setAttribute('aria-label','Убрать вложение '+(index+1));
         remove.onclick=()=>{
+          if(sending)return;
+          mediaStatus?.dismiss();mediaStatus=null;
           URL.revokeObjectURL(pendingUrls[index]);
           pendingUrls.splice(index,1);pendingFiles.splice(index,1);
           if(!pendingFiles.length){clearFile();return}
@@ -369,16 +371,18 @@
       const targetMessageId=pendingMessageId;
       const targetReply=replyTo;
       const targetEditing=editing;
+      let status=null;
       try{
         if(targetEditing){
           await transport.edit(session,'educator',targetEditing.messageKey,value);
           if(activeChat===targetChat){editing=null;editor.textContent='';await refreshThread(false)}
         }
         else if(targetFiles.length){
+          overlay.clearError();status=window.MedsiUploadUX?.beginBatch(targetFiles,chatCompose);mediaStatus=status;
           const uploaded=[];
-          for(const file of targetFiles){
+          for(const [index,file] of targetFiles.entries()){
             if(disposed||activeChat!==targetChat)throw Error('Чат закрыт.');
-            const up=await transport.upload(session,targetPhone,file);
+            const up=await transport.upload(session,targetPhone,file,bytes=>status?.progress(index,bytes));status?.progress(index,file.size);
             uploaded.push({fileId:up.fileId,type:up.type||(file.type.startsWith('video/')?'video':'image')});
           }
           const group=uploaded.length>1;
@@ -386,11 +390,15 @@
             ?{type:'gallery',fileId:window.MedsiChatGallery.pack(uploaded)}
             :uploaded[0];
           if(disposed||activeChat!==targetChat)throw Error('Чат закрыт.');
-          await transport.sendMessage(session,'educator',targetPhone,{
+          status?.confirm();const sent=await transport.sendMessage(session,'educator',targetPhone,{
             ...media,text:value,clientMessageId:targetMessageId||undefined,
             replyToKey:targetReply&&targetReply.messageKey||''
           });
-          if(activeChat===targetChat){editor.textContent='';setReply(null);clearFile();await refreshThread(false)}
+          if(!disposed&&activeChat===targetChat){
+            status?.done();if(mediaStatus===status)mediaStatus=null;editor.textContent='';setReply(null);clearFile();
+            const confirmed=sent?.message;if(confirmed?.messageKey&&!activeRows.some(m=>messageKey(m)===confirmed.messageKey))renderRows(activeRows.concat(confirmed));
+            refreshThread(false,true).catch(()=>{});
+          }
         }
         else{
           const optimistic={side:'educator',senderRole:staffRole,type:'text',text:value,timestamp:Date.now(),messageKey:'pending-'+Date.now().toString(36)};
@@ -399,7 +407,12 @@
           if(activeChat===targetChat){setReply(null);setSending(false);refreshThread(false)}
           return
         }
-      }catch(err){overlay.showError(err.message||'Не удалось отправить сообщение.')}finally{setSending(false);focusEditor()}
+      }catch(err){
+        if(!disposed&&activeChat===targetChat){
+          if(status){const message=Number(err?.status)===413?'Файл слишком большой.':Number(err?.status)===415?'Формат файла не поддерживается.':undefined;status.fail(()=>submit(),clearFile,message)}
+          else overlay.showError(err.message||'Не удалось отправить сообщение.');
+        }else status?.dismiss();
+      }finally{if(!disposed){setSending(false);if(!targetFiles.length)focusEditor()}}
     }
 
     btnChatsBack.onclick=()=>overlay.close();

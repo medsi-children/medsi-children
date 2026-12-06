@@ -62,24 +62,27 @@
     seek.addEventListener('input',()=>{const d=duration();if(!d)return;try{audio.currentTime=d*Number(seek.value)/1000;hasPlayed=true;update()}catch(_){}});
     audio.src=url;update();return wrap;
   }
-  function mount({composer,getContext,canStart,send,onError}){
+  function mount({composer,getContext,canStart,send,onError,hasContent=()=>false,input=null}){
     if(!composer)return null;
     const mic=button('','medsi-voice-mic'),panel=document.createElement('div'),status=document.createElement('span'),preview=document.createElement('div'),actions=document.createElement('div');
-    mic.setAttribute('aria-label','Записать голосовое сообщение');mic.innerHTML=microphone;
+    mic.setAttribute('aria-label','Записать голосовое сообщение');mic.title='Нажмите или удерживайте для записи';mic.innerHTML=microphone;
     panel.className='medsi-voice-draft';panel.hidden=true;status.className='medsi-voice-status';status.setAttribute('role','status');
     preview.className='medsi-voice-preview';actions.className='medsi-voice-actions';
     const cancel=iconButton('Отменить запись','medsi-voice-action medsi-voice-cancel',closeIcon),stop=iconButton('Завершить запись','medsi-voice-action medsi-voice-stop',stopIcon),submit=iconButton('Отправить голосовое сообщение','medsi-voice-action medsi-voice-submit',sendIcon);
     actions.append(cancel,stop,submit);panel.append(status,preview,actions);composer.append(mic);composer.classList.add('medsi-voice-enabled');composer.append(panel);
-    let mode='idle',generation=0,context=null,stream=null,recorder=null,file=null,id='',url='',timer=0,startedAt=0,disposed=false;
+    let mode='idle',generation=0,context=null,stream=null,recorder=null,file=null,id='',url='',timer=0,startedAt=0,disposed=false,gesture=null;
     const release=()=>{if(stream){stream.getTracks().forEach(track=>track.stop());stream=null}};
     const clearTimer=()=>{if(timer)clearInterval(timer);timer=0};
     const clearPreview=()=>{preview.replaceChildren();if(url){URL.revokeObjectURL(url);url=''}};
     const valid=()=>!disposed&&!!context&&getContext()===context;
+    function clearGesture(){const g=gesture;gesture=null;if(g){try{if(composer.hasPointerCapture?.(g.id))composer.releasePointerCapture(g.id)}catch(_){}}return g}
+    const stamp=e=>Number.isFinite(e.timeStamp)?e.timeStamp:Date.now();
     function sync(){
       const available=!disposed&&!!getContext(),ready=available&&canStart();
-      mic.hidden=!available;mic.disabled=!available||mode==='idle'&&!ready||['requesting','processing','sending','review'].includes(mode);
-      mic.classList.toggle('is-recording',mode==='recording');mic.innerHTML=mode==='recording'?stopIcon:microphone;
-      mic.setAttribute('aria-label',mode==='recording'?'Завершить запись':'Записать голосовое сообщение');
+      const showSend=!available||!!hasContent();
+      composer.classList.toggle('is-send-mode',showSend);
+      mic.hidden=!available;mic.disabled=!ready||showSend||mode!=='idle';
+      mic.tabIndex=showSend||mode!=='idle'?-1:0;
       panel.hidden=mode==='idle'||!available;
       composer.classList.toggle('is-voice-active',!panel.hidden);
       panel.dataset.mode=mode;preview.hidden=!['review','sending'].includes(mode);
@@ -88,7 +91,7 @@
       submit.disabled=mode==='sending'||!ready;cancel.disabled=mode==='sending';
     }
     function reset(){
-      generation++;pauseAll();clearTimer();const previous=recorder;recorder=null;
+      generation++;clearGesture();pauseAll();clearTimer();const previous=recorder;recorder=null;
       if(previous&&previous.state!=='inactive'){try{previous.stop()}catch(_){}}
       release();clearPreview();file=null;id='';context=null;mode='idle';status.textContent='';sync();
     }
@@ -100,7 +103,7 @@
       release();
     }
     async function start(){
-      if(mode!=='idle'||!canStart()||!getContext())return;
+      if(mode!=='idle'||!canStart()||!getContext()||hasContent())return;
       if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder!=='function'){onError?.('В этом браузере запись голосовых сообщений недоступна.');return}
       pauseAll();context=getContext();const token=++generation;mode='requesting';status.textContent='Разрешите доступ к микрофону…';sync();
       let acquired;
@@ -131,7 +134,29 @@
         timer=setInterval(()=>{if(!valid()||document.hidden||Date.now()-startedAt>=MAX_MS){finish();return}const sec=Math.floor((Date.now()-startedAt)/1000);status.textContent=formatTime(sec)},250);
       }catch(error){if(token!==generation){acquired?.getTracks().forEach(track=>track.stop());return}fail(error?.name==='NotAllowedError'?'Разрешите доступ к микрофону в настройках браузера.':'Микрофон недоступен. Попробуйте ещё раз.')}
     }
-    mic.onclick=()=>{if(mode==='recording')finish();else void start()};
+    // Capture on the composer, which stays visible when its microphone
+    // button is replaced by the recording strip. No second tap is required
+    // for a long press; a short tap keeps the familiar manual-stop mode.
+    function pointerDown(event){
+      if(event.isPrimary===false||event.button!==0||mic.disabled||gesture||mode!=='idle')return;
+      event.preventDefault();
+      gesture={id:event.pointerId,at:stamp(event)};
+      try{composer.setPointerCapture?.(event.pointerId)}catch(_){}
+      void start();
+    }
+    function pointerUp(event){
+      if(!gesture||gesture.id!==event.pointerId)return;
+      const held=stamp(event)-gesture.at>=280;
+      clearGesture();
+      if(held){if(mode==='recording')finish();else if(mode==='requesting')reset()}
+    }
+    function pointerCancel(event){if(gesture&&gesture.id===event.pointerId){clearGesture();if(mode==='recording')finish();else if(mode==='requesting')reset()}}
+    mic.addEventListener('pointerdown',pointerDown);
+    mic.addEventListener('contextmenu',event=>event.preventDefault());
+    window.addEventListener('pointerup',pointerUp,true);
+    window.addEventListener('pointercancel',pointerCancel,true);
+    composer.addEventListener('lostpointercapture',pointerCancel);
+    mic.onclick=event=>{if(event?.detail>0&&typeof window.PointerEvent==='function')return;if(mode==='recording')finish();else if(!mic.disabled)void start()};
     stop.onclick=finish;cancel.onclick=reset;
     submit.onclick=async()=>{
       if(mode!=='review'||!valid()||!canStart()||!file)return;
@@ -139,10 +164,13 @@
       try{await send(file,id,context);if(token===generation)reset()}
       catch(error){if(token!==generation)return;mode='review';status.textContent='Не отправлено';status.title=error?.message||'Повторите отправку';sync()}
     };
-    const visibility=()=>{if(document.hidden){pauseAll();if(mode==='recording')finish();else if(mode==='requesting')reset()}};
+    const visibility=()=>{if(document.hidden){clearGesture();pauseAll();if(mode==='recording')finish();else if(mode==='requesting')reset()}};
     const pagehide=()=>reset();
+    const inputObserver=input&&typeof MutationObserver==='function'?new MutationObserver(sync):null;
+    inputObserver?.observe(input,{childList:true,subtree:true,characterData:true});
+    input?.addEventListener('input',sync);
     document.addEventListener('visibilitychange',visibility);window.addEventListener('pagehide',pagehide);sync();
-    return {sync,reset,hasDraft:()=>mode!=='idle',dispose(){disposed=true;reset();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',pagehide);mic.remove();panel.remove();composer.classList.remove('medsi-voice-enabled','is-voice-active')}};
+    return {sync,reset,hasDraft:()=>mode!=='idle',dispose(){disposed=true;reset();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',pagehide);window.removeEventListener('pointerup',pointerUp,true);window.removeEventListener('pointercancel',pointerCancel,true);composer.removeEventListener?.('lostpointercapture',pointerCancel);input?.removeEventListener('input',sync);inputObserver?.disconnect();mic.remove();panel.remove();composer.classList.remove('medsi-voice-enabled','is-voice-active','is-send-mode')}};
   }
   window.MedsiVoiceComposer={mount,player,pauseAll};
   if(typeof MutationObserver==='function'&&document.documentElement)new MutationObserver(()=>{if(activeAudio&&!activeAudio.isConnected)pauseAll()}).observe(document.documentElement,{childList:true,subtree:true});

@@ -405,7 +405,7 @@
     document.body.classList.toggle('parent-preview-chat',!!state.readOnly);
     $('parentChatChild').textContent=state.childName||state.parentName||'Ребёнок';
     $('parentChatPhone').textContent=state.phone?'8'+state.phone:'';
-    $('parentChatInput').value=retryDraft&&retryDraft.phone===state.phone?retryDraft.text:'';
+    $('parentChatInput').value=retryDraft&&retryDraft.phone===state.phone?retryDraft.text:'';voiceComposer?.sync();
     const active=state;
     const cached=window.MedsiParentPrewarm?MedsiParentPrewarm.peek(state.phone):null;
     const hasCached=!!(cached&&Array.isArray(cached.messages));
@@ -433,7 +433,7 @@
 
   $('parentChatBack').onclick=()=>{if(state&&typeof state.onBack==='function')state.onBack()};
   $('parentChatCompose').onsubmit=async e=>{
-    e.preventDefault();if(!state||state.readOnly||busy||chatClosed)return;const text=messageText($('parentChatInput').value);if(!text)return;
+    e.preventDefault();if(!state||state.readOnly||busy||chatClosed||voiceComposer?.hasDraft())return;const text=messageText($('parentChatInput').value);if(!text)return;
     const isRetry=retryDraft&&retryDraft.phone===state.phone&&retryDraft.text===text;
     if(!isRetry&&assistantBypass!==text){const suggestion=assistantIntent(text);if(suggestion){showAssistantCard(text,suggestion.answer);return}}
     assistantBypass='';
@@ -531,7 +531,7 @@
     await sendSelectedFiles(mediaDraft);
   };
   const voiceDrafts=new WeakMap();
-  voiceComposer=window.MedsiVoiceComposer?.mount({composer:$('parentChatCompose'),getContext:()=>state&&!dead&&!state.readOnly&&!chatClosed&&!chatPending?state:null,canStart:()=>!busy&&!assistantCard&&!mediaDraft,onError:showError,send:async(file,id,context)=>{
+  voiceComposer=window.MedsiVoiceComposer?.mount({composer:$('parentChatCompose'),input:$('parentChatInput'),hasContent:()=>!!messageText($('parentChatInput').value),getContext:()=>state&&!dead&&!state.readOnly&&!chatClosed&&!chatPending?state:null,canStart:()=>!busy&&!assistantCard&&!mediaDraft,onError:showError,send:async(file,id,context)=>{
     if(!voiceDrafts.has(file))voiceDrafts.set(file,{context,files:[file],uploaded:[],clientMessageId:id});
     try{await submitMedia(voiceDrafts.get(file))}catch(error){if(context===state&&!dead&&isChatClosedError(error))showClosedChat();throw error}
   }});

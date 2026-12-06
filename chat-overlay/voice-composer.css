@@ -1,6 +1,16 @@
 /* Shared compact voice controls and educator-only presence indicator. */
-#parentChatCompose.medsi-voice-enabled{grid-template-columns:42px minmax(0,1fr) 40px 42px!important;grid-template-areas:'attach text mic send'!important;gap:6px!important}
-.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled{grid-template-columns:48px minmax(0,1fr) 40px 48px!important;grid-template-areas:'attach editor mic send'!important;gap:6px!important}
+#parentChatCompose.medsi-voice-enabled{grid-template-columns:44px minmax(0,1fr) 48px!important;grid-template-areas:'attach text send'!important;gap:7px!important}
+.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled{grid-template-columns:48px minmax(0,1fr) 48px!important;grid-template-areas:'attach editor send'!important;gap:7px!important}
+#parentChatCompose.medsi-voice-enabled>#parentChatSend,
+.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled>#chatReplySendBtn,
+.medsi-voice-enabled>.medsi-voice-mic{grid-area:send!important;justify-self:end!important;align-self:end!important;box-sizing:border-box!important;width:48px!important;height:48px!important;min-width:48px!important;min-height:48px!important;max-width:48px!important;max-height:48px!important;transition:opacity .16s ease,transform .16s ease!important}
+#parentChatCompose.medsi-voice-enabled:not(.is-send-mode)>#parentChatSend,
+.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled:not(.is-send-mode)>#chatReplySendBtn,
+.medsi-voice-enabled.is-send-mode>.medsi-voice-mic{visibility:hidden!important;opacity:0!important;transform:scale(.82)!important;pointer-events:none!important}
+#parentChatCompose.medsi-voice-enabled.is-send-mode>#parentChatSend,
+.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled.is-send-mode>#chatReplySendBtn,
+.medsi-voice-enabled:not(.is-send-mode)>.medsi-voice-mic{visibility:visible;opacity:1;transform:scale(1)}
+@media(max-width:560px){#parentChatCompose.medsi-voice-enabled{grid-template-columns:42px minmax(0,1fr) 48px!important}}
 /* The legacy ID-based send/attach rules use !important. Override them at
    higher specificity and switch out of grid while recording, so named
    grid areas cannot create implicit rows or reserve an empty send column. */
@@ -10,9 +20,10 @@
 .educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled.is-voice-active>:not(.medsi-voice-draft){display:none!important}
 #parentChatCompose.medsi-voice-enabled.is-voice-active>.medsi-voice-draft:not([hidden]),
 .educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled.is-voice-active>.medsi-voice-draft:not([hidden]){display:flex!important;flex:1 1 100%!important;width:100%!important;max-width:100%!important;margin:0!important;align-self:center!important}
-.medsi-voice-mic{grid-area:mic!important;align-self:end;width:40px;height:40px;min-width:40px;padding:0;border:1.5px solid rgba(22,184,192,.35);border-radius:50%;background:#f7fdfd;color:#16aeb7;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.medsi-voice-mic{grid-area:send!important;align-self:end;width:48px;height:48px;min-width:48px;padding:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border:1.5px solid rgba(22,184,192,.35);border-radius:50%;background:#f7fdfd;color:#16aeb7;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 .medsi-voice-mic svg,.medsi-voice-action svg,.medsi-voice-play svg{width:22px;height:22px;display:block;pointer-events:none}
 .medsi-voice-mic:disabled{opacity:.42;cursor:default}
+.medsi-voice-mic:active:not(:disabled){background:#e1f4f4;transform:scale(.94)}
 .medsi-voice-draft{grid-column:1/-1;grid-row:1;box-sizing:border-box;display:flex;align-items:center;gap:8px;min-width:0;width:100%;min-height:48px;padding:3px 4px 3px 12px;border:1px solid rgba(22,184,192,.22);border-radius:26px;background:#f4fbfb;color:#285a62}
 .medsi-voice-status{flex:1;min-width:0;font-size:.83rem;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .medsi-voice-draft[data-mode="recording"] .medsi-voice-status{display:flex;align-items:center;gap:8px;font-size:1rem}
@@ -47,7 +58,7 @@
 .medsi-voice-preview .medsi-voice-wave i{max-height:22px}
 .medsi-voice-audio,.medsi-voice-mic[hidden],.medsi-voice-draft[hidden],.medsi-voice-draft [hidden],.medsi-voice-player [hidden]{display:none!important}
 .medsi-voice-action:focus-visible,.medsi-voice-play:focus-visible,.medsi-voice-mic:focus-visible{outline:2px solid #269da6;outline-offset:3px}
-@media(prefers-reduced-motion:reduce){.medsi-voice-draft[data-mode="recording"] .medsi-voice-status::before{animation:none}}
+@media(prefers-reduced-motion:reduce){.medsi-voice-draft[data-mode="recording"] .medsi-voice-status::before{animation:none}.medsi-voice-enabled>*{transition:none!important}}
 .medsi-media-retry{box-sizing:border-box;width:100%;margin:7px 0;padding:10px 12px;border:1px solid rgba(22,184,192,.25);border-radius:15px;background:#f4fbfb;color:#285a62;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .medsi-media-retry button{border:1px solid rgba(22,184,192,.25);border-radius:12px;padding:8px 12px;background:#fff;color:#28737a;font:inherit;font-size:.85rem;font-weight:700;cursor:pointer}
 .medsi-media-retry button:disabled{opacity:.5}

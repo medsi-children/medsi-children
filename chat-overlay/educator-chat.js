@@ -327,7 +327,7 @@
       });
     }
     function setReply(m){replyTo=m||null;chatReplyPreview.classList.toggle('hidden',!replyTo);chatReplyPreview.querySelector('#chatReplyPreviewTitle').textContent=replyTo?'Ответ на сообщение':'';chatReplyPreview.querySelector('#chatReplyPreviewText').textContent=replyTo?replyLabel(replyTo):'';if(replyTo){editing=null;focusEditor()}}
-    function setEdit(m){editing=m||null;if(editing){replyTo=null;chatReplyPreview.classList.add('hidden');editor.textContent=String(editing.text||'');focusEditor()}}
+    function setEdit(m){editing=m||null;if(editing){replyTo=null;chatReplyPreview.classList.add('hidden');editor.textContent=String(editing.text||'');voiceComposer?.sync();focusEditor()}}
     function openMessageMenu(m,el,e){
       if(!m||!m.messageKey||String(m.messageKey).startsWith('pending-')||e.type==='click'&&e.target?.closest?.('audio,video,button,.medsi-voice-player'))return;e.preventDefault();e.stopPropagation();closeMessageMenu();
       const rs=contextMenu.querySelector('.chat-context-reactions');REACTIONS.forEach(r=>{const b=document.createElement('button');b.className='msg-reaction-btn';b.type='button';b.textContent=r;b.onclick=async()=>{closeMessageMenu();try{await transport.react(session,m.messageKey,r);refreshThread(true)}catch(err){overlay.showError(err.message)}};rs.appendChild(b)});
@@ -364,7 +364,7 @@
     }
     function setSending(v){sending=!!v;send.disabled=sending;attach.disabled=sending;editor.contentEditable=sending?'false':'true';voiceComposer?.sync()}
     async function submit(){
-      if(!activeChat||sending)return;const value=transport.normalizeEducatorText(editorText());if(!value&&!pendingFiles.length)return;setSending(true);
+      if(!activeChat||sending||voiceComposer?.hasDraft())return;const value=transport.normalizeEducatorText(editorText());if(!value&&!pendingFiles.length)return;setSending(true);
       const targetChat=activeChat;
       const targetPhone=phone10(targetChat.phone);
       const targetFiles=pendingFiles.slice();
@@ -445,7 +445,7 @@
     document.addEventListener('click',closeMessageMenu);
 
     const voiceReplies=new WeakMap();
-    voiceComposer=window.MedsiVoiceComposer?.mount({composer:chatCompose,getContext:()=>!disposed&&activeChat?activeChat:null,canStart:()=>!sending&&!editing&&!pendingFiles.length,onError:message=>overlay.showError(message),send:async(file,id,target)=>{
+    voiceComposer=window.MedsiVoiceComposer?.mount({composer:chatCompose,input:editor,hasContent:()=>!!editorText()||!!pendingFiles.length||!!editing,getContext:()=>!disposed&&activeChat?activeChat:null,canStart:()=>!sending&&!editing&&!pendingFiles.length,onError:message=>overlay.showError(message),send:async(file,id,target)=>{
       if(disposed||activeChat!==target||sending||editing||pendingFiles.length)throw Error('Завершите текущую отправку и повторите.');
       if(!voiceReplies.has(file))voiceReplies.set(file,replyTo?.messageKey||'');
       setSending(true);

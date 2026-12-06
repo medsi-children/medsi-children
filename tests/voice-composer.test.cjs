@@ -49,3 +49,18 @@ test('compact custom player uses real duration, seek, play/pause and exclusive p
   audio.handlers.get('ended')();assert.equal(audio.currentTime,0);assert.equal(time.textContent,'0:02');
   audio.handlers.get('error')();assert.equal(toggle.attrs['aria-label'],'Повторить воспроизведение');toggle.onclick();assert.equal(audio.paused,false);
 });
+
+test('voice mode replaces the entire original composer in both panels, including ID-styled send controls',()=>{
+  const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+  const css=read('chat-overlay/voice-composer.css');
+  const active=['#parentChatCompose.medsi-voice-enabled.is-voice-active','.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled.is-voice-active'];
+  for(const scope of active){
+    assert.ok(css.includes(scope+'{display:flex!important')||css.includes(scope+','));
+    assert.ok(css.includes(scope+'>:not(.medsi-voice-draft)'));
+    assert.ok(css.includes(scope+'>.medsi-voice-draft:not([hidden])'));
+  }
+  assert.match(css,/>:not\(\.medsi-voice-draft\)\{display:none!important\}/);
+  assert.match(css,/\.medsi-voice-draft:not\(\[hidden\]\)\{display:flex!important;flex:1 1 100%!important;width:100%!important/);
+  assert.match(css,/grid-template-columns:none!important;grid-template-areas:none!important/);
+  for(const page of ['index.html','tutors.html'])assert.ok(read(page).includes('voice-composer.css?v=20261206-single-row-1'));
+});

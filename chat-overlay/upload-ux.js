@@ -83,7 +83,7 @@
     const el=beginBatch([file],findAnchor());
     try{
       const result=await originalUpload(session,phone,file,(bytes)=>el?.progress(0,bytes));
-      el?.confirm();el?.done();return result;
+      el?.dismiss();return result;
     }catch(error){el?.dismiss();throw error}
   };
 

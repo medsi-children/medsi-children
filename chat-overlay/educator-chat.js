@@ -351,6 +351,8 @@
         const remove=document.createElement('button');remove.type='button';remove.className='preview-remove-btn';
         remove.textContent='×';remove.setAttribute('aria-label','Убрать вложение '+(index+1));
         remove.onclick=()=>{
+          if(sending)return;
+          mediaStatus?.dismiss();mediaStatus=null;
           URL.revokeObjectURL(pendingUrls[index]);
           pendingUrls.splice(index,1);pendingFiles.splice(index,1);
           if(!pendingFiles.length){clearFile();return}

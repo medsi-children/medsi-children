@@ -726,7 +726,8 @@
     }
     return rows.map(row=>{
       const k=key(row.first),ik=k+'|'+key(row.initial);
-      let label=row.first;
+      // Display capitalization only; preserve dictionary keys and name matching.
+      let label=row.first.replace(/^\p{L}/u,letter=>letter.toLocaleUpperCase('ru'));
       if(counts.get(k)>1){
         if(row.initial)label+=' '+row.initial+'.';
         if(!row.initial||initialCounts.get(ik)>1){

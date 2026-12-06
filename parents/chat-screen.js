@@ -477,7 +477,8 @@
     if(state!==active||dead||active.readOnly||busy||chatClosed||chatPending||assistantCard)throw Error('Чат недоступен. Повторите отправку.');
     setBusy(true);clearError();
     if(mediaRetryPanel){mediaRetryPanel.remove();mediaRetryPanel=null}
-    const status=window.MedsiUploadUX?.beginBatch(draft.files,$('parentChatCompose'));
+    const isVoice=draft.files.length===1&&/^audio\//i.test(draft.files[0]?.type||'');
+    const status=isVoice?null:window.MedsiUploadUX?.beginBatch(draft.files,$('parentChatCompose'));
     mediaStatus=status;
     for(let i=0;i<draft.uploaded.length;i++)status?.progress(i,draft.files[i].size);
     const check=()=>{if(state!==active||dead||chatClosed)throw Error('Чат закрыт.')};

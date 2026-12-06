@@ -450,7 +450,7 @@
       if(!voiceReplies.has(file))voiceReplies.set(file,replyTo?.messageKey||'');
       setSending(true);
       try{
-        const phone=phone10(target.phone),up=await transport.upload(session,phone,file);
+        const phone=phone10(target.phone),up=await transport.upload(session,phone,file,()=>{});
         if(disposed||activeChat!==target)throw Error('Чат закрыт.');
         if(up.type!=='audio')throw Error('Сервер не подтвердил голосовое сообщение.');
         await transport.sendMessage(session,'educator',phone,{type:'audio',fileId:up.fileId,text:'',clientMessageId:id,replyToKey:voiceReplies.get(file)});

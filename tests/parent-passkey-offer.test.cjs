@@ -32,7 +32,7 @@ test('a temporary passkey status failure still shows the offer and allows retry 
     return {id:'credential',rawId:new Uint8Array([1]),type:'public-key',response:{clientDataJSON:new Uint8Array([2]),attestationObject:new Uint8Array([3]),getTransports:()=>[]}};
   }}};
   const context={
-    console,AbortController,fetch,navigator,atob,btoa,Uint8Array,Date,Math,Promise,Response,
+    console,AbortController,fetch,navigator,atob,btoa,Uint8Array,Date,Math,Promise,Response,setInterval:()=>1,clearInterval(){},
     localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
     document:{getElementById:id=>{if(!elements.has(id))elements.set(id,makeNode());return elements.get(id)},createElement:makeNode,addEventListener(){},body:makeNode()},
     window:{PublicKeyCredential:function(){},isSecureContext:true,fetch,scrollTo(){},addEventListener(){}}

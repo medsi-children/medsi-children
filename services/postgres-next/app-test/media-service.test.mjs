@@ -147,7 +147,7 @@ test('cached gallery previews still require current message ownership',async()=>
   assert.equal(state.reads,1);
 });
 
-test('large educator video uploads use authenticated resumable parts and confirm the final object before publication',async()=>{
+test('large videos use authenticated resumable parts and confirm the final object before publication',async()=>{
   const {service,state,response,storage}=harness();
   const MiB=1024*1024,length=25*MiB;
   let starts=0,completes=0,objectKey='';
@@ -170,16 +170,16 @@ test('large educator video uploads use authenticated resumable parts and confirm
     req.get=k=>headers[k.toLowerCase()];
     const res=response();await service.upload(req,res);return res;
   }
-  assert.equal((await request('init',{},0,'parent')).statusCode,403);
+  assert.equal((await request('init',{'x-medsi-upload-size':String(101*MiB)},0,'parent')).statusCode,413);
   assert.equal((await request('init',{'x-medsi-upload-size':String(501*MiB)})).statusCode,413);
   assert.equal((await request('init',{'content-type':'image/jpeg'})).statusCode,415);
-  const init=await request('init');assert.equal(init.statusCode,200);assert.equal(init.body.partBytes,8*MiB);
+  const init=await request('init',{},0,'parent');assert.equal(init.statusCode,200);assert.equal(init.body.partBytes,8*MiB);
   assert.equal(init.body.fileId,undefined);
   const fileId='s3:'+objectKey;
   assert.ok(Number(state.media.get(fileId).uploaded_at)<0);
   const ticket={'x-medsi-upload-ticket':init.body.ticket};
   assert.equal((await request('part',{...ticket,'x-medsi-part-number':'1'},MiB)).statusCode,400);
-  assert.equal((await request('part',{...ticket,'x-medsi-part-number':'1'},8*MiB)).statusCode,200);
+  assert.equal((await request('part',{...ticket,'x-medsi-part-number':'1'},8*MiB,'parent')).statusCode,200);
   assert.equal((await request('complete',ticket)).statusCode,409);assert.equal(completes,0);
   const resumed=await request('init');
   assert.deepEqual(resumed.body.parts,[1]);assert.equal(starts,2);
@@ -187,11 +187,27 @@ test('large educator video uploads use authenticated resumable parts and confirm
   for(const [number,size] of [[2,8*MiB],[3,8*MiB],[4,MiB]]){
     assert.equal((await request('part',{...ticket,'x-medsi-part-number':String(number)},size)).statusCode,200);
   }
-  const completed=await request('complete',ticket);
+  const completed=await request('complete',ticket,0,'parent');
   assert.equal(completed.body.fileId,fileId);
   assert.equal(completes,1);assert.ok(Number(state.media.get(fileId).uploaded_at)>0);
   assert.equal((await request('complete',ticket)).body.fileId,fileId);
   assert.equal((await request('init')).body.fileId,fileId);
   assert.equal(completes,1);
   state.generation='gen2';assert.equal((await request('complete',ticket)).statusCode,401);
+});
+
+test('voice upload uses the private chat ownership record and enforces a smaller size limit',async()=>{
+  const {service,state,response,storage}=harness();
+  const voiceKey='chat/'+'c'.repeat(64)+'.m4a';
+  storage.uploadStream=async({reserve,contentType})=>{
+    assert.equal(contentType,'audio/mp4');await reserve(voiceKey);
+    return {key:voiceKey,mediaType:'audio'};
+  };
+  const headers={'x-medsi-phone':phone,'x-medsi-chat-session':'parent','x-medsi-upload-id':'synthetic-voice-001','content-type':'audio/mp4'};
+  const req={headers:{'content-length':'123'},get:k=>headers[k.toLowerCase()]};
+  const res=response();await service.upload(req,res);
+  assert.equal(res.body.type,'audio');assert.equal(res.body.fileId,'s3:'+voiceKey);
+  assert.equal(state.media.get('s3:'+voiceKey).phone10,phone);
+  const oversized=response();await service.upload({...req,headers:{'content-length':String(21*1024*1024)}},oversized);
+  assert.equal(oversized.statusCode,413);
 });

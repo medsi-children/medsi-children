@@ -27,7 +27,7 @@ test('both chat clients load shared gallery and can upload ten files',()=>{
   assert.match(parent,/id="parentChatFile"[^>]*multiple/);
   assert.match(educator,/fileInput\.multiple=true/);
   assert.match(educator,/MedsiChatGallery\.pack\(uploaded\)/);
-  assert.match(chat,/MedsiChatGallery\.pack\(uploaded\)/);
+  assert.match(chat,/MedsiChatGallery\.pack\(draft\.uploaded\)/);
   assert.match(chat,/MedsiChatGallery\.render\(m\.fileId,t\)/);
   assert.match(educator,/MedsiChatGallery\.render\(m\.fileId,window\.MedsiOverlayTransport\)/);
 });

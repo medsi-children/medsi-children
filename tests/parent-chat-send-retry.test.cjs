@@ -52,3 +52,23 @@ test('parent draft survives an uncertain send and a failed refresh does not repo
   assert.equal(element('parentChatError').textContent, '');
   assert.equal(window.__testChat.getRows()[0].messageKey, 'saved');
 });
+
+test('parent media retry reuses completed uploads and the same message identifier',async()=>{
+  const source=fs.readFileSync(path.join(__dirname,'..','parents','chat-screen.js'),'utf8');
+  const anchor='  window.MedsiParentChatScreen={open,close,refresh};';
+  const instrumented=source.replace(anchor,'render=function(list){rows=list};refresh=async()=>{};window.__mediaTest={setState(next){state=next},submitMedia};'+anchor);
+  const elements=new Map(),element=id=>{if(!elements.has(id))elements.set(id,{value:'',classList:{add(){},remove(){},toggle(){},contains(){return false}}});return elements.get(id)};
+  const document={getElementById:element,addEventListener(){},body:{dataset:{screen:'screenChat'}}};
+  let uploads=0,fail=true;const ids=[];
+  const window={addEventListener(){},MedsiOverlayTransport:{
+    upload:async()=>{uploads++;return {type:'video',fileId:'s3:chat/synthetic.mp4'}},
+    sendMessage:async(_session,_role,_phone,payload)=>{ids.push(payload.clientMessageId);if(fail)throw Error('network lost');return {ok:true,message:{messageKey:'synthetic',type:'video'}}}
+  }};
+  vm.runInNewContext(instrumented,{window,document,Intl,Date,setTimeout,clearTimeout});
+  const context={phone:'9991112233',session:{token:'synthetic'}};
+  window.__mediaTest.setState(context);
+  const draft={context,files:[{type:'video/mp4'}],uploaded:[],clientMessageId:'synthetic_retry_001'};
+  await assert.rejects(window.__mediaTest.submitMedia(draft),/network lost/);
+  fail=false;await window.__mediaTest.submitMedia(draft);
+  assert.equal(uploads,1);assert.deepEqual(ids,['synthetic_retry_001','synthetic_retry_001']);
+});

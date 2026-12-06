@@ -3,7 +3,7 @@ import {parseChatGallery} from './chat-gallery.mjs';
 import {isSpecialist} from './session-auth.mjs';
 
 const PHONE_RE = /^\d{10}$/;
-const TYPES = new Set(['text', 'image', 'video', 'gallery']);
+const TYPES = new Set(['text', 'image', 'video', 'audio', 'gallery']);
 const SIDES = new Set(['parent', 'educator']);
 // Preserve the existing message side and dedup contract. The author role of a
 // specialist message is encoded only by the server in its immutable key.
@@ -130,7 +130,7 @@ export function createChatStore(sql,{queuePush=true}={}) {
         }
         const previewText=text.replace(/\s+/g,' ').slice(0,180);
         const galleryItems=type==='gallery'?parseChatGallery(fileId):null;
-        const mediaLabel=type==='video'?'🎬 Видео':type==='gallery'?
+        const mediaLabel=type==='video'?'🎬 Видео':type==='audio'?'🎙️ Голосовое сообщение':type==='gallery'?
           '📎 '+galleryItems.length+' вложений':'📷 Фото';
         const body=type==='text'?previewText:
           [mediaLabel,previewText].filter(Boolean).join(' · ');

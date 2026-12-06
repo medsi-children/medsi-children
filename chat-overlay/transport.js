@@ -211,11 +211,11 @@
   function isTransientUploadError(error) {
     if (!error) return false;
     if (error.code === 'NETWORK' || error.code === 'TIMEOUT' || error.code === 'SESSION_CHECK_UNAVAILABLE') return true;
-    return TRANSIENT_UPLOAD_STATUSES.has(Number(error.status || 0));
+    return (error.code==='BAD_RESPONSE'&&(!error.status||error.status>=200&&error.status<300))||TRANSIENT_UPLOAD_STATUSES.has(Number(error.status || 0));
   }
 
   async function uploadAttempt(auth, phone, file, uploadId) {
-    let response;
+    let response,payload;
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), /^video\//i.test(file.type||'')?180000:UPLOAD_TIMEOUT_MS) : null;
     try {
@@ -231,7 +231,9 @@
           'content-type': String((file && file.type) || 'application/octet-stream')
         }
       });
+      try{payload=await response.json()}catch(_){if(controller?.signal.aborted)throw _;throw Object.assign(new Error('Сервер загрузки вернул некорректный ответ.'),{code:'BAD_RESPONSE',status:response.status});}
     } catch (error) {
+      if(error?.code==='BAD_RESPONSE')throw error;
       const timedOut = !!(controller && controller.signal.aborted);
       const wrapped = new Error(timedOut
         ? 'Загрузка заняла слишком много времени. Проверьте интернет и попробуйте ещё раз.'
@@ -242,15 +244,6 @@
       if (timer) clearTimeout(timer);
     }
 
-    let payload;
-    try { payload = await response.json(); }
-    catch (_) {
-      const error = new Error('Сервер загрузки вернул некорректный ответ.');
-      error.code = 'BAD_RESPONSE';
-      error.status = response.status;
-      throw error;
-    }
-
     if (!response.ok || !payload || !payload.ok) {
       const error = new Error((payload && payload.message) || 'Не удалось загрузить файл.');
       error.code = (payload && payload.code) || ('HTTP-' + response.status);
@@ -258,6 +251,7 @@
       throw error;
     }
 
+    if(!payload.fileId)throw Object.assign(new Error('Загрузка не подтверждена хранилищем.'),{code:'BAD_RESPONSE',status:response.status});
     return { ...payload, url: BASE_URL + String(payload.url || '') };
   }
 
@@ -310,7 +304,7 @@
     catch(error){
       // A deployment with an older API or without multipart permission must
       // not take away uploads that were previously supported.
-      if(file.size<=MAX_UPLOAD_BYTES&&([400,404,411,503].includes(error.status)||isTransientUploadError(error)||error.code==='BAD_RESPONSE'))return null;
+      if(file.size<=MAX_UPLOAD_BYTES&&([400,404,411,503].includes(error.status)||isTransientUploadError(error)||error.code==='BAD_RESPONSE'||error.code==='VIDEO_EDUCATOR_ONLY'))return null;
       throw error;
     }
     const progress=bytes=>{try{onProgress?.(bytes,file.size)}catch(_){}};
@@ -333,8 +327,8 @@
   }
   async function upload(session, phone, file, onProgress) {
     let auth = requireSession(window.MedsiEducatorSession ? await window.MedsiEducatorSession.get() : session);
-    const largeVideo=!!window.MedsiEducatorSession&&/^video\//i.test(file?.type||'');
-    const limit=largeVideo?MAX_VIDEO_UPLOAD_BYTES:MAX_UPLOAD_BYTES;
+    const largeVideo=/^video\//i.test(file?.type||'');
+    const limit=largeVideo&&window.MedsiEducatorSession?MAX_VIDEO_UPLOAD_BYTES:/^audio\//i.test(file?.type||'')?20*1024*1024:MAX_UPLOAD_BYTES;
     if (file && Number(file.size || 0) > limit) {
       const error = new Error('Размер файла не должен превышать '+(limit/1024/1024)+' МБ.');
       error.code = 'FILE_TOO_LARGE';
@@ -433,17 +427,10 @@
     video.addEventListener('playing', sync);
     video.addEventListener('pause', sync);
     video.addEventListener('ended', sync);
-    video.addEventListener('loadedmetadata', () => {
-      if (!Number.isFinite(video.duration) || video.duration <= 0 || !video.paused) return;
-      const target = Math.min(1, Math.max(0, video.duration - 0.05));
-      if (target > 0.05 && video.currentTime < 0.05) {
-        try { video.currentTime = target; } catch (_) {}
-      }
-    }, { once: true });
     play.addEventListener('click', async event => {
       event.preventDefault();
       event.stopPropagation();
-      try { await video.play(); } catch (_) {}
+      try { if(video.error)video.load();await video.play();play.setAttribute('aria-label','Воспроизвести видео'); } catch (_) {play.setAttribute('aria-label','Повторить воспроизведение видео');play.title='Не удалось воспроизвести. Нажмите ещё раз.';}
     });
     sync();
   }
@@ -456,37 +443,6 @@
     }
   }
 
-  function videoFramePreview(file) {
-    return new Promise((resolve, reject) => {
-      const url = URL.createObjectURL(file);
-      const video = document.createElement('video');
-      video.muted = true;
-      video.playsInline = true;
-      video.preload = 'metadata';
-      const done = value => { URL.revokeObjectURL(url); resolve(value); };
-      video.onerror = () => { URL.revokeObjectURL(url); reject(new Error('preview')); };
-      video.onloadedmetadata = () => {
-        const target = Math.min(1, Math.max(0, Number(video.duration || 0) - 0.05));
-        if (target <= 0.05) {
-          video.currentTime = 0;
-        } else {
-          try { video.currentTime = target; } catch (_) {}
-        }
-      };
-      video.onseeked = () => {
-        try {
-          const canvas = document.createElement('canvas');
-          const scale = Math.min(1, 720 / Math.max(1, video.videoWidth));
-          canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-          canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-          canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-          done(canvas.toDataURL('image/jpeg', 0.82));
-        } catch (error) { URL.revokeObjectURL(url); reject(error); }
-      };
-      video.src = url;
-    });
-  }
-
   function installMediaUi() {
     injectVideoStyles();
     document.querySelectorAll('video').forEach(enhanceVideo);
@@ -494,16 +450,6 @@
       records.forEach(record => record.addedNodes.forEach(enhanceMediaNode));
     });
     observer.observe(document.documentElement, { childList: true, subtree: true });
-    document.addEventListener('change', event => {
-      const input = event.target;
-      if (!input || input.tagName !== 'INPUT' || input.type !== 'file') return;
-      const file = input.files && input.files[0];
-      if (!file || !/^video\//i.test(file.type)) return;
-      videoFramePreview(file).then(dataUrl => {
-        const preview = document.querySelector('#chatImagePreview img, .chat-image-preview img');
-        if (preview && !preview.closest('.hidden')) preview.src = dataUrl;
-      }).catch(() => {});
-    }, true);
   }
 
   window.MedsiOverlayTransport = {

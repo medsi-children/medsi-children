@@ -2,7 +2,7 @@
   if(window.MedsiMessageLongPress)return;
 
   const SELECTOR='#parentChatMessages .parent-chat-msg, .educator-exact-clone #chatThreadBox .msg';
-  const INTERACTIVE='a,button,input,textarea,select,video,[contenteditable="true"],.parent-chat-media-frame,.msg-image-wrap,.parent-chat-reaction,.msg-reaction';
+  const INTERACTIVE='a,button,input,textarea,select,video,audio,.medsi-voice-player,[contenteditable="true"],.parent-chat-media-frame,.msg-image-wrap,.parent-chat-reaction,.msg-reaction';
   const HOLD_MS=460;
   const ARM_MS=120;
   const MOVE_LIMIT=12;

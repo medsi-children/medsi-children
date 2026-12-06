@@ -315,9 +315,15 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     if(rejectPreview(auth,res))return;
     return parentDirectory.remove(req.params.entryId);
   }));
+  router.post('/parent-presence',run(async(req,res)=>{
+    const auth=await readParent(req,res);if(!auth||rejectPreview(auth,res))return;
+    const generation=auth.authGeneration||(await sessions.loadParent?.(auth.phone10))?.generation_id;
+    if(generation)chatOperations.notePresence?.(auth.phone10,generation);
+    return {ok:true};
+  }));
   router.get('/chats',run(async(req,res)=>{
-    if(!await allowed(req,res,'chats'))return;
-    return chatOperations.listChats(String(req.query.bucket||'all'));
+    const auth=await allowed(req,res,'chats');if(!auth)return;
+    return chatOperations.listChats(String(req.query.bucket||'all'),{includePresence:auth.role==='educator'});
   }));
   router.get('/threads/:phone',run(async(req,res)=>{
     if(!await owner(req,res,req.params.phone))return;

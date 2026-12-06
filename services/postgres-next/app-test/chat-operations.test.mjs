@@ -26,7 +26,8 @@ function sqlFixture() {
       {phone10:'9000000001',last_side:'parent',last_type:'text',last_text:'Сообщение',last_at:100,educator_has_unread:true},
       {phone10:'9000000002',last_side:'educator',last_type:'image',last_text:'',last_at:200,educator_has_unread:false}
     ],
-    pins:[{phone10:'9000000001',bucket:'unread'}]
+    pins:[{phone10:'9000000001',bucket:'unread'}],
+    generations:[{phone10:'9000000001',generation_id:'gen-one'},{phone10:'9000000002',generation_id:'gen-two'}]
   };
   const sql={async begin(_opts,run) {
     const tx=async strings=>{
@@ -34,6 +35,7 @@ function sqlFixture() {
       if(query.includes('FROM chat_thread_state')) return [data.states];
       if(query.includes('FROM chat_pins')) return [data.pins];
       if(query.includes('FROM parent_profiles')) return [data.profiles];
+      if(query.includes('FROM parent_auth_profiles')) return [data.generations];
       if(query.includes('FROM children')) return [data.children];
       if(query.includes('FROM chat_messages')) return [[]];
       throw new Error('Unexpected SQL: '+query);
@@ -264,4 +266,20 @@ test('deleted last message never reappears from legacy snapshot fallback',async(
   const chats=await createChatOperations(sql).listChats();
   assert.equal(state.last_text,'Старый предпросмотр');
   assert.equal(chats.chats[0].lastText,'');
+});
+
+test('presence expires, is generation-scoped and is absent from ordinary chat responses',async()=>{
+  const {sql,data}=sqlFixture();let now=1000;
+  const ops=createChatOperations(sql,{now:()=>now});
+  const visible=async()=> (await ops.listChats('all',{includePresence:true})).chats.find(c=>c.phone==='9000000001');
+  assert.equal((await visible()).online,false);
+  ops.notePresence('9000000001','gen-one');
+  assert.equal((await visible()).online,true);
+  assert.ok((await ops.listChats()).chats.every(c=>!Object.hasOwn(c,'online')));
+  data.generations[0].generation_id='gen-new';
+  assert.equal((await visible()).online,false);
+  ops.notePresence('9000000001','gen-new');
+  assert.equal((await visible()).online,true);
+  now+=45001;
+  assert.equal((await visible()).online,false);
 });

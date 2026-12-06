@@ -251,6 +251,7 @@
     if(m.text)return String(m.text).slice(0,140);
     if(m.type==='image')return'Фотография';
     if(m.type==='video')return'Видео';
+    if(m.type==='audio')return'Голосовое сообщение';
     return'Сообщение';
   }
 

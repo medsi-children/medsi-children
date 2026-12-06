@@ -218,3 +218,17 @@ test('preview never renews as a normal employee session',async()=>{
  vm.runInNewContext(helper+';globalThis.renew=requestFreshD1;',context);
  await assert.rejects(context.renew(),/Время просмотра истекло/);
 });
+
+test('parent video above 20 MiB uses resumable parts while retaining the 100 MiB limit',async()=>{
+  const MiB=1024*1024,calls=[];
+  const chat=transport(async(_url,opts)=>{
+    const action=opts.headers['X-Medsi-Upload-Action'];calls.push(action);
+    if(action==='init')return {ok:true,status:200,json:async()=>({ok:true,ticket:'fixture',partBytes:8*MiB,parts:[1]})};
+    if(action==='part')return {ok:true,status:200,json:async()=>({ok:true})};
+    if(action==='complete')return {ok:true,status:200,json:async()=>({ok:true,type:'video',fileId:'s3:chat/fixture.mp4'})};
+    throw Error('Unexpected direct upload');
+  });
+  const result=await chat.upload({token:'parent'},'9991112233',{type:'video/mp4',name:'synthetic.mp4',size:25*MiB,slice:(start,end)=>({size:end-start})});
+  assert.equal(result.type,'video');
+  assert.deepEqual(calls,['init','part','part','part','complete']);
+});

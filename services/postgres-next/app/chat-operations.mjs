@@ -24,7 +24,17 @@ function messageFromRow(row) {
 }
 export { messageFromRow };
 
-export function createChatOperations(sql) {
+// Volatile foreground presence only; no activity history, no tokens or timestamps sent to clients.
+export function createParentPresence(now=Date.now,ttl=45000){
+  const active=new Map();
+  const prune=()=>{const at=now();for(const [phone,value] of active)if(value.until<=at)active.delete(phone);};
+  return {
+    mark(phone,generation){prune();if(PHONE.test(phone)&&typeof generation==='string'&&generation)active.set(phone,{generation,until:now()+ttl});},
+    online(phone,generation){prune();const value=active.get(phone);return Boolean(value&&value.generation===generation);}
+  };
+}
+
+export function createChatOperations(sql,{now=Date.now}={}) {
   if (!sql || typeof sql.begin !== 'function') throw new Error('PostgreSQL query client required.');
   const read = fn => sql.begin({isolation:'snapshotReadOnly',idempotent:true},fn);
   const write = fn => sql.begin({isolation:'serializableReadWrite',idempotent:true},fn);
@@ -69,7 +79,8 @@ export function createChatOperations(sql) {
     });
   }
 
-  async function listChats(bucket='all') {
+  const presence=createParentPresence(now);
+  async function listChats(bucket='all',{includePresence=false}={}) {
     if (!['all','unread','read'].includes(bucket)) throw new Error('Unsupported chat filter.');
     return read(async tx => {
       const [states,pins,profiles,children] = (await Promise.all([
@@ -83,6 +94,8 @@ export function createChatOperations(sql) {
         tx`SELECT phone10, parent_name, child_id, child_name, relationship FROM parent_profiles`,
         tx`SELECT child_id, registered_first_name, surname FROM children`
       ])).map(set=>set[0]||[]);
+      const [generations]=includePresence?await tx`SELECT phone10,generation_id FROM parent_auth_profiles`:[[]];
+      const generationMap=new Map(generations.map(row=>[row.phone10,row.generation_id]));
       const pinMap=new Map(pins.map(row=>[row.phone10,row.bucket]));
       const profileMap=new Map(profiles.map(row=>[row.phone10,row]));
       const childMap=new Map(children.map(row=>[row.child_id,row]));
@@ -97,7 +110,7 @@ export function createChatOperations(sql) {
           childName:[child.registered_first_name,child.surname].filter(Boolean).join(' ')||profile.child_name||'',
           relationship:effectiveParentRelationship(profile.relationship,profile.parent_name),lastSide:state.last_side,
           lastType:state.last_type || 'text', lastText:state.last_text || '',
-          hasUnread,pinnedBucket,_lastAt:Number(state.last_at || 0)
+          hasUnread,pinnedBucket,...(includePresence?{online:presence.online(state.phone10,generationMap.get(state.phone10))}:{}),_lastAt:Number(state.last_at || 0)
         };
       }).filter(Boolean).filter(row=>bucket==='all'||
           (bucket==='unread'?(row.hasUnread||row.pinnedBucket==='unread'):
@@ -246,5 +259,5 @@ export function createChatOperations(sql) {
       return {ok:true};
     });
   }
-  return {listParents,listChats,broadcastRecipients,thread,markRead,parentUnread,pin,mutate};
+  return {listParents,listChats,broadcastRecipients,thread,markRead,parentUnread,pin,mutate,notePresence:presence.mark};
 }

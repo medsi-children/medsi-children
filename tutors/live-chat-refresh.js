@@ -129,6 +129,12 @@
   async function refreshVisibleList(s){
     const bucket=currentBucket();
     const res=await baseChats(s,bucket,{fresh:true});
+    if((window.MedsiStaffRole||'educator')==='educator'){
+      for(const chat of chatsFrom(res)){
+        const dot=activeCard(chat.phone)?.querySelector('.medsi-chat-presence');
+        if(dot&&typeof chat.online==='boolean'){dot.dataset.presenceCheckedAt=String(Date.now());dot.classList.toggle('is-online',chat.online);dot.setAttribute('aria-label',chat.online?'Онлайн':'Не в сети');}
+      }
+    }
     const next=chatSig(chatsFrom(res));
     const previous=listSignatures.get(bucket);
     if(previous==null){listSignatures.set(bucket,next);return}
@@ -181,6 +187,9 @@
 
   async function tick(){
     if(running||document.hidden||modalOpen())return;
+    if(listVisible())for(const dot of document.querySelectorAll('.medsi-chat-presence.is-online')){
+      if(Date.now()-Number(dot.dataset.presenceCheckedAt||0)>45000){dot.classList.remove('is-online');dot.setAttribute('aria-label','Не в сети');}
+    }
     const s=session();if(!s)return;
     running=true;
     try{

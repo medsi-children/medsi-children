@@ -37,7 +37,7 @@
   function showStatus(file){
     const el=statusEl();if(!el)return null;
     const label=el.querySelector('.medsi-upload-label');
-    if(label)label.textContent=file&&/^video\//i.test(file.type||'')?'Загрузка видео…':'Загрузка фотографии…';
+    if(label)label.textContent=file&&/^video\//i.test(file.type||'')?'Загрузка видео…':file&&/^audio\//i.test(file.type||'')?'Загрузка голосового сообщения…':'Загрузка фотографии…';
     return el;
   }
 

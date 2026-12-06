@@ -5,7 +5,7 @@ import {isStaff} from './session-auth.mjs';
 import permissions from '../../../tutors/staff-permissions.js';
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
 
-const MAX_UPLOAD_BYTES=100*1024*1024;
+const MAX_UPLOAD_BYTES=100*1024*1024,MAX_AUDIO_BYTES=20*1024*1024;
 const MAX_VIDEO_BYTES=500*1024*1024,PART_BYTES=8*1024*1024;
 const VIDEO_MIN_BYTES=20*1024*1024,VIDEO_TICKET_AGE=24*60*60*1000;
 const ABANDONED_AGE=48*60*60*1000;
@@ -128,7 +128,8 @@ export function createMediaService({sql,sessions,storage,secret,now=()=>Date.now
     return res.json({ok:true,type:'video',fileId:'s3:'+key,url:'/media/s3/'+encodeURIComponent(key)});
   }
   async function videoUpload(req,res,phone10,auth,action){
-    if(!isStaff(auth.role))return res.status(403).json({ok:false,code:'VIDEO_EDUCATOR_ONLY'});
+    if(!isStaff(auth.role)&&auth.role!=='parent')return res.status(403).json({ok:false,code:'UNAUTHORIZED'});
+    const maxVideoBytes=auth.role==='parent'?MAX_UPLOAD_BYTES:MAX_VIDEO_BYTES;
     if(!storage.beginVideoUpload||!storage.videoHead)return res.status(503).json({ok:false,code:'VIDEO_UNAVAILABLE'});
     try{
       if(action==='init'){
@@ -136,7 +137,7 @@ export function createMediaService({sql,sessions,storage,secret,now=()=>Date.now
         const contentType=String(req.get('content-type')||'').toLowerCase().split(';')[0].trim();
         const definition=storage.mediaDefinition(contentType);
         if(definition?.mediaType!=='video')return res.status(415).json({ok:false,code:'UNSUPPORTED_MEDIA'});
-        if(!Number.isSafeInteger(length)||length<=VIDEO_MIN_BYTES||length>MAX_VIDEO_BYTES)
+        if(!Number.isSafeInteger(length)||length<=VIDEO_MIN_BYTES||length>maxVideoBytes)
           return res.status(413).json({ok:false,code:'FILE_TOO_LARGE'});
         if(!UPLOAD_ID.test(rawId))return res.status(400).json({ok:false,code:'INVALID_UPLOAD_ID'});
         // Reserve the private object before transferring bytes. A negative
@@ -166,6 +167,7 @@ export function createMediaService({sql,sessions,storage,secret,now=()=>Date.now
       }
       const ticket=verifyVideoTicket(String(req.get('x-medsi-upload-ticket')||''),phone10);
       if(!ticket)return res.status(400).json({ok:false,code:'INVALID_VIDEO_TICKET'});
+      if(ticket.length>maxVideoBytes)return res.status(413).json({ok:false,code:'FILE_TOO_LARGE'});
       const fileId='s3:'+ticket.key;
       const reserved=async(tx,lock=false)=>{
         if(await profileGeneration(tx,phone10,lock)!==ticket.generation)return null;
@@ -272,7 +274,8 @@ export function createMediaService({sql,sessions,storage,secret,now=()=>Date.now
     if(action)return videoUpload(req,res,phone10,auth,action);
     const length=Number(req.headers['content-length']);
     if(!Number.isSafeInteger(length)||length<=0)return res.status(411).json({ok:false,code:'UPLOAD_LENGTH_REQUIRED'});
-    if(length>MAX_UPLOAD_BYTES)return res.status(413).json({ok:false,code:'FILE_TOO_LARGE'});
+    const audio=/^audio\//i.test(String(req.get('content-type')||''));
+    if(length>(audio?MAX_AUDIO_BYTES:MAX_UPLOAD_BYTES))return res.status(413).json({ok:false,code:'FILE_TOO_LARGE'});
     const rawId=String(req.get('x-medsi-upload-id')||'');
     if(!UPLOAD_ID.test(rawId))return res.status(400).json({ok:false,code:'INVALID_UPLOAD_ID'});
     try{
@@ -316,7 +319,7 @@ export function createMediaService({sql,sessions,storage,secret,now=()=>Date.now
       const invalid=error?.code==='UNSUPPORTED_MEDIA';
       return res.status(invalid?415:503).json({ok:false,
         code:invalid?'UNSUPPORTED_MEDIA':'UPLOAD_FAILED',
-        message:invalid?'Допускаются только фото и видео.':'Не удалось загрузить файл.'});
+        message:invalid?'Допускаются только фото, видео и голосовые сообщения.':'Не удалось загрузить файл.'});
     }
   }
   async function open(req,res) {

@@ -26,7 +26,7 @@
   }
   let state=null,rows=[],busy=false,dead=false,chatClosed=false,chatPending=false,lightbox=null,reactionMenu=null,liveTimer=0,liveRunning=false,initialMessagesRendered=false,retryDraft=null,assistantCard=null,assistantDraft='',assistantBypass='';
 
-  let voiceComposer=null,mediaDraft=null,mediaRetryPanel=null;
+  let voiceComposer=null,mediaDraft=null,mediaRetryPanel=null,mediaStatus=null;
   const quickReplies=window.MedsiQuickReplies||{};
   const ASSISTANT_ANSWERS={
     groupTherapyParticipants:quickReplies.groupTherapyParticipants,
@@ -460,12 +460,12 @@
       }
     }finally{if(state===active&&!dead){setBusy(false);focusComposer()}}
   };
-  function clearMediaDraft(){mediaDraft=null;if(mediaRetryPanel){mediaRetryPanel.remove();mediaRetryPanel=null}voiceComposer?.sync()}
+  function clearMediaDraft(){mediaStatus?.dismiss();mediaStatus=null;mediaDraft=null;if(mediaRetryPanel){mediaRetryPanel.remove();mediaRetryPanel=null}voiceComposer?.sync()}
   function showMediaRetry(draft){
     if(mediaDraft!==draft||state!==draft.context||dead)return;
     if(!mediaRetryPanel){
       mediaRetryPanel=document.createElement('div');mediaRetryPanel.className='medsi-media-retry';
-      const label=document.createElement('span');label.textContent='Файлы сохранены для повторной отправки.';
+      const label=document.createElement('span');label.textContent='Отправка приостановлена. Файлы сохранены.';
       const retry=document.createElement('button');retry.type='button';retry.textContent='Повторить';retry.onclick=()=>{if(mediaDraft&&!busy)sendSelectedFiles(mediaDraft)};
       const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Отмена';cancel.onclick=clearMediaDraft;
       mediaRetryPanel.append(label,retry,cancel);$('parentChatCompose').insertAdjacentElement('beforebegin',mediaRetryPanel);
@@ -476,6 +476,9 @@
     const active=draft.context;
     if(state!==active||dead||active.readOnly||busy||chatClosed||chatPending||assistantCard)throw Error('Чат недоступен. Повторите отправку.');
     setBusy(true);clearError();
+    const status=window.MedsiUploadUX?.beginBatch(draft.files,$('parentChatCompose'));
+    mediaStatus=status;
+    for(let i=0;i<draft.uploaded.length;i++)status?.progress(i,draft.files[i].size);
     const check=()=>{if(state!==active||dead||chatClosed)throw Error('Чат закрыт.')};
     try{
       let session=await currentSession();check();
@@ -486,22 +489,24 @@
         }
       };
       for(let i=draft.uploaded.length;i<draft.files.length;i++){
-        check();const f=draft.files[i],up=await withRenewal(s=>t.upload(s,active.phone,f));
+        check();const f=draft.files[i],up=await withRenewal(s=>t.upload(s,active.phone,f,bytes=>status?.progress(i,bytes)));
         check();const expected=f.type.startsWith('audio/')?'audio':f.type.startsWith('video/')?'video':'image';
         if(!up?.fileId||expected==='audio'&&up.type!=='audio')throw Error('Загрузка файла не подтверждена.');
-        draft.uploaded.push({fileId:up.fileId,type:up.type||expected});
+        draft.uploaded.push({fileId:up.fileId,type:up.type||expected});status?.progress(i,f.size);
       }
       const media=draft.uploaded.length>1?{type:'gallery',fileId:window.MedsiChatGallery.pack(draft.uploaded)}:draft.uploaded[0];
-      check();const sent=await withRenewal(s=>t.sendMessage(s,'parent',active.phone,{...media,text:'',clientMessageId:draft.clientMessageId}));
+      check();status?.confirm();const sent=await withRenewal(s=>t.sendMessage(s,'parent',active.phone,{...media,text:'',clientMessageId:draft.clientMessageId}));
       if(state!==active||dead)return;
+      status?.done();if(mediaStatus===status)mediaStatus=null;
       const confirmed=sent&&sent.message;
       if(confirmed&&confirmed.messageKey&&!rows.some(m=>messageKey(m)===confirmed.messageKey))render(rows.concat(confirmed),{stick:true});
       refresh({stick:true,fresh:true}).catch(()=>{if(state===active&&!dead)scheduleLive(1200)});
-    }finally{if(state===active&&!dead)setBusy(false)}
+    }catch(error){status?.dismiss();if(mediaStatus===status)mediaStatus=null;throw error}
+    finally{if(state===active&&!dead)setBusy(false)}
   }
   async function sendSelectedFiles(draft){
     try{await submitMedia(draft);if(mediaDraft===draft)clearMediaDraft()}
-    catch(err){if(state!==draft.context||dead)return;if(isChatClosedError(err))showClosedChat();else{showError(err?.message||'Не удалось отправить файлы.');showMediaRetry(draft)}}
+    catch(err){if(state!==draft.context||dead)return;if(isChatClosedError(err))showClosedChat();else{clearError();showMediaRetry(draft);if(mediaRetryPanel&&[400,413,415].includes(Number(err?.status)))mediaRetryPanel.querySelector('span').textContent=Number(err.status)===413?'Файл слишком большой.':Number(err.status)===415?'Формат файла не поддерживается.':'Не удалось отправить выбранный файл.';}}
   }
   $('parentChatAttach').onclick=()=>{
     if(!state||state.readOnly||chatClosed||busy)return;

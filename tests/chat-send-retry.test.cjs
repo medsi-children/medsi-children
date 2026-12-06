@@ -232,3 +232,15 @@ test('parent video above 20 MiB uses resumable parts while retaining the 100 MiB
   assert.equal(result.type,'video');
   assert.deepEqual(calls,['init','part','part','part','complete']);
 });
+
+test('small video retries silently with the same upload ID and confirms progress only on success',async()=>{
+  const ids=[],progress=[];let calls=0;
+  const chat=transport(async(_url,opts)=>{
+    ids.push(opts.headers['X-Medsi-Upload-Id']);calls++;
+    if(calls<3)throw new TypeError('temporary network loss');
+    return {ok:true,status:200,json:async()=>({ok:true,type:'video',fileId:'s3:chat/synthetic.mp4'})};
+  },null,{setTimeout:(fn,ms)=>{if(ms<10000)fn();return 1},clearTimeout(){}});
+  const file={type:'video/mp4',name:'synthetic.mp4',size:1024};
+  await chat.upload({token:'synthetic'},'9991112233',file,(bytes,total)=>progress.push([bytes,total]));
+  assert.equal(calls,3);assert.equal(new Set(ids).size,1);assert.deepEqual(progress,[[1024,1024]]);
+});

@@ -355,8 +355,10 @@
       if(old)return messageNode(m,true,stick);
       const pending=pendingRows.find(row=>!usedPending.has(messageKey(row))&&samePendingMessage(row,m));
       if(pending)usedPending.add(messageKey(pending));
-      const quiet=!animateInitial||quietAllNew||!!pending||(!hadMessages&&index<updatedRows.length-14);
-      return messageNode(m,quiet,stick)
+      const newest=previousRows.length?Number(previousRows[previousRows.length-1]?.timestamp||0):0;
+      const append=initialMessagesRendered&&stick&&!quietAllNew&&(!previousRows.length||Number(m.timestamp||0)>=newest)&&index>=updatedRows.length-6;
+      const quiet=!!pending||quietAllNew||(!append&&(!animateInitial||(!hadMessages&&index<updatedRows.length-14)));
+      const node=messageNode(m,quiet,stick);if(append&&!quiet)node.classList.add('medsi-message-new');return node
     });
     rows=updatedRows;
     initialMessagesRendered=true;

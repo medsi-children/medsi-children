@@ -32,6 +32,7 @@ html.medsi-voice-gesture,html.medsi-voice-gesture body,html.medsi-voice-gesture 
 .medsi-voice-mic svg,.medsi-voice-action svg,.medsi-voice-play svg{width:22px;height:22px;display:block;pointer-events:none}
 .medsi-voice-mic:disabled{opacity:.42;cursor:default}
 .medsi-voice-mic.is-voice-connecting,.medsi-voice-mic.is-voice-recording{background:#18bcc5;color:#fff;border-color:#18bcc5}
+.medsi-voice-enabled>.medsi-voice-mic{transition:opacity .16s ease,transform .16s ease,background-color .2s ease,color .2s ease,border-color .2s ease!important}
 .medsi-voice-mic.is-voice-recording{animation:medsiMicPulse 1.45s ease-out infinite}
 @keyframes medsiMicPulse{0%{box-shadow:0 0 0 0 rgba(24,188,197,.32)}75%,100%{box-shadow:0 0 0 10px rgba(24,188,197,0)}}
 @media(prefers-reduced-motion:reduce){.medsi-voice-mic.is-voice-recording{animation:none}}
@@ -43,8 +44,10 @@ html.medsi-voice-gesture,html.medsi-voice-gesture body,html.medsi-voice-gesture 
 @keyframes medsiVoicePulse{50%{opacity:.45}}
 .medsi-voice-draft[data-mode="review"]{flex-wrap:wrap}
 .medsi-voice-draft[data-mode="review"] .medsi-voice-status:not([hidden]){flex:0 0 100%;font-size:.72rem;color:#927153;order:3;padding:0 0 2px 6px}
-.medsi-voice-draft[data-mode="sending"] .medsi-voice-preview{opacity:.55}
-.medsi-voice-draft[data-mode="sending"] .medsi-voice-status{flex:0 1 auto;font-size:.72rem}
+/* The internal sending state restores the normal composer; only a genuine
+   failure brings the recorded draft back. Keep the row height stable. */
+.medsi-voice-enabled.is-voice-pending>.medsi-voice-mic{opacity:.72;pointer-events:none}
+.medsi-voice-enabled.is-voice-pending .medsi-voice-draft{display:none!important}
 .medsi-voice-preview{flex:1;min-width:0}
 .medsi-voice-actions{display:flex;align-items:center;gap:5px;flex:0 0 auto}
 .medsi-voice-action{display:inline-flex;align-items:center;justify-content:center;flex:0 0 36px;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;color:#56949a;cursor:pointer}

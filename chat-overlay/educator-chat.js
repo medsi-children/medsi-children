@@ -266,7 +266,7 @@
         return;
       }
       const pendingRows=previousRows.filter(isPending),usedPending=new Set();
-      const nodes=updatedRows.map((m,index)=>{const key=messageKey(m),sig=messageSig(m),old=existing.get(key);if(old&&old.dataset.medsiMessageSignature===sig)return old;if(old)return messageNode(m,true);const pending=pendingRows.find(row=>!usedPending.has(messageKey(row))&&samePendingMessage(row,m));if(pending)usedPending.add(messageKey(pending));const quiet=!animateInitial||quietAllNew||!!pending||(!hadMessages&&index<updatedRows.length-14);return messageNode(m,quiet)});
+      const nodes=updatedRows.map((m,index)=>{const key=messageKey(m),sig=messageSig(m),old=existing.get(key);if(old&&old.dataset.medsiMessageSignature===sig)return old;if(old)return messageNode(m,true);const pending=pendingRows.find(row=>!usedPending.has(messageKey(row))&&samePendingMessage(row,m));if(pending)usedPending.add(messageKey(pending));const newest=previousRows.length?Number(previousRows[previousRows.length-1]?.timestamp||0):0;const append=initialMessagesRendered&&stick&&!quietAllNew&&(!previousRows.length||Number(m.timestamp||0)>=newest)&&index>=updatedRows.length-6;const quiet=!!pending||quietAllNew||(!append&&(!animateInitial||(!hadMessages&&index<updatedRows.length-14)));const node=messageNode(m,quiet);if(append&&!quiet)node.classList.add('medsi-message-new');return node});
       activeRows=updatedRows;
       initialMessagesRendered=true;
       const fragment=document.createDocumentFragment();nodes.forEach(node=>fragment.appendChild(node));chatThreadBox.replaceChildren(fragment)
@@ -453,8 +453,8 @@
         const phone=phone10(target.phone),up=await transport.upload(session,phone,file,()=>{});
         if(disposed||activeChat!==target)throw Error('Чат закрыт.');
         if(up.type!=='audio')throw Error('Сервер не подтвердил голосовое сообщение.');
-        await transport.sendMessage(session,'educator',phone,{type:'audio',fileId:up.fileId,text:'',clientMessageId:id,replyToKey:voiceReplies.get(file)});
-        if(!disposed&&activeChat===target){if(replyTo?.messageKey===voiceReplies.get(file))setReply(null);refreshThread(false).catch(()=>{});}
+        const sent=await transport.sendMessage(session,'educator',phone,{type:'audio',fileId:up.fileId,text:'',clientMessageId:id,replyToKey:voiceReplies.get(file)});
+        if(!disposed&&activeChat===target){if(replyTo?.messageKey===voiceReplies.get(file))setReply(null);const confirmed=sent?.message;if(confirmed?.messageKey&&!activeRows.some(m=>messageKey(m)===confirmed.messageKey))renderRows(activeRows.concat(confirmed));refreshThread(false,true).catch(()=>{});}
       }finally{if(!disposed)setSending(false);}
     }});
     loadChats(false);

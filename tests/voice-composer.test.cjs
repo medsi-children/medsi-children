@@ -4,11 +4,11 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'..','chat-overlay/voice-composer.js'),'utf8');
-function setup({delayed=false}={}){
+function setup({delayed=false,slowSend=false}={}){
   const events=new Map(),windowEvents=new Map(),calls=[],errors=[],tracks={stops:0};let hasText=false;
   function el(){const handlers=new Map(),attrs={},classes=new Set();return {children:[],style:{},dataset:{},attrs,handlers,paused:true,duration:2,currentTime:0,classList:{add(...v){v.forEach(x=>classes.add(x))},remove(...v){v.forEach(x=>classes.delete(x))},toggle(v,on){if(on)classes.add(v);else classes.delete(v)},contains(v){return classes.has(v)}},setAttribute(k,v){attrs[k]=v},addEventListener(k,f){handlers.set(k,f)},append(...a){this.children.push(...a)},appendChild(a){this.append(a)},replaceChildren(){this.children=[]},remove(){},load(){},play(){this.paused=false;handlers.get('play')?.();return Promise.resolve()},pause(){this.paused=true;handlers.get('pause')?.()}}}
   const composer=el(),window={PointerEvent:function(){},addEventListener(k,f){windowEvents.set(k,f)},removeEventListener(k){windowEvents.delete(k)}},document={hidden:false,createElement:el,addEventListener(k,f){events.set(k,f)},removeEventListener(){}};
-  let context={profile:'synthetic'},resolvePermission,reject=true;
+  let context={profile:'synthetic'},resolvePermission,resolveSend,reject=true;
   const stream={getTracks:()=>[{stop(){tracks.stops++}}]};
   class MediaRecorder{
     static isTypeSupported(v){return v==='audio/mp4'}
@@ -18,8 +18,8 @@ function setup({delayed=false}={}){
   }
   class File{constructor(chunks,name,opts){this.size=chunks.reduce((n,c)=>n+c.size,0);this.name=name;this.type=opts.type}}
   vm.runInNewContext(source,{window,document,MediaRecorder,File,navigator:{mediaDevices:{getUserMedia:()=>delayed?new Promise(r=>{resolvePermission=()=>r(stream)}):Promise.resolve(stream)}},URL:{createObjectURL:()=> 'blob:synthetic',revokeObjectURL(){}},setInterval:()=>1,clearInterval(){},crypto:{randomUUID:()=> 'voice-test-id'}});
-  const widget=window.MedsiVoiceComposer.mount({composer,hasContent:()=>hasText,getContext:()=>context,canStart:()=>true,onError:e=>errors.push(e),send:async(file,id,c)=>{calls.push({file,id,c});if(reject)throw Error('synthetic failure')}});
-  return {api:window.MedsiVoiceComposer,widget,composer,calls,errors,tracks,events,document,windowEvents,setText(v){hasText=v;widget.sync()},allow:()=>resolvePermission?.(),success:()=>{reject=false},switchProfile:()=>{context={profile:'other'}}};
+  const widget=window.MedsiVoiceComposer.mount({composer,hasContent:()=>hasText,getContext:()=>context,canStart:()=>true,onError:e=>errors.push(e),send:async(file,id,c)=>{calls.push({file,id,c});if(slowSend)await new Promise(r=>{resolveSend=r});if(reject)throw Error('synthetic failure')}});
+  return {api:window.MedsiVoiceComposer,widget,composer,calls,errors,tracks,events,document,windowEvents,setText(v){hasText=v;widget.sync()},allow:()=>resolvePermission?.(),success:()=>{reject=false;resolveSend?.()},switchProfile:()=>{context={profile:'other'}}};
 }
 const flush=()=>new Promise(r=>setImmediate(r));
 test('voice is reviewed before upload, releases microphone and retries same file and id',async()=>{
@@ -62,7 +62,7 @@ test('voice mode replaces the entire original composer in both panels, including
   assert.match(css,/>:not\(\.medsi-voice-draft\)\{display:none!important\}/);
   assert.match(css,/\.medsi-voice-draft:not\(\[hidden\]\)\{display:flex!important;flex:1 1 100%!important;width:100%!important/);
   assert.match(css,/grid-template-columns:none!important;grid-template-areas:none!important/);
-  for(const page of ['index.html','tutors.html'])assert.ok(read(page).includes('voice-composer.css?v=20261206-hold-polish-1'));
+  for(const page of ['index.html','tutors.html'])assert.ok(read(page).includes('voice-composer.css?v=20261206-fluid-1'));
 });
 
 test('holding microphone keeps the original mic visible and sends on release, short tap retains manual review',async()=>{
@@ -114,4 +114,27 @@ test('failed automatic send keeps the same draft available for retry',async()=>{
   mic.handlers.get('pointerdown')(ev(0));await flush();h.windowEvents.get('pointerup')(ev(800));await flush();
   assert.equal(panel.dataset.mode,'review');assert.equal(h.calls.length,1);h.success();
   await panel.children[2].children[2].onclick();assert.equal(h.calls.length,2);assert.equal(h.calls[0].id,h.calls[1].id);assert.equal(h.calls[0].file,h.calls[1].file);
+});
+
+test('slow voice send restores normal input immediately with no intermediate sending label',async()=>{
+  const h=setup({slowSend:true}),mic=h.composer.children[0],panel=h.composer.children[1];
+  const ev=timeStamp=>({pointerId:1,isPrimary:true,button:0,timeStamp,preventDefault(){}});
+  mic.handlers.get('pointerdown')(ev(0));await flush();h.windowEvents.get('pointerup')(ev(800));await flush();
+  assert.equal(panel.dataset.mode,'sending');assert.equal(panel.hidden,true);
+  assert.equal(panel.children[0].textContent,'');assert.equal(h.composer.classList.contains('is-voice-active'),false);
+  assert.equal(h.composer.classList.contains('is-voice-pending'),true);assert.equal(h.widget.hasDraft(),true);
+  assert.equal(h.calls.length,1);h.success();await flush();
+  assert.equal(panel.dataset.mode,'idle');assert.equal(h.widget.hasDraft(),false);assert.equal(h.composer.classList.contains('is-voice-pending'),false);
+});
+test('new message animation is limited to appended rows, not optimistic confirmation or edits',()=>{
+  const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+  for(const name of ['parents/chat-screen.js','chat-overlay/educator-chat.js']){
+    const source=read(name),start=source.indexOf('const newest=previousRows.length'),end=source.indexOf('const node=messageNode',start);
+    assert.ok(start>=0&&end>start);
+    const evaluate=new Function('previousRows','initialMessagesRendered','stick','quietAllNew','m','index','updatedRows','pending','animateInitial','hadMessages',source.slice(start,end)+'return {append,quiet}');
+    const row={timestamp:100},rows=[row],newRow={timestamp:200};
+    const run=(opts={})=>evaluate(rows,true,opts.stick??true,opts.resync??false,opts.row||newRow,1,[row,newRow],opts.pending??false,false,true);
+    assert.equal(run().quiet,false);assert.equal(run({pending:true}).quiet,true);assert.equal(run({resync:true}).quiet,true);assert.equal(run({stick:false}).quiet,true);assert.equal(run({row:{timestamp:50}}).quiet,true);
+  }
+  assert.match(read('chat-overlay/chat-motion-ui.css'),/@keyframes medsiMessageArrive/);
 });

@@ -70,7 +70,7 @@
     preview.className='medsi-voice-preview';actions.className='medsi-voice-actions';
     const cancel=iconButton('Отменить запись','medsi-voice-action medsi-voice-cancel',closeIcon),stop=iconButton('Завершить запись','medsi-voice-action medsi-voice-stop',stopIcon),submit=iconButton('Отправить голосовое сообщение','medsi-voice-action medsi-voice-submit',sendIcon);
     actions.append(cancel,stop,submit);panel.append(status,preview,actions);composer.append(mic);composer.classList.add('medsi-voice-enabled');composer.append(panel);
-    let mode='idle',generation=0,context=null,stream=null,recorder=null,file=null,id='',url='',timer=0,startedAt=0,disposed=false,gesture=null,sendOnStop=false;
+    let mode='idle',generation=0,context=null,stream=null,recorder=null,file=null,id='',url='',timer=0,startedAt=0,disposed=false,gesture=null,sendOnStop=false,lastVisual='idle';
     const release=()=>{if(stream){stream.getTracks().forEach(track=>track.stop());stream=null}};
     const clearTimer=()=>{if(timer)clearInterval(timer);timer=0};
     const clearPreview=()=>{preview.replaceChildren();if(url){URL.revokeObjectURL(url);url=''}};
@@ -87,8 +87,22 @@
       mic.classList.toggle('is-voice-connecting',holding&&mode==='requesting');
       mic.hidden=!available;mic.disabled=!ready||showSend||mode!=='idle';
       mic.tabIndex=showSend||mode!=='idle'?-1:0;
-      panel.hidden=mode==='idle'||!available;
+      const quietSend=mode==='sending'||(mode==='processing'&&sendOnStop);
+      panel.hidden=mode==='idle'||!available||quietSend;
       composer.classList.toggle('is-voice-active',!panel.hidden);
+      composer.classList.toggle('is-voice-pending',quietSend);
+      const visual=panel.hidden?'idle':holding?'holding':mode==='review'?'review':'recording';
+      if(visual!==lastVisual){
+        lastVisual=visual;
+        if(available&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
+          const targets=visual==='idle'?Array.from(composer.children).filter(el=>el!==panel&&el!==mic&&!el.hidden):[panel];
+          for(const el of targets){
+            // Animate the visible surfaces, not their layout or chat height.
+            if(!el.animate)continue;
+            el.animate([{opacity:.55,transform:'translateY(3px) scale(.985)'},{opacity:1,transform:'none'}],{duration:220,easing:'cubic-bezier(.2,.8,.2,1)'});
+          }
+        }
+      }
       panel.dataset.mode=mode;preview.hidden=!['review','sending'].includes(mode);
       status.hidden=mode==='review'&&!status.textContent;
       stop.hidden=mode!=='recording'||holding;submit.hidden=!['review','sending'].includes(mode);
@@ -132,8 +146,8 @@
           try{
             file=new File(chunks,'voice.'+extensions[type],{type});id=typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():'voice-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
             const autoSend=sendOnStop;sendOnStop=false;
-            clearPreview();url=URL.createObjectURL(file);preview.appendChild(player(url,Math.max(0,(Date.now()-startedAt)/1000)));mode='review';status.textContent='';sync();
-            if(autoSend&&!document.hidden)void submitDraft();
+            clearPreview();url=URL.createObjectURL(file);preview.appendChild(player(url,Math.max(0,(Date.now()-startedAt)/1000)));mode='review';status.textContent='';
+            if(autoSend&&!document.hidden&&canStart())void submitDraft();else sync();
           }catch(_){fail('Не удалось подготовить запись.')}
         };
         recorder.start(1000);startedAt=Date.now();mode='recording';status.textContent='0:00';sync();
@@ -178,7 +192,7 @@
     stop.onclick=()=>finish();cancel.onclick=reset;
     async function submitDraft(){
       if(mode!=='review'||!valid()||!canStart()||!file)return;
-      const token=generation;pauseAll();mode='sending';status.textContent='Отправляем…';sync();
+      const token=generation;pauseAll();mode='sending';status.textContent='';sync();
       try{await send(file,id,context);if(token===generation)reset()}
       catch(error){if(token!==generation)return;mode='review';status.textContent='Не отправлено';status.title=error?.message||'Повторите отправку';sync()}
     }
@@ -189,7 +203,7 @@
     inputObserver?.observe(input,{childList:true,subtree:true,characterData:true});
     input?.addEventListener('input',sync);
     document.addEventListener('visibilitychange',visibility);window.addEventListener('pagehide',pagehide);sync();
-    return {sync,reset,hasDraft:()=>mode!=='idle',dispose(){disposed=true;reset();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',pagehide);window.removeEventListener('pointerup',pointerUp,true);window.removeEventListener('pointercancel',pointerCancel,true);composer.removeEventListener?.('lostpointercapture',pointerCancel);input?.removeEventListener('input',sync);inputObserver?.disconnect();document.removeEventListener('selectstart',preventGestureDefault,true);document.removeEventListener('contextmenu',preventGestureDefault,true);document.removeEventListener('touchmove',preventGestureDefault,true);document.removeEventListener('selectionchange',clearGestureSelection);mic.remove();panel.remove();composer.classList.remove('medsi-voice-enabled','is-voice-active','is-send-mode','is-voice-holding')}};
+    return {sync,reset,hasDraft:()=>mode!=='idle',dispose(){disposed=true;reset();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',pagehide);window.removeEventListener('pointerup',pointerUp,true);window.removeEventListener('pointercancel',pointerCancel,true);composer.removeEventListener?.('lostpointercapture',pointerCancel);input?.removeEventListener('input',sync);inputObserver?.disconnect();document.removeEventListener('selectstart',preventGestureDefault,true);document.removeEventListener('contextmenu',preventGestureDefault,true);document.removeEventListener('touchmove',preventGestureDefault,true);document.removeEventListener('selectionchange',clearGestureSelection);mic.remove();panel.remove();composer.classList.remove('medsi-voice-enabled','is-voice-active','is-send-mode','is-voice-holding','is-voice-pending')}};
   }
   window.MedsiVoiceComposer={mount,player,pauseAll};
   if(typeof MutationObserver==='function'&&document.documentElement)new MutationObserver(()=>{if(activeAudio&&!activeAudio.isConnected)pauseAll()}).observe(document.documentElement,{childList:true,subtree:true});

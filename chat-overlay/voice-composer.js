@@ -70,42 +70,46 @@
     preview.className='medsi-voice-preview';actions.className='medsi-voice-actions';
     const cancel=iconButton('Отменить запись','medsi-voice-action medsi-voice-cancel',closeIcon),stop=iconButton('Завершить запись','medsi-voice-action medsi-voice-stop',stopIcon),submit=iconButton('Отправить голосовое сообщение','medsi-voice-action medsi-voice-submit',sendIcon);
     actions.append(cancel,stop,submit);panel.append(status,preview,actions);composer.append(mic);composer.classList.add('medsi-voice-enabled');composer.append(panel);
-    let mode='idle',generation=0,context=null,stream=null,recorder=null,file=null,id='',url='',timer=0,startedAt=0,disposed=false,gesture=null;
+    let mode='idle',generation=0,context=null,stream=null,recorder=null,file=null,id='',url='',timer=0,startedAt=0,disposed=false,gesture=null,sendOnStop=false;
     const release=()=>{if(stream){stream.getTracks().forEach(track=>track.stop());stream=null}};
     const clearTimer=()=>{if(timer)clearInterval(timer);timer=0};
     const clearPreview=()=>{preview.replaceChildren();if(url){URL.revokeObjectURL(url);url=''}};
     const valid=()=>!disposed&&!!context&&getContext()===context;
-    function clearGesture(){const g=gesture;gesture=null;if(g){try{if(composer.hasPointerCapture?.(g.id))composer.releasePointerCapture(g.id)}catch(_){}}return g}
+    function clearGesture(){const g=gesture;gesture=null;if(g){document.documentElement?.classList.remove('medsi-voice-gesture');try{if(composer.hasPointerCapture?.(g.id))composer.releasePointerCapture(g.id)}catch(_){}}return g}
     const stamp=e=>Number.isFinite(e.timeStamp)?e.timeStamp:Date.now();
     function sync(){
       const available=!disposed&&!!getContext(),ready=available&&canStart();
       const showSend=!available||!!hasContent();
       composer.classList.toggle('is-send-mode',showSend);
+      const holding=!!gesture&&['requesting','recording'].includes(mode);
+      composer.classList.toggle('is-voice-holding',holding);
+      mic.classList.toggle('is-voice-recording',holding&&mode==='recording');
+      mic.classList.toggle('is-voice-connecting',holding&&mode==='requesting');
       mic.hidden=!available;mic.disabled=!ready||showSend||mode!=='idle';
       mic.tabIndex=showSend||mode!=='idle'?-1:0;
       panel.hidden=mode==='idle'||!available;
       composer.classList.toggle('is-voice-active',!panel.hidden);
       panel.dataset.mode=mode;preview.hidden=!['review','sending'].includes(mode);
       status.hidden=mode==='review'&&!status.textContent;
-      stop.hidden=mode!=='recording';submit.hidden=!['review','sending'].includes(mode);
+      stop.hidden=mode!=='recording'||holding;submit.hidden=!['review','sending'].includes(mode);
       submit.disabled=mode==='sending'||!ready;cancel.disabled=mode==='sending';
     }
     function reset(){
-      generation++;clearGesture();pauseAll();clearTimer();const previous=recorder;recorder=null;
+      generation++;sendOnStop=false;clearGesture();pauseAll();clearTimer();const previous=recorder;recorder=null;
       if(previous&&previous.state!=='inactive'){try{previous.stop()}catch(_){}}
       release();clearPreview();file=null;id='';context=null;mode='idle';status.textContent='';sync();
     }
     function fail(message){reset();onError?.(message)}
-    function finish(){
+    function finish(autoSend=false){
       if(mode!=='recording'||!recorder)return;
-      clearTimer();mode='processing';status.textContent='Подготавливаем запись…';sync();
+      sendOnStop=autoSend===true;clearGesture();clearTimer();mode='processing';status.textContent='…';sync();
       try{if(recorder.state!=='inactive')recorder.stop()}catch(_){fail('Не удалось завершить запись.')}
       release();
     }
     async function start(){
       if(mode!=='idle'||!canStart()||!getContext()||hasContent())return;
       if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder!=='function'){onError?.('В этом браузере запись голосовых сообщений недоступна.');return}
-      pauseAll();context=getContext();const token=++generation;mode='requesting';status.textContent='Разрешите доступ к микрофону…';sync();
+      pauseAll();context=getContext();const token=++generation;mode='requesting';status.textContent='…';sync();
       let acquired;
       try{
         acquired=await navigator.mediaDevices.getUserMedia({audio:true});
@@ -127,7 +131,9 @@
           if(!bytes||bytes>MAX_BYTES||!extensions[type]){fail(bytes>MAX_BYTES?'Запись превышает 20 МБ.':'Не удалось получить аудиозапись в поддерживаемом формате.');return}
           try{
             file=new File(chunks,'voice.'+extensions[type],{type});id=typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():'voice-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+            const autoSend=sendOnStop;sendOnStop=false;
             clearPreview();url=URL.createObjectURL(file);preview.appendChild(player(url,Math.max(0,(Date.now()-startedAt)/1000)));mode='review';status.textContent='';sync();
+            if(autoSend&&!document.hidden)void submitDraft();
           }catch(_){fail('Не удалось подготовить запись.')}
         };
         recorder.start(1000);startedAt=Date.now();mode='recording';status.textContent='0:00';sync();
@@ -140,37 +146,50 @@
     function pointerDown(event){
       if(event.isPrimary===false||event.button!==0||mic.disabled||gesture||mode!=='idle')return;
       event.preventDefault();
-      gesture={id:event.pointerId,at:stamp(event)};
+      gesture={id:event.pointerId,at:stamp(event),x:event.clientX};
+      document.documentElement?.classList.add('medsi-voice-gesture');
+      window.getSelection?.()?.removeAllRanges();
       try{composer.setPointerCapture?.(event.pointerId)}catch(_){}
       void start();
     }
     function pointerUp(event){
       if(!gesture||gesture.id!==event.pointerId)return;
+      event.preventDefault?.();
       const held=stamp(event)-gesture.at>=280;
+      const cancelled=Number.isFinite(gesture.x)&&Number.isFinite(event.clientX)&&gesture.x-event.clientX>75;
       clearGesture();
-      if(held){if(mode==='recording')finish();else if(mode==='requesting')reset()}
+      if(cancelled){reset();return}
+      if(held){if(mode==='recording')finish(true);else if(mode==='requesting')reset()}
+      else sync();
     }
     function pointerCancel(event){if(gesture&&gesture.id===event.pointerId){clearGesture();if(mode==='recording')finish();else if(mode==='requesting')reset()}}
+    function preventGestureDefault(event){if(gesture&&event.cancelable!==false)event.preventDefault()}
+    function clearGestureSelection(){if(gesture)window.getSelection?.()?.removeAllRanges()}
+    document.addEventListener('selectstart',preventGestureDefault,true);
+    document.addEventListener('contextmenu',preventGestureDefault,true);
+    document.addEventListener('touchmove',preventGestureDefault,{capture:true,passive:false});
+    document.addEventListener('selectionchange',clearGestureSelection);
     mic.addEventListener('pointerdown',pointerDown);
     mic.addEventListener('contextmenu',event=>event.preventDefault());
     window.addEventListener('pointerup',pointerUp,true);
     window.addEventListener('pointercancel',pointerCancel,true);
     composer.addEventListener('lostpointercapture',pointerCancel);
     mic.onclick=event=>{if(event?.detail>0&&typeof window.PointerEvent==='function')return;if(mode==='recording')finish();else if(!mic.disabled)void start()};
-    stop.onclick=finish;cancel.onclick=reset;
-    submit.onclick=async()=>{
+    stop.onclick=()=>finish();cancel.onclick=reset;
+    async function submitDraft(){
       if(mode!=='review'||!valid()||!canStart()||!file)return;
       const token=generation;pauseAll();mode='sending';status.textContent='Отправляем…';sync();
       try{await send(file,id,context);if(token===generation)reset()}
       catch(error){if(token!==generation)return;mode='review';status.textContent='Не отправлено';status.title=error?.message||'Повторите отправку';sync()}
-    };
+    }
+    submit.onclick=submitDraft;
     const visibility=()=>{if(document.hidden){clearGesture();pauseAll();if(mode==='recording')finish();else if(mode==='requesting')reset()}};
     const pagehide=()=>reset();
     const inputObserver=input&&typeof MutationObserver==='function'?new MutationObserver(sync):null;
     inputObserver?.observe(input,{childList:true,subtree:true,characterData:true});
     input?.addEventListener('input',sync);
     document.addEventListener('visibilitychange',visibility);window.addEventListener('pagehide',pagehide);sync();
-    return {sync,reset,hasDraft:()=>mode!=='idle',dispose(){disposed=true;reset();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',pagehide);window.removeEventListener('pointerup',pointerUp,true);window.removeEventListener('pointercancel',pointerCancel,true);composer.removeEventListener?.('lostpointercapture',pointerCancel);input?.removeEventListener('input',sync);inputObserver?.disconnect();mic.remove();panel.remove();composer.classList.remove('medsi-voice-enabled','is-voice-active','is-send-mode')}};
+    return {sync,reset,hasDraft:()=>mode!=='idle',dispose(){disposed=true;reset();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',pagehide);window.removeEventListener('pointerup',pointerUp,true);window.removeEventListener('pointercancel',pointerCancel,true);composer.removeEventListener?.('lostpointercapture',pointerCancel);input?.removeEventListener('input',sync);inputObserver?.disconnect();document.removeEventListener('selectstart',preventGestureDefault,true);document.removeEventListener('contextmenu',preventGestureDefault,true);document.removeEventListener('touchmove',preventGestureDefault,true);document.removeEventListener('selectionchange',clearGestureSelection);mic.remove();panel.remove();composer.classList.remove('medsi-voice-enabled','is-voice-active','is-send-mode','is-voice-holding')}};
   }
   window.MedsiVoiceComposer={mount,player,pauseAll};
   if(typeof MutationObserver==='function'&&document.documentElement)new MutationObserver(()=>{if(activeAudio&&!activeAudio.isConnected)pauseAll()}).observe(document.documentElement,{childList:true,subtree:true});

@@ -62,18 +62,20 @@ test('voice mode replaces the entire original composer in both panels, including
   assert.match(css,/>:not\(\.medsi-voice-draft\)\{display:none!important\}/);
   assert.match(css,/\.medsi-voice-draft:not\(\[hidden\]\)\{display:flex!important;flex:1 1 100%!important;width:100%!important/);
   assert.match(css,/grid-template-columns:none!important;grid-template-areas:none!important/);
-  for(const page of ['index.html','tutors.html'])assert.ok(read(page).includes('voice-composer.css?v=20261206-shared-action-1'));
+  for(const page of ['index.html','tutors.html'])assert.ok(read(page).includes('voice-composer.css?v=20261206-hold-polish-1'));
 });
 
-test('holding microphone finishes on release, short tap still allows manual stop and no implicit send',async()=>{
+test('holding microphone keeps the original mic visible and sends on release, short tap retains manual review',async()=>{
   const h=setup(),mic=h.composer.children[0],panel=h.composer.children[1],stop=panel.children[2].children[1];
   const ev=(timeStamp)=>({pointerId:1,isPrimary:true,button:0,timeStamp,preventDefault(){}});
   mic.handlers.get('pointerdown')(ev(100));await flush();
-  assert.equal(panel.dataset.mode,'recording');
-  h.windowEvents.get('pointerup')(ev(800));
-  assert.equal(panel.dataset.mode,'review');assert.equal(h.tracks.stops,1);assert.equal(h.calls.length,0);
-  h.widget.reset();mic.handlers.get('pointerdown')(ev(1000));await flush();h.windowEvents.get('pointerup')(ev(1100));
-  assert.equal(panel.dataset.mode,'recording');stop.onclick();assert.equal(panel.dataset.mode,'review');
+  assert.equal(panel.dataset.mode,'recording');assert.equal(stop.hidden,true);
+  assert.equal(h.composer.classList.contains('is-voice-holding'),true);assert.equal(mic.classList.contains('is-voice-recording'),true);
+  h.success();h.windowEvents.get('pointerup')(ev(800));await flush();
+  assert.equal(panel.dataset.mode,'idle');assert.equal(h.tracks.stops,1);assert.equal(h.calls.length,1);
+  assert.equal(h.composer.classList.contains('is-voice-holding'),false);
+  mic.handlers.get('pointerdown')(ev(1000));await flush();h.windowEvents.get('pointerup')(ev(1100));
+  assert.equal(panel.dataset.mode,'recording');assert.equal(stop.hidden,false);stop.onclick();assert.equal(panel.dataset.mode,'review');assert.equal(h.calls.length,1);
   h.widget.dispose();
 });
 test('release during slow permission request does not start a forgotten recording',async()=>{
@@ -87,4 +89,29 @@ test('text and attachments reserve the shared action for send, empty input resto
   h.setText(true);assert.equal(h.composer.classList.contains('is-send-mode'),true);assert.equal(mic.disabled,true);
   mic.onclick();assert.equal(h.widget.hasDraft(),false);
   h.setText(false);assert.equal(h.composer.classList.contains('is-send-mode'),false);assert.equal(mic.disabled,false);
+});
+
+test('permission acquisition has no misleading permission banner; selection is blocked only during a hold',async()=>{
+  const h=setup({delayed:true}),mic=h.composer.children[0],panel=h.composer.children[1];
+  let prevented=0;const ev={pointerId:1,isPrimary:true,button:0,timeStamp:0,preventDefault(){prevented++}};
+  mic.handlers.get('pointerdown')(ev);
+  assert.equal(panel.children[0].textContent,'…');assert.equal(panel.children[2].children[1].hidden,true);
+  const before=prevented;h.events.get('selectstart')(ev);h.events.get('touchmove')(ev);assert.equal(prevented,before+2);
+  h.widget.reset();h.events.get('selectstart')(ev);assert.equal(prevented,before+2);
+  h.allow();await flush();assert.equal(h.tracks.stops,1);
+});
+test('pointer cancel never auto-sends and left swipe discards the recording',async()=>{
+  const h=setup(),mic=h.composer.children[0],panel=h.composer.children[1];
+  const ev=(timeStamp,clientX)=>({pointerId:1,isPrimary:true,button:0,timeStamp,clientX,preventDefault(){}});
+  mic.handlers.get('pointerdown')(ev(0,200));await flush();h.windowEvents.get('pointercancel')(ev(500,200));
+  assert.equal(panel.dataset.mode,'review');assert.equal(h.calls.length,0);
+  h.widget.reset();mic.handlers.get('pointerdown')(ev(600,200));await flush();h.windowEvents.get('pointerup')(ev(1100,100));
+  assert.equal(panel.dataset.mode,'idle');assert.equal(h.calls.length,0);assert.equal(h.tracks.stops,2);
+});
+test('failed automatic send keeps the same draft available for retry',async()=>{
+  const h=setup(),mic=h.composer.children[0],panel=h.composer.children[1];
+  const ev=timeStamp=>({pointerId:1,isPrimary:true,button:0,timeStamp,preventDefault(){}});
+  mic.handlers.get('pointerdown')(ev(0));await flush();h.windowEvents.get('pointerup')(ev(800));await flush();
+  assert.equal(panel.dataset.mode,'review');assert.equal(h.calls.length,1);h.success();
+  await panel.children[2].children[2].onclick();assert.equal(h.calls.length,2);assert.equal(h.calls[0].id,h.calls[1].id);assert.equal(h.calls[0].file,h.calls[1].file);
 });

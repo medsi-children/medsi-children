@@ -80,7 +80,8 @@ test('another guardian preserves the child and active admission',async()=>{
 test('media cleanup expands galleries, deduplicates objects, and preserves shared uploads or messages',async()=>{
   const a='s3:chat/'+'a'.repeat(64)+'.jpg',b='s3:chat/large-'+'b'.repeat(64)+'.mp4';
   const gallery=createChatGallery([{fileId:a,type:'image'},{fileId:b,type:'video'}]);
-  assert.deepEqual(deletionMediaIds([{file_id:gallery},{file_id:a},{file_id:''}]),[a,b]);
+  const voice='s3:chat/'+'e'.repeat(64)+'.m4a';
+  assert.deepEqual(deletionMediaIds([{file_id:gallery},{file_id:a},{file_id:voice},{file_id:voice},{file_id:''}]),[a,b,voice]);
   assert.throws(()=>deletionMediaIds([{file_id:'gallery:invalid'}]),/Unrecognized/);
   const other='9990000099';
   for(const [messageRows,uploadRows,expected] of [

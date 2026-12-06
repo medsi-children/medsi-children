@@ -211,3 +211,14 @@ test('administrator delegated sender preserves authenticated actor and private p
  }
  assert.throws(()=>prepareChatMessage(payload({side:'educator',senderRole:'doctor',actorRole:'educator'})),/delegation/);
 });
+
+test('voice messages share media ownership, idempotency and push handling',async()=>{
+  const {state,sql}=fakeSql(),chat=createChatStore(sql);
+  const input=payload({type:'audio',text:'',fileId:'s3:chat/'+'c'.repeat(64)+'.m4a',clientMessageId:'synthetic_voice_001'});
+  assert.equal((await chat.send(input)).status,'created');
+  assert.equal((await chat.send(input)).status,'duplicate');
+  assert.equal(state.messages.size,1);
+  assert.equal([...state.push.values()][0].body,'🎙️ Голосовое сообщение');
+  await assert.rejects(()=>createChatStore(fakeSql(['9000000001'],-1).sql).send(input),/Media upload/);
+  assert.throws(()=>prepareChatMessage({...input,fileId:'https://example.invalid/audio'}),/private Timeweb/);
+});

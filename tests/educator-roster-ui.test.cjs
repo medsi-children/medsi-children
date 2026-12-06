@@ -30,7 +30,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
   assert.match(html,/next-settings\.css\?v=20261130-child-report-group-1/);
-  assert.match(html,/next-settings\.js\?v=20261206-report-canonical-names-1/);
+  assert.match(html,/next-settings\.js\?v=20261206-report-name-capitalization-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -354,7 +354,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261206-report-canonical-names-1/);
+  assert.match(html,/next-settings\.js\?v=20261206-report-name-capitalization-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -464,7 +464,7 @@ test('report template copies all visible child names in display order, with init
   ];
   const unlinked=[{childName:'Лена Орлова',parentName:'Не копировать'},{childName:'Дима',parentName:'Родитель'}];
   const review=[{childName:'Ребёнок не указан'},{childName:'Коля Смирнов',parentName:'Не копировать'}];
-  const expected='Маша -\n\nСаша П. -\n\nМиша -\n\nсаша А. -\n\nЛена К. -\n\nЛена О. -\n\nДима -\n\nКоля -';
+  const expected='Маша -\n\nСаша П. -\n\nМиша -\n\nСаша А. -\n\nЛена К. -\n\nЛена О. -\n\nДима -\n\nКоля -';
   assert.equal(controller.rosterReportTemplate(children,unlinked,review),expected);
   controller.appendRosterCopy(pane,children,unlinked,review);
   const button=pane.children[0];
@@ -1097,7 +1097,7 @@ test('copy uses server-resolved preferred names before counting namesakes',async
   ];
   const unlinked=[{childName:'Аннушка Синтетическая',parentName:'Не копировать'}];
   const review=[{childName:'Катя Условная'}];
-  const reportNames={аня:'Аня',анна:'Аня',аннушка:'Аня',екатерина:'Катя',катя:'Катя'};
+  const reportNames={аня:'аня',анна:'аня',аннушка:'аня',екатерина:'катя',катя:'катя'};
   const expected='Аня Т. -\n\nАня П. -\n\nКатя О. -\n\nИгорь -\n\nАня С. -\n\nКатя У. -';
   assert.equal(controller.rosterReportTemplate(children,unlinked,review,reportNames),expected);
   controller.appendRosterCopy(pane,children,unlinked,review,reportNames);
@@ -1105,4 +1105,6 @@ test('copy uses server-resolved preferred names before counting namesakes',async
   assert.deepEqual(copies,[expected]);
   assert.equal(children[1].firstName,'АННА');
   assert.equal(controller.rosterReportTemplate([{firstName:'Анна',surname:'Тестова'}],[],[],reportNames),'Аня -');
+  assert.equal(controller.rosterReportTemplate([{firstName:'ёжик'}],[{childName:'лёша тестов'}],[{childName:'маша'}]),'Ёжик -\n\nЛёша -\n\nМаша -'.replace(/\\n/g,'\n'));
+  assert.equal(reportNames.аня,'аня');
 });

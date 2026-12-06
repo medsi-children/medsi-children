@@ -1,8 +1,15 @@
 /* Shared compact voice controls and educator-only presence indicator. */
 #parentChatCompose.medsi-voice-enabled{grid-template-columns:42px minmax(0,1fr) 40px 42px!important;grid-template-areas:'attach text mic send'!important;gap:6px!important}
 .educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled{grid-template-columns:48px minmax(0,1fr) 40px 48px!important;grid-template-areas:'attach editor mic send'!important;gap:6px!important}
-#parentChatCompose.medsi-voice-enabled.is-voice-active,.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled.is-voice-active{grid-template-columns:minmax(0,1fr)!important;grid-template-areas:none!important}
-.medsi-voice-enabled.is-voice-active>:not(.medsi-voice-draft){display:none!important}
+/* The legacy ID-based send/attach rules use !important. Override them at
+   higher specificity and switch out of grid while recording, so named
+   grid areas cannot create implicit rows or reserve an empty send column. */
+#parentChatCompose.medsi-voice-enabled.is-voice-active,
+.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled.is-voice-active{display:flex!important;flex-direction:row!important;align-items:center!important;gap:0!important;grid-template-columns:none!important;grid-template-areas:none!important}
+#parentChatCompose.medsi-voice-enabled.is-voice-active>:not(.medsi-voice-draft),
+.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled.is-voice-active>:not(.medsi-voice-draft){display:none!important}
+#parentChatCompose.medsi-voice-enabled.is-voice-active>.medsi-voice-draft:not([hidden]),
+.educator-exact-clone #screenChatThread .chat-compose.medsi-voice-enabled.is-voice-active>.medsi-voice-draft:not([hidden]){display:flex!important;flex:1 1 100%!important;width:100%!important;max-width:100%!important;margin:0!important;align-self:center!important}
 .medsi-voice-mic{grid-area:mic!important;align-self:end;width:40px;height:40px;min-width:40px;padding:0;border:1.5px solid rgba(22,184,192,.35);border-radius:50%;background:#f7fdfd;color:#16aeb7;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 .medsi-voice-mic svg,.medsi-voice-action svg,.medsi-voice-play svg{width:22px;height:22px;display:block;pointer-events:none}
 .medsi-voice-mic:disabled{opacity:.42;cursor:default}

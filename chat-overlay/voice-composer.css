@@ -35,9 +35,13 @@ html.medsi-voice-gesture,html.medsi-voice-gesture body,html.medsi-voice-gesture 
 .medsi-voice-mic{grid-area:send!important;align-self:end;width:48px;height:48px;min-width:48px;padding:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border:1.5px solid rgba(22,184,192,.35);border-radius:50%;background:#f7fdfd;color:#16aeb7;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
  .medsi-voice-mic svg,.medsi-voice-action svg,.medsi-voice-play svg{width:22px;height:22px;display:block;pointer-events:none}
 .medsi-voice-mic svg{transition:transform .32s cubic-bezier(.2,1.4,.4,1)}
-.medsi-voice-mic.is-voice-recording svg,.medsi-voice-mic.is-voice-connecting svg{transform:scale(1.13)}
+.medsi-voice-mic.is-voice-recording svg{transform:scale(1.13)}
 .medsi-voice-mic:disabled{opacity:.42;cursor:default}
-.medsi-voice-mic.is-voice-connecting,.medsi-voice-mic.is-voice-recording{background:#18bcc5;color:#fff;border-color:#18bcc5}
+.medsi-voice-mic.is-voice-recording{background:#18bcc5;color:#fff;border-color:#18bcc5}
+.medsi-voice-enabled>.medsi-voice-mic.is-voice-connecting{opacity:1!important;position:relative;cursor:progress;background:#f7fdfd;color:#16aeb7}
+.medsi-voice-mic.is-voice-connecting::after{content:'';position:absolute;inset:2px;border-radius:50%;border:2px solid transparent;border-top-color:#18bcc5;opacity:0;animation:medsiMicWaiting .85s linear .3s infinite;pointer-events:none}
+@keyframes medsiMicWaiting{from{opacity:1;transform:rotate(0)}to{opacity:1;transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.medsi-voice-mic.is-voice-connecting::after{animation:none}}
 .medsi-voice-enabled>.medsi-voice-mic{transition:opacity .16s ease,transform .16s ease,background-color .2s ease,color .2s ease,border-color .2s ease!important}
  .medsi-voice-mic.is-voice-recording{animation:medsiMicPulse 1.45s ease-out infinite}
 @keyframes medsiMicPulse{0%{box-shadow:0 0 0 0 rgba(24,188,197,.32)}75%,100%{box-shadow:0 0 0 10px rgba(24,188,197,0)}}

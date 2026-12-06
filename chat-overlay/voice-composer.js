@@ -62,6 +62,7 @@
     seek.addEventListener('input',()=>{const d=duration();if(!d)return;try{audio.currentTime=d*Number(seek.value)/1000;hasPlayed=true;update()}catch(_){}});
     audio.src=url;update();return wrap;
   }
+  let microphoneUsed=false;
   function mount({composer,getContext,canStart,send,onError,hasContent=()=>false,input=null}){
     if(!composer)return null;
     const mic=button('','medsi-voice-mic'),panel=document.createElement('div'),status=document.createElement('span'),preview=document.createElement('div'),actions=document.createElement('div');
@@ -72,7 +73,7 @@
     const ordinary=Array.from(composer.children).filter(el=>el.type!=='file');
     actions.append(cancel,stop,submit);panel.append(status,preview,actions);composer.append(mic);composer.classList.add('medsi-voice-enabled');composer.append(panel);
     for(const el of ordinary)el.classList.add('medsi-voice-ordinary');
-    let mode='idle',generation=0,context=null,stream=null,recorder=null,file=null,id='',url='',timer=0,startedAt=0,disposed=false,gesture=null,sendOnStop=false,lastVisual='idle';
+    let mode='idle',generation=0,context=null,stream=null,recorder=null,file=null,id='',url='',timer=0,startedAt=0,disposed=false,gesture=null,sendOnStop=false,lastVisual='idle',permissionHandoff=false,requestWasFirst=false;
     const release=()=>{if(stream){stream.getTracks().forEach(track=>track.stop());stream=null}};
     const clearTimer=()=>{if(timer)clearInterval(timer);timer=0};
     const clearPreview=()=>{preview.replaceChildren();if(url){URL.revokeObjectURL(url);url=''}};
@@ -83,14 +84,17 @@
       const available=!disposed&&!!getContext(),ready=available&&canStart();
       const showSend=!available||!!hasContent();
       composer.classList.toggle('is-send-mode',showSend);
-      const holding=!!gesture&&['requesting','recording'].includes(mode);
+      const requesting=mode==='requesting';
+      const holding=!!gesture&&mode==='recording';
       composer.classList.toggle('is-voice-holding',holding);
       mic.classList.toggle('is-voice-recording',holding&&mode==='recording');
-      mic.classList.toggle('is-voice-connecting',holding&&mode==='requesting');
-      mic.hidden=!available;mic.disabled=!ready||showSend||mode!=='idle';
-      mic.tabIndex=showSend||mode!=='idle'?-1:0;
+      mic.classList.toggle('is-voice-connecting',requesting);
+      mic.setAttribute('aria-label',requesting?'Ожидаем доступ к микрофону. Нажмите для отмены.':'Записать голосовое сообщение');
+      mic.title=requesting?'Ожидаем доступ к микрофону. Нажмите для отмены.':'Нажмите или удерживайте для записи';
+      mic.hidden=!available;mic.disabled=!ready||showSend||(mode!=='idle'&&!(requesting&&!gesture));
+      mic.tabIndex=showSend||mic.disabled?-1:0;
       const quietSend=mode==='sending'||(mode==='processing'&&sendOnStop);
-      panel.hidden=mode==='idle'||!available||quietSend;
+      panel.hidden=mode==='idle'||requesting||!available||quietSend;
       composer.classList.toggle('is-voice-active',!panel.hidden);
       composer.classList.toggle('is-voice-pending',quietSend);
       const visual=panel.hidden?'idle':holding?'holding':mode==='review'?'review':'recording';
@@ -98,7 +102,7 @@
       // occupy row one; only opacity, transform and inset are transitioned.
       if(visual!=='idle')panel.dataset.layout=holding?'holding':'full';
       panel.inert=panel.hidden;
-      for(const el of ordinary)el.inert=!panel.hidden;
+      for(const el of ordinary)el.inert=!panel.hidden||requesting;
       if(visual!==lastVisual){
         if(visual!=='idle'&&lastVisual==='idle')input?.blur?.();
         lastVisual=visual;
@@ -109,7 +113,7 @@
       submit.disabled=mode==='sending'||!ready;cancel.disabled=mode==='sending';
     }
     function reset(){
-      generation++;sendOnStop=false;clearGesture();pauseAll();clearTimer();const previous=recorder;recorder=null;
+      generation++;sendOnStop=false;permissionHandoff=false;requestWasFirst=false;clearGesture();pauseAll();clearTimer();const previous=recorder;recorder=null;
       if(previous&&previous.state!=='inactive'){try{previous.stop()}catch(_){}}
       release();clearPreview();file=null;id='';context=null;mode='idle';status.textContent='';sync();
     }
@@ -123,11 +127,16 @@
     async function start(){
       if(mode!=='idle'||!canStart()||!getContext()||hasContent())return;
       if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder!=='function'){onError?.('В этом браузере запись голосовых сообщений недоступна.');return}
-      pauseAll();context=getContext();const token=++generation;mode='requesting';status.textContent='…';sync();
+      pauseAll();context=getContext();const token=++generation;requestWasFirst=!microphoneUsed;permissionHandoff=false;mode='requesting';status.textContent='';sync();
       let acquired;
       try{
         acquired=await navigator.mediaDevices.getUserMedia({audio:true});
-        if(token!==generation||!valid()||document.hidden){acquired.getTracks().forEach(track=>track.stop());if(token===generation)reset();return}
+        if(token!==generation||!valid()||document.hidden||!canStart()||hasContent()){acquired.getTracks().forEach(track=>track.stop());if(token===generation)reset();return}
+        microphoneUsed=true;
+        // A system permission dialog may consume pointerup/pointercancel.
+        // Continue in explicit manual-stop mode, never auto-send such a take.
+        if(permissionHandoff)clearGesture();
+        permissionHandoff=false;requestWasFirst=false;
         stream=acquired;
         const mime=MIME_OPTIONS.find(value=>MediaRecorder.isTypeSupported?.(value));
         recorder=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream);
@@ -158,7 +167,9 @@
     // button is replaced by the recording strip. No second tap is required
     // for a long press; a short tap keeps the familiar manual-stop mode.
     function pointerDown(event){
-      if(event.isPrimary===false||event.button!==0||mic.disabled||gesture||mode!=='idle')return;
+      if(event.isPrimary===false||event.button!==0)return;
+      if(mode==='requesting'&&!gesture){event.preventDefault();reset();return}
+      if(mic.disabled||gesture||mode!=='idle')return;
       event.preventDefault();
       gesture={id:event.pointerId,at:stamp(event),x:event.clientX};
       document.documentElement?.classList.add('medsi-voice-gesture');
@@ -173,10 +184,21 @@
       const cancelled=Number.isFinite(gesture.x)&&Number.isFinite(event.clientX)&&gesture.x-event.clientX>75;
       clearGesture();
       if(cancelled){reset();return}
-      if(held){if(mode==='recording')finish(true);else if(mode==='requesting')reset()}
-      else sync();
+      if(mode==='requesting'){
+        if(held&&!requestWasFirst){reset();return}
+        // The first permission prompt often ends the original touch. Retain
+        // that explicit record intent, but only in the same foreground chat.
+        permissionHandoff=true;sync();return;
+      }
+      if(held&&mode==='recording')finish(true);else sync();
     }
-    function pointerCancel(event){if(gesture&&gesture.id===event.pointerId){clearGesture();if(mode==='recording')finish();else if(mode==='requesting')reset()}}
+    function pointerCancel(event){
+      if(!gesture||gesture.id!==event.pointerId)return;
+      clearGesture();
+      if(mode==='recording'){finish();return}
+      if(mode==='requesting'&&requestWasFirst&&!document.hidden){permissionHandoff=true;sync();return}
+      if(mode==='requesting')reset();
+    }
     function preventGestureDefault(event){if(gesture&&event.cancelable!==false)event.preventDefault()}
     function clearGestureSelection(){if(gesture)window.getSelection?.()?.removeAllRanges()}
     document.addEventListener('selectstart',preventGestureDefault,true);
@@ -188,7 +210,7 @@
     window.addEventListener('pointerup',pointerUp,true);
     window.addEventListener('pointercancel',pointerCancel,true);
     composer.addEventListener('lostpointercapture',pointerCancel);
-    mic.onclick=event=>{if(event?.detail>0&&typeof window.PointerEvent==='function')return;if(mode==='recording')finish();else if(!mic.disabled)void start()};
+    mic.onclick=event=>{if(event?.detail>0&&typeof window.PointerEvent==='function')return;if(mode==='recording')finish();else if(mode==='requesting'&&!gesture)reset();else if(!mic.disabled)void start()};
     stop.onclick=()=>finish();cancel.onclick=reset;
     async function submitDraft(){
       if(mode!=='review'||!valid()||!canStart()||!file)return;

@@ -1115,3 +1115,24 @@ test('copy uses server-resolved preferred names before counting namesakes',async
   assert.equal(controller.rosterReportTemplate([{firstName:'ёжик'}],[{childName:'лёша тестов'}],[{childName:'маша'}]),'Ёжик -\n\nЛёша -\n\nМаша -'.replace(/\\n/g,'\n'));
   assert.equal(reportNames.аня,'аня');
 });
+
+
+test('daily history snapshots scroll full report cards without clipping text or moving the close action',()=>{
+  for(const name of ['parents/full-web.css','tutors/staff-report-history.css']){
+    const css=read(name);
+    const scroll=css.match(/\.report-history-day-reports\{([^}]+)\}/)[1];
+    assert.match(scroll,/flex:0 1 auto/);
+    assert.match(scroll,/min-height:0/);
+    assert.match(scroll,/overflow-y:auto/);
+    assert.match(scroll,/display:flex;flex-direction:column/);
+    assert.match(scroll,/touch-action:pan-y/);
+    assert.match(css,/\.report-history-day-reports>\.report-history-day-report\{flex:0 0 auto;min-width:0\}/);
+    assert.match(css,/\.report-history-modal-card>\.report-history-modal-head,\.report-history-modal-card>\.btn\{flex:0 0 auto\}/);
+    assert.doesNotMatch(css,/\.report-history-day-reports\{[^}]*overflow:visible/);
+  }
+  const staff=read('tutors/staff-report-history.css');
+  assert.match(staff,/\.staff-report-day-dialog\[open\]\{display:flex;flex-direction:column;overflow:hidden\}/);
+  assert.match(staff,/\.staff-report-day-dialog>\.staff-report-action\{flex:0 0 auto\}/);
+  assert.match(read('index.html'),/parents\/full-web\.css\?v=20261207-history-scroll-1/);
+  assert.match(read('tutors.html'),/tutors\/staff-report-history\.css\?v=20261207-history-scroll-1/);
+});

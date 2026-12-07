@@ -105,10 +105,19 @@ var MedsiReportValidation = (function() {
     return {ok:false, code:'REPORT_FORMAT_ERROR', issues, message:[...new Set(issues.map(issue => issue.message))].join('\n')};
   }
 
+  // Validate the same recovered boundaries as the current publisher.
+  // Keep stripRoomNumbers/sourceLines indexes unchanged for legacy callers.
+  function normalizeChildBoundaries(text){
+    return String(text||'').replace(/\r\n?|[\u0085\u2028\u2029]/g,'\n')
+    .replace(/[\u00A0\u202F\u2000-\u200A]/g,' ')
+    .replace(/[\u200B\uFEFF]/g,'')
+    .replace(/([\p{L}\p{N}»”")\]][.!?…]+)[ \t]+(?=[А-ЯЁ][А-ЯЁа-яё-]{1,69}(?:[ \t]+[А-ЯЁ][а-яё-]{0,69}\.?)?[ \t]*(?::|：|[—–]|-(?=[ \t]))[ \t]+\S)/gu,'$1\n');
+  }
+
   function validate(kind, text) {
     if (!String(text || '').trim()) return failure([{reason:'empty', message:'Добавьте текст отчёта.'}]);
     if (kind === 'psychology') return {ok:true};
-    const lines = sourceLines(text);
+    const lines = sourceLines(normalizeChildBoundaries(text));
     const forbidden = [];
     const headers = [];
     lines.forEach((line, index) => {

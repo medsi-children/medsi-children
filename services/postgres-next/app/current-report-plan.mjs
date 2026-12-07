@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {normalizeCurrentReportPunctuation,formatCurrentParentChildReport} from './current-report-punctuation.mjs';
-import {canonicalCurrentName,parseCurrentStaffBlocks,normalizeCurrentStaffHeaderLine,registeredChildRoster,stripCurrentRoomNumberLines} from './current-child-identity.mjs';
+import {canonicalCurrentName,parseCurrentStaffBlocks,normalizeCurrentStaffHeaderLine,normalizeCurrentStaffSource,registeredChildRoster,stripCurrentRoomNumberLines} from './current-child-identity.mjs';
 const PHONE=/^\d{10}$/;
 const norm=v=>String(v||'').normalize('NFC').trim().toLocaleLowerCase('ru-RU').replace(/ё/g,'е');
 const hash=v=>createHash('sha256').update(v,'utf8').digest('hex');
@@ -19,7 +19,7 @@ export function planCurrentReport({kind,rawText,profiles=[],children=[],nameVari
   // Raw text stays exact. Canonical headers make future persisted sources
   // readable by the original ownership grammar without shifting old indexes.
   const normalizedText=kind==='psychology'||storedSource?punctuation:
-    stripCurrentRoomNumberLines(punctuation.split('\n')
+    stripCurrentRoomNumberLines(normalizeCurrentStaffSource(punctuation).split('\n')
       .map(normalizeCurrentStaffHeaderLine).join('\n'));
   const registered=profiles.filter(p=>PHONE.test(String(p.phone10||'')));
   const parentIds=new Set();
@@ -34,7 +34,7 @@ export function planCurrentReport({kind,rawText,profiles=[],children=[],nameVari
   }
   const roster=registeredChildRoster({profiles:registered,children});
   const childById=new Map(roster.map(c=>[String(c.child_id),c]));
-  const sourceBlocks=parseCurrentStaffBlocks(normalizedText,nameVariants,{stored:storedSource})
+  const sourceBlocks=parseCurrentStaffBlocks(normalizedText,nameVariants,{stored:true})
     .map((b,index)=>({...b,index,bodyText:b.body.join('\n').trim()}));
   const groups=new Map();
   for(const b of sourceBlocks){

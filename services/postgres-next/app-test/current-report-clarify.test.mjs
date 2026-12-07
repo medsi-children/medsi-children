@@ -150,3 +150,18 @@ test('a superseded report submission never produces a success receipt',async()=>
   assert.deepEqual(writes,[],'A superseded source never writes into PostgreSQL');
   assert.ok(queries.some(q=>q.includes('FROM report_publication_head')));
 });
+
+
+test('clarification and explicit source correction share recovered clipboard boundaries',()=>{
+  for(const separator of ['\u2028\u00a0\u2028',' ']){
+    const rawText='Арина А. — Первый текст.'+separator+'Арина Х. — Второй текст.';
+    const result=planCurrentReport({...args,rawText});
+    assert.equal(result.recipients.length,3);
+    const preview=reviewCurrentReport({...args,rawText:'Арина — Первая запись.'+separator+'Арина — Вторая запись.'});
+    assert.deepEqual(preview.conflicts.map(x=>x.index),[0,1]);
+    const old='Арина А. — Первый текст. Арина Х. — Второй текст.';
+    const remapped=remapCurrentBlockOwners({beforeText:old,afterText:rawText,children,priorOwners:[{childId:'child_amina'}]});
+    assert.deepEqual(remapped,[{childId:'child_amina'},undefined],
+      'Historical numeric owner positions must not be reinterpreted');
+  }
+});

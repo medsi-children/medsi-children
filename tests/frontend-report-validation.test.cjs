@@ -362,3 +362,13 @@ test('explicit report business error never causes receipt probing or hidden seco
   await assert.rejects(context.submitReportPayload('morning','Степан: Синтетический текст.','report_forbidden_001'),/Forbidden/);
   assert.equal(writes,1);assert.equal(reads,0);
 });
+
+
+test('clipboard and flattened child headers are checked consistently for duplicates',()=>{
+  for(const separator of ['\u2028\u00a0\u2028','\u2029','\u0085',' ']){
+    const text='Алёна — Первый текст.'+separator+'Павел: Второй текст.';
+    assert.equal(validate('evening',text).checkedBlocks,2);
+    assert.equal(validate('evening',text.replace('Павел','Алёна')).ok,false);
+  }
+  assert.equal(validate('evening','Алёна — Читала. Павел тоже читал.').checkedBlocks,1);
+});

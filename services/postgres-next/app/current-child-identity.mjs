@@ -68,13 +68,22 @@ export function normalizeCurrentStaffHeaderLine(line){
   const match=/^([\p{L}-]{2,70})[ \t!！﹗‼⁈⁉❗❕❢❣\uFE0E\uFE0F]*(?:([\p{L}-]{1,100}\.?)[ \t!！﹗‼⁈⁉❗❕❢❣\uFE0E\uFE0F]*)?([:：—–-])([ \t]*)(.*)$/u.exec(candidate);
   return match?match[1]+(match[2]?' '+match[2]:'')+match[3]+match[4]+match[5]:line;
 }
+// Normalize new/corrected source only; never reinterpret an old owner index.
+// An inline boundary requires sentence-ending punctuation followed by an
+// explicit name-shaped heading and separator, not just a mention of a name.
+export function normalizeCurrentStaffSource(text){
+  return String(text??'').replace(/\r\n?|[\u0085\u2028\u2029]/g,'\n')
+    .replace(/[\u00A0\u202F\u2000-\u200A]/g,' ')
+    .replace(/[\u200B\uFEFF]/g,'')
+    .replace(/([\p{L}\p{N}»”")\]][.!?…]+)[ \t]+(?=[А-ЯЁ][А-ЯЁа-яё-]{1,69}(?:[ \t]+[А-ЯЁ][а-яё-]{0,69}\.?)?[ \t]*(?::|：|[—–]|-(?=[ \t]))[ \t]+\S)/gu,'$1\n');
+}
 // Stored publications retain their original numeric ownership boundaries.
 // New publications canonicalize headings before storing normalized_text.
 // Reparse legacy decorations only through an explicit source correction.
 export function parseCurrentStaffBlocks(text,nameVariants=[],{stored=false}={}){
   const blocks=[];
   let current=null;
-  const lines=String(text||'').replace(/\r\n?/g,'\n').split('\n');
+  const lines=(stored?String(text||'').replace(/\r\n?/g,'\n'):normalizeCurrentStaffSource(text)).split('\n');
   for(let lineIndex=0;lineIndex<lines.length;lineIndex++){
     const line=stored?lines[lineIndex]:normalizeCurrentStaffHeaderLine(lines[lineIndex]);
     if(isCurrentRoomNumberLine(line))continue;

@@ -149,3 +149,52 @@ test('ambiguous and absent age headings are separated and never auto-assigned',(
   assert.doesNotMatch(other.recipients[0].text,/Мария|Отдельное/);
   assert.equal(other.owners.length,2);
 });
+
+
+test('clipboard separators and flattened complete sentences isolate every child',()=>{
+  const roster=[
+    {child_id:'synthetic_a',registered_first_name:'Алёна',surname:'Тестовая'},
+    {child_id:'synthetic_b',registered_first_name:'Павел',surname:'Примеров'},
+    {child_id:'synthetic_c',registered_first_name:'Ольга',surname:'Условная'}
+  ];
+  const entries=['Алёна — Синтетический текст А.','Павел: Синтетический текст Б.','Ольга - Синтетический текст В.'];
+  const expected=['Алёна: Синтетический текст А.','Павел: Синтетический текст Б.','Ольга: Синтетический текст В.'];
+  for(const joiner of ['\n','\r\n','\u2028\u00a0\u2028','\u2029','\u0085',' ','\u00a0']){
+    const raw=entries.join(joiner).replace('Алёна —','Алёна\u00a0—').replace('Павел:','Павел\u202f:');
+    const profiles=roster.map((c,i)=>parent('900000007'+i,c.child_id));
+    const args={kind:'evening',children:roster,profiles};
+    const result=planCurrentReport({...args,rawText:raw});
+    assert.equal(result.rawText,raw);
+    assert.deepEqual(result.recipients.map(r=>r.text),expected,JSON.stringify(joiner));
+    assert.deepEqual(result.owners.map(o=>o.childId),roster.map(c=>c.child_id));
+    assert.equal(result.unresolved.length,0);
+    const replay=planCurrentReport({...args,rawText:result.normalizedText,storedSource:true,priorBlockOwners:result.owners});
+    assert.deepEqual(replay.recipients.map(r=>r.text),expected);
+  }
+  const r=planCurrentReport({kind:'morning',rawText:entries.join(' '),
+    children:roster,profiles:[parent('9000000070',roster[0].child_id),parent('9000000072',roster[2].child_id)]});
+  assert.deepEqual(r.recipients.map(x=>x.text),[expected[0],expected[2]]);
+  assert.equal(r.owners[1].pending,true,'An unregistered inline heading is still a boundary');
+});
+
+test('flattened namesakes cannot leak a second block to the first recipient',()=>{
+  const r=plan('Саша — Первая запись. Саша — Вторая запись. Степан — Отдельная запись.');
+  assert.deepEqual(r.recipients.map(x=>x.text),['Степан: Отдельная запись.']);
+  assert.equal(r.unresolved.length,2);
+  const initials=plan('Саша Ив. — Первый текст. Саша Иг. — Второй текст. Степан — Третий текст.');
+  assert.equal(initials.recipients.length,3);
+  assert.doesNotMatch(initials.recipients[0].text,/Второй|Третий/);
+});
+
+test('ordinary name mentions and hyphenated words are not inline block boundaries',()=>{
+  const raw='Степан — Читал с Сашей. Саша тоже читала. Потом кто-то предложил игру. В 17:00 закончили.';
+  assert.equal(plan(raw).owners.length,1);
+  assert.equal(plan(raw).recipients[0].text,'Степан: Читал с Сашей. Саша тоже читала. Потом кто-то предложил игру. В 17:00 закончили.');
+});
+test('punctuation normalization is applied before saving canonical ownership boundaries',()=>{
+  const raw='Саша Ив. — Первый текст.Саша Иг. — Второй текст.Степан — Третий текст.';
+  const fresh=plan(raw);
+  assert.equal(fresh.owners.length,3);
+  const replay=plan(fresh.normalizedText,{storedSource:true,priorBlockOwners:fresh.owners});
+  assert.deepEqual(replay.recipients,fresh.recipients);
+});

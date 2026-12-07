@@ -30,7 +30,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
   assert.match(html,/next-settings\.css\?v=20261130-child-report-group-1/);
-  assert.match(html,/next-settings\.js\?v=20261206-report-name-capitalization-1/);
+  assert.match(html,/next-settings\.js\?v=20261207-report-clipboard-boundaries-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -110,6 +110,13 @@ test('raw morning and evening reports visually separate child blocks but keep on
     'Общий комментарий: Пункты для врачей.'
   ].join('\n');
   const parts=segment(text);
+  for(const separator of ['\u2028\u00a0\u2028','\u2029',' ']){
+    const result=segment('Алёна — Первый текст.'+separator+'Павел: Второй текст.');
+    assert.equal(result.length,2);
+    assert.equal(result[0].content.trim(),'Первый текст.');
+    assert.equal(result[1].name,'Павел');
+    assert.equal(result[1].content,'Второй текст.');
+  }
   for(const heading of ['❗ Борис:', '‼️Борис —', 'Борис ❕:', 'Борис !!! -']){
     const decorated=segment('Арсен: Первый.\n'+heading+' Второй! ❗');
     assert.equal(decorated.length,2,heading);
@@ -354,7 +361,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261206-report-name-capitalization-1/);
+  assert.match(html,/next-settings\.js\?v=20261207-report-clipboard-boundaries-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{

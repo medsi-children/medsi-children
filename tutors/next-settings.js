@@ -261,7 +261,10 @@
   // These visual cards are computed from its lines without changing the
   // source, its newlines, clipboard contents or PostgreSQL report ownership.
   function splitSourceChildBlocks(value){
-    const lines=String(value||'').split('\n'),parts=[];
+    const lines=String(value||'').replace(/\r\n?|[\u0085\u2028\u2029]/g,'\n')
+    .replace(/[\u00A0\u202F\u2000-\u200A]/g,' ')
+    .replace(/[\u200B\uFEFF]/g,'')
+    .replace(/([\p{L}\p{N}»”")\]][.!?…]+)[ \t]+(?=[А-ЯЁ][А-ЯЁа-яё-]{1,69}(?:[ \t]+[А-ЯЁ][а-яё-]{0,69}\.?)?[ \t]*(?::|：|[—–]|-(?=[ \t]))[ \t]+\S)/gu,'$1\n').split('\n'),parts=[];
     const header=/^([А-ЯЁ][А-ЯЁа-яё-]{1,48}(?:\s+[А-ЯЁ][а-яё-]{0,38}\.?)?)\s*[—–:：-]\s*(.*)$/u;
     for(const line of lines){
       const candidate=line.replace(/^[^\p{L}\p{N}]+/u,'');

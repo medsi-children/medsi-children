@@ -174,3 +174,14 @@ test('strict age-style headings become safe block boundaries without altering so
       assert.equal(normalized,arbitrary,'Uncertain age prose cannot become a header');
   }
 });
+
+
+test('new sources recover Unicode separators without shifting stored publication indexes',()=>{
+  const raw='Степан — Первый текст. Саша Ив. — Второй текст.\u2028\u00a0\u2028Миша — Третий текст.';
+  const blocks=parseCurrentStaffBlocks(raw,aliases);
+  assert.deepEqual(blocks.map(x=>x.canonical),['степан','александра','миша']);
+  assert.deepEqual(blocks.map(x=>x.body.join('\n').trim()),['Первый текст.','Второй текст.','Третий текст.']);
+  const old='Степан — Первый текст. Саша Ив. — Второй текст.';
+  assert.equal(parseCurrentStaffBlocks(old,aliases,{stored:true}).length,1);
+  assert.equal(parseCurrentStaffBlocks(old,aliases).length,2);
+});

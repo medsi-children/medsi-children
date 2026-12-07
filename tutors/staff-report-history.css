@@ -25,13 +25,15 @@
 .report-history-modal-card{width:min(660px,100%);max-height:min(86dvh,780px);display:flex;flex-direction:column;gap:14px;padding:18px;border-radius:22px;background:#fff;border:1px solid rgba(36,211,218,.22);box-shadow:0 24px 70px rgba(17,66,74,.24)}
 .report-history-modal-head h2{margin:3px 0 0;font-size:1.24rem;line-height:1.2}
 .report-history-kind{display:inline-block;color:#169ca5;font-size:.82rem;font-weight:850}
-.report-history-day-reports{min-height:0;overflow:auto;display:grid;gap:12px;padding-right:2px}
+.report-history-modal-card>.report-history-modal-head,.report-history-modal-card>.btn{flex:0 0 auto}
+.report-history-day-reports{flex:0 1 auto;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;display:flex;flex-direction:column;align-items:stretch;gap:12px;padding-right:2px}
+.report-history-day-reports>.report-history-day-report{flex:0 0 auto;min-width:0}
 .report-history-day-report{overflow:hidden;border:1px solid rgba(36,211,218,.2);border-radius:17px;background:#fff}
 .report-history-day-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-bottom:1px solid rgba(36,211,218,.15);background:#f4fcfc}
 .report-history-day-kind{display:flex;align-items:center;gap:8px;color:var(--medsi-dark);font-size:.94rem;font-weight:850}
 .report-history-day-kind svg{width:20px;height:20px;fill:none;stroke:#16aeb7;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .report-history-day-kind img{width:20px;height:20px;display:block}
-.report-history-day-text{padding:15px 16px;white-space:pre-wrap;word-break:break-word;color:var(--fg);font-size:.96rem;line-height:1.55;user-select:text;-webkit-user-select:text}
+.report-history-day-text{padding:15px 16px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;color:var(--fg);font-size:.96rem;line-height:1.55;user-select:text;-webkit-user-select:text}
 .report-history-modal-card>.btn{min-height:48px;padding:11px}
 @keyframes reportCalendarIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media(max-width:560px){.report-calendar{padding:12px 9px;border-radius:18px}.report-calendar-nav{grid-template-columns:38px 1fr 38px;gap:7px;margin-bottom:12px}.report-calendar-arrow{width:38px;height:38px}.report-calendar-weekdays,.report-calendar-grid{gap:3px}.report-calendar-day{min-height:43px;aspect-ratio:auto;border-radius:11px;padding:3px}.report-calendar-number{font-size:.82rem}.report-calendar-marks{height:12px;gap:2px}.report-calendar-marks svg,.report-calendar-marks img{width:11px;height:11px}.report-history-overlay{padding:10px}.report-history-modal-card{max-height:90dvh;padding:14px;border-radius:18px}.report-history-day-text{padding:13px 14px;font-size:.92rem}.report-history-day-head{padding:9px 10px}}
@@ -44,7 +46,10 @@
 .staff-report-dialog header{display:flex;align-items:center;gap:12px;margin-bottom:16px}.staff-report-dialog h2{flex:1;margin:0;text-align:center;font-size:1.2rem;color:var(--medsi-dark,#168c95)}.staff-report-back{border:0;background:transparent;color:var(--medsi-dark,#168c95);font:inherit;font-size:1.45rem;padding:6px;cursor:pointer}.staff-report-subtitle{margin:-6px 0 14px;text-align:center;color:var(--muted);font-size:.87rem}
 .staff-therapy-text{padding:16px;border:1px solid var(--stroke,#dcebed);border-radius:17px;background:var(--panel,#fff);overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.65}
 .staff-report-date{margin:0 0 12px;color:var(--muted);font-size:.86rem;text-align:center}
-.staff-report-day-dialog .report-history-modal-head{margin-bottom:14px}.staff-report-day-dialog .report-history-day-reports{overflow:visible}
+.staff-report-day-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
+.staff-report-day-dialog>.report-history-modal-head{flex:0 0 auto;margin-bottom:14px}
+.staff-report-day-dialog>.staff-report-action{flex:0 0 auto}
+.staff-report-day-dialog>.report-history-day-reports{flex:0 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden}
 .staff-report-day-dialog .report-copy-btn{display:grid;place-items:center;flex:none;width:36px;height:36px;padding:8px;border:0;border-radius:10px;background:var(--medsi-soft,#e9f8f9);color:var(--medsi-dark,#168c95);cursor:pointer}.staff-report-day-dialog .report-copy-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .staff-report-edit{width:100%;min-height:180px;box-sizing:border-box;padding:12px;border:1px solid var(--stroke,#dcebed);border-radius:12px;background:var(--bg,#f7fbfc);color:var(--fg,#11424a);font:inherit;line-height:1.5}
 html[data-staff-theme="night"] :is(.staff-report-dialog,.staff-report-day-dialog) :is(.report-calendar,.report-history-day-report,.report-history-day-head,.report-history-empty,.psych-intro){background:var(--panel);border-color:var(--stroke)}

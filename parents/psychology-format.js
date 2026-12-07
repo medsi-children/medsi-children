@@ -51,7 +51,46 @@
     }
     return {meta:[],preface:prefix?[{type:'p',text:prefix}]:[],sections,tail:[]};
   }
-  function parse(v){const explicit=parseExplicitProse(v);if(explicit)return explicit;const chunks=insertBreaks(normalize(v)).split(/\n\s*\n+/).map(x=>x.trim()).filter(Boolean);const meta=[],sections=[],tail=[];let current=null;chunks.forEach(chunk=>{let m=chunk.match(/^(ТЕМА(?: групповой психотерапии| занятия)?|ЦЕЛЬ(?: групповой психотерапии| занятия)?|Возрастная категория|Начало группы)\s*:\s*([\s\S]*)$/i);if(m){meta.push({title:canonical(META,m[1]),body:cap(m[2])});current=null;return}m=chunk.match(/^Часть\s+([1-9])\s*:?\s*([\s\S]*)$/i);if(m){current={number:m[1],title:'Часть',parts:bodyParts(m[2])};sections.push(current);return}m=chunk.match(/^(?:([1-9])[.)]\s*)?(НАЧАЛО|Начало|Вводная часть|РАЗОГРЕВ|Разогрев|Интерактивная часть|Основная часть|Практическое упражнение|Заключительная часть|Заключение|Выводы|Рефлексия|В завершении|Завершение)\s*[:.]?\s*([\s\S]*)$/i);if(m){current={number:m[1]||'',title:canonical(SECTIONS,m[2]),parts:bodyParts(m[3])};sections.push(current);return}m=chunk.match(/^([1-9])[.)]\s*([\s\S]*)$/);if(m){const generic=splitNumberedHeading(m[2]);current={number:m[1],title:generic.title,parts:bodyParts(generic.body)};sections.push(current);return}const parts=bodyParts(chunk);if(current)current.parts.push.apply(current.parts,parts);else tail.push.apply(tail,parts)});return expandNarrativeCategories(expandNarrativeProse(v,expandStructuredTopicProse(expandNarrativeTopic({meta,sections,tail}))))}
+  // Recognize a topic/goal introduction followed by unlabelled activity
+  // prose and an explicit observation transition. Work from source slices,
+  // not inferred participant names, and support flattened stored paragraphs.
+  function parseTopicGoalNarrative(v){
+    const source=String(v||'').replace(/\r\n?/g,'\n').trim();
+    const topic=/^Тема(?: групповой психотерапии| занятия)?\s*[:—–-]\s*/iu.exec(source);
+    if(!topic)return null;
+    const afterTopic=source.slice(topic[0].length);
+    const goal=/(?:^|\n+|(?<=[.!?])\s+)Цель(?: групповой психотерапии| занятия)?\s*[:—–-]\s*/iu.exec(afterTopic);
+    if(!goal)return null;
+    const topicBody=afterTopic.slice(0,goal.index).trim();
+    const afterGoal=afterTopic.slice(goal.index+goal[0].length);
+    const activity=/(?:\n+|(?<=[.!?])\s+)(?=Участники\s+(?:оценили|обсудили|вспомнили|выполнили|начали|познакомились|поделились|назвали|предложили|заполнили|провели|ответили|выбрали)(?=\s|[.,:;!?]|$))/iu.exec(afterGoal);
+    if(!activity)return null;
+    const goalBody=afterGoal.slice(0,activity.index).trim();
+    const narrative=afterGoal.slice(activity.index+activity[0].length);
+    const observation=/(?:\n+|(?<=[.!?])\s+)(?=(?:Наиболее активн[а-яё]*|Активно участвовали|Наблюдения за участниками|По участникам|В поведении участников|Некоторые участники)(?=\s|[.,:;!?]|$))/iu.exec(narrative);
+    if(!observation||!topicBody||!goalBody)return null;
+    const activityBody=narrative.slice(0,observation.index).trim();
+    const notes=narrative.slice(observation.index+observation[0].length);
+    const outcome=/(?:\n+|(?<=[.!?])\s+)(?=(?:В целом группа|Групповое занятие в целом|Группа прошла|По итогам занятия|Занятие прошло|Все молодцы)(?=\s|[.,:;!?]|$))/iu.exec(notes);
+    const observationBody=outcome?notes.slice(0,outcome.index).trim():notes.trim();
+    if(!activityBody||!observationBody)return null;
+    // The usual numbered flow remains the same. Clear discussion and
+    // closing-activity sentences become paragraphs inside "Ход занятия".
+    // Never divide a joint observation by participant name or semicolon.
+    const paragraphs=text=>text.split(/\n\s*\n+/).map(p=>p.replace(/\s+/gu,' ').trim()).filter(Boolean).map(text=>({type:'p',text}));
+    const activityParts=activityBody.split(/(?<=[.!?])\s+(?=(?:По запросу|В конце (?:выполнили|провели|сделали|обсудили)|В заключение)(?=\s|[.,:;!?]|$))/iu).flatMap(paragraphs);
+    const sections=[
+      {number:'',title:'Ход занятия',parts:activityParts},
+      {number:'',title:'Наблюдения за участниками',parts:paragraphs(observationBody)}
+    ];
+    if(outcome)sections.push({number:'',title:'Итоги',parts:paragraphs(notes.slice(outcome.index+outcome[0].length))});
+    const result={meta:[
+      {title:'Тема групповой психотерапии',body:topicBody.replace(/\s+/gu,' ')},
+      {title:'Цель групповой психотерапии',body:goalBody.replace(/\s+/gu,' ')}
+    ],sections,tail:[]};
+    return losslessView(source,result)?result:null;
+  }
+  function parse(v){const explicit=parseExplicitProse(v);if(explicit)return explicit;const narrative=parseTopicGoalNarrative(v);if(narrative)return narrative;const chunks=insertBreaks(normalize(v)).split(/\n\s*\n+/).map(x=>x.trim()).filter(Boolean);const meta=[],sections=[],tail=[];let current=null;chunks.forEach(chunk=>{let m=chunk.match(/^(ТЕМА(?: групповой психотерапии| занятия)?|ЦЕЛЬ(?: групповой психотерапии| занятия)?|Возрастная категория|Начало группы)\s*:\s*([\s\S]*)$/i);if(m){meta.push({title:canonical(META,m[1]),body:cap(m[2])});current=null;return}m=chunk.match(/^Часть\s+([1-9])\s*:?\s*([\s\S]*)$/i);if(m){current={number:m[1],title:'Часть',parts:bodyParts(m[2])};sections.push(current);return}m=chunk.match(/^(?:([1-9])[.)]\s*)?(НАЧАЛО|Начало|Вводная часть|РАЗОГРЕВ|Разогрев|Интерактивная часть|Основная часть|Практическое упражнение|Заключительная часть|Заключение|Выводы|Рефлексия|В завершении|Завершение)\s*[:.]?\s*([\s\S]*)$/i);if(m){current={number:m[1]||'',title:canonical(SECTIONS,m[2]),parts:bodyParts(m[3])};sections.push(current);return}m=chunk.match(/^([1-9])[.)]\s*([\s\S]*)$/);if(m){const generic=splitNumberedHeading(m[2]);current={number:m[1],title:generic.title,parts:bodyParts(generic.body)};sections.push(current);return}const parts=bodyParts(chunk);if(current)current.parts.push.apply(current.parts,parts);else tail.push.apply(tail,parts)});return expandNarrativeCategories(expandNarrativeProse(v,expandStructuredTopicProse(expandNarrativeTopic({meta,sections,tail}))))}
 
   // Older therapy notes can contain the entire chronology directly after "Тема:".
   // Only use explicit transitions; do not rewrite or invent clinical observations.
@@ -328,8 +367,8 @@
     // The UI is allowed to expand recognized metadata labels. Compare
     // their canonical names, while retaining every word of the note itself.
     return String(source||'')
-      .replace(/(^|\n)\s*Тема(?: групповой психотерапии| занятия)?\s*:/giu,'$1Тема групповой психотерапии:')
-      .replace(/(^|\n)\s*Цель(?: групповой психотерапии| занятия)?\s*:/giu,'$1Цель групповой психотерапии:')
+      .replace(/(^|\n)\s*Тема(?: групповой психотерапии| занятия)?\s*[:—–-]/giu,'$1Тема групповой психотерапии:')
+      .replace(/(^|\n|(?<=[.!?])\s+)\s*Цель(?: групповой психотерапии| занятия)?\s*[:—–-]/giu,'$1Цель групповой психотерапии:')
       .replace(/^Отч[её]т\s+(?:по|о)\s+групповой\s+психотерапии[.!?]?\s*(?:\n|$)/iu,'');
   }
   function losslessView(source,data){

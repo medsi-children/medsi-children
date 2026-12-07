@@ -290,7 +290,7 @@ test('ambiguous therapy prose stays untouched rather than inventing stages',()=>
 test('therapy stylesheet and script refresh in both parent report and assistant shadow root',()=>{
  const read=relative=>fs.readFileSync(path.join(__dirname,'..',relative),'utf8');
  const main=read('index.html'),assistant=read('parents/smart-bot-widget.js');
- const version='20261130-explicit-prose-1';
+ const version='20261207-topic-goal-flow-1';
  for(const markup of [main,assistant]){
   assert.ok(markup.includes('/parents/psychology-format.js?v='+version));
   assert.ok(markup.includes('/parents/psychology-format.css?v='+version));
@@ -392,8 +392,8 @@ test('uncertain therapy parsing still renders an elegant complete report',()=>{
 test('therapy formatting assets refresh in parent report and assistant',()=>{
   const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
   for(const markup of [read('index.html'),read('parents/smart-bot-widget.js')]){
-    assert.ok(markup.includes('/parents/psychology-format.js?v=20261130-explicit-prose-1'));
-    assert.ok(markup.includes('/parents/psychology-format.css?v=20261130-explicit-prose-1'));
+    assert.ok(markup.includes('/parents/psychology-format.js?v=20261207-topic-goal-flow-1'));
+    assert.ok(markup.includes('/parents/psychology-format.css?v=20261207-topic-goal-flow-1'));
   }
 });
 
@@ -521,4 +521,43 @@ test('prose headings with periods preserve report order and render the structure
   assert.equal(data.preface[0].text,fragments[0]);
  }
  assert.deepEqual(Array.from(f.parse(fragments.join('\n').replace(/(Тема и цели|Содержание работы|Поведение участников)\./g,'$1:')).sections.map(s=>s.title)),['Тема и цели','Содержание работы','Поведение участников']);
+});
+
+
+test('dash topic and inline goal with unlabelled activity, observations and outcome render in source order',()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../parents/psychology-format.js'),'utf8');
+ const node=tag=>({tag,className:'',textContent:'',children:[],append(...items){this.children.push(...items)},appendChild(item){this.children.push(item)},replaceChildren(...items){this.children=items}});
+ const window={},document={readyState:'loading',addEventListener(){},createElement:node};
+ vm.runInNewContext(source,{window,document});
+ const f=window.MedsiPsychologyFormatter;
+ // Fully fictional neutral activity, no actual clinical observations.
+ const topic='совместное создание макета.';
+ const goal='научиться согласовывать разные идеи, распределять роли и подводить итоги.';
+ const activity=['Участники оценили сложность задачи и выбрали материалы.','По запросу нескольких участников обсудили способы соединения деталей; каждый предложил свой вариант.','В конце выполнили упражнение по сборке фигур.'];
+ const observations='Наиболее активным был Участник А. — он предложил план; Участница Б. помогала с макетом. Участники В. и Г. наблюдали: Участник Д. предложил дополнение; Участница Е. рисовала схему.';
+ const outcome='В целом группа завершила общий макет!';
+ const fragments=['Тема занятия — '+topic+' Цель: '+goal,activity.join(' '),observations+' '+outcome];
+ for(const separator of ['\n\n','\n',' ']){
+  for(const heading of ['Тема занятия —','Тема занятия:','Тема занятия –','Тема занятия -']){
+   const raw=fragments.join(separator).replace('Тема занятия —',heading);
+   const data=f.parse(raw);
+   assert.deepEqual(Array.from(data.meta.map(x=>x.title)),['Тема групповой психотерапии','Цель групповой психотерапии']);
+   assert.equal(data.meta[0].body,topic);
+   assert.equal(data.meta[1].body,goal);
+   assert.deepEqual(Array.from(data.sections.map(x=>x.title)),['Ход занятия','Наблюдения за участниками','Итоги']);
+   assert.deepEqual(Array.from(data.sections[0].parts.map(x=>x.text)),activity);
+   assert.equal(data.sections[1].parts[0].text,observations);
+   assert.equal(data.sections[2].parts[0].text,outcome);
+   assert.equal(data.tail.length,0);
+   assert.equal(f.losslessView(raw,data),true);
+   const box=node('div');assert.equal(f.render(box,raw),true);
+   assert.equal(box.children[0].className,'psych-report');
+   assert.deepEqual(Array.from(box.children[0].children.map(x=>x.className)),['psych-intro','psych-flow']);
+   assert.equal(box.children[0].children[1].children.length,3);
+  }
+ }
+ const noOutcome=fragments.slice(0,2).concat(observations).join('\n\n');
+ assert.deepEqual(Array.from(f.parse(noOutcome).sections.map(x=>x.title)),['Ход занятия','Наблюдения за участниками']);
+ const ambiguous='Тема занятия — Макет. Цель: выбрать материалы. Участники обсудили эскизы.';
+ assert.ok(!f.parse(ambiguous).sections.some(x=>x.title==='Наблюдения за участниками'));
 });

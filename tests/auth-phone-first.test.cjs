@@ -41,6 +41,8 @@ test('entry screen favors registration and login warns about repeat admissions',
   assert.match(css,/#screenStart \.start-signin-link\{/);
   assert.match(css,/#screenAuth \.auth-readmission-note\{/);
   assert.match(js,/\$\('authRepeatRegisterBtn'\)\.onclick=switchToRegistration/);
-  assert.match(html,/parents\/full-web\.css\?v=20261116-registration-priority-1/);
+  // The registration styles are checked above; the asset revision changes
+  // whenever any rule in this shared stylesheet is updated.
+  assert.match(html,/href="\/parents\/full-web\.css\?v=[^"]+"/);
   assert.match(html,/parents\/full-web\.js\?v=20261206-voice-presence-1/);
 });

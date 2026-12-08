@@ -34,17 +34,39 @@
     if(!months.length){body.replaceChildren(make('div','report-history-empty','Сохранённых отчётов пока нет.'));return}
     reportHistoryMinMonth=Math.min(...months);reportHistoryMaxMonth=Math.max(...months);reportHistoryMonth=reportHistoryMaxMonth;renderReportCalendar();
   }
+  // GETs are safe to retry. Never repeat a report edit automatically.
   async function request(path,method='GET',payload){
-    const session=await window.MedsiTutorAdmin.session();
-    const res=await fetch(path,{method,headers:{'X-Medsi-Chat-Session':session.token,...(payload?{'content-type':'application/json'}:{})},...(payload?{body:JSON.stringify(payload)}:{}),cache:'no-store'});
-    const data=await res.json();if(!res.ok||!data?.ok)throw Error(data?.message||'Не удалось загрузить отчёты.');return data;
+    const read=method==='GET',attempts=read?3:1;
+    const unavailable=()=>Error('Не удалось загрузить отчёты. Проверьте подключение и повторите попытку.');
+    for(let i=0;i<attempts;i++){
+      let session;
+      try{session=await window.MedsiTutorAdmin.session()}catch(_){throw Error('Не удалось подтвердить вход. Обновите страницу и повторите попытку.')}
+      let response,data,interrupted=false;
+      const controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(),12000);
+      try{
+        response=await fetch(path,{method,signal:controller.signal,headers:{'X-Medsi-Chat-Session':session.token,...(payload?{'content-type':'application/json'}:{})},...(payload?{body:JSON.stringify(payload)}:{}),cache:'no-store'});
+        try{data=await response.json()}catch(_){interrupted=true}
+      }catch(_){interrupted=true}
+      finally{clearTimeout(timer)}
+      const status=response?.status||0;
+      if(status===401)throw Error('Требуется повторный вход в систему.');
+      if(status===403)throw Error('Недостаточно прав.');
+      if(response?.ok&&data?.ok===true)return data;
+      const transient=!response||status===408||status===425||status===429||status>=500||(response.ok&&(interrupted||!data||typeof data.ok!=='boolean'));
+      if(read&&transient&&i+1<attempts){await new Promise(resolve=>setTimeout(resolve,350*(i+1)));continue}
+      if(!read&&transient)throw Error('Сохранение не подтверждено. Повторите попытку.');
+      if(transient||interrupted)throw unavailable();
+      throw Error(data?.message||'Не удалось загрузить отчёты.');
+    }
+    throw unavailable();
   }
   function show(heading,sub,onBack=null){
     if(dayDialog.open)dayDialog.close();
     if(!dialog.open)dialog.showModal();dialog.scrollTop=0;title.textContent=heading;subtitle.textContent=sub||'';subtitle.hidden=!sub;backAction=onBack;
     body.replaceChildren(make('div','report-history-empty','Загружаем отчёты…'));return ++run;
   }
-  function fail(error,id){if(id===run&&dialog.open)body.replaceChildren(make('div','report-history-empty',error?.message||'Не удалось загрузить отчёты.'))}
+  function fail(error,id,retry){if(id!==run||!dialog.open)return;body.replaceChildren(make('div','report-history-empty',error?.message||'Не удалось загрузить отчёты.'));if(retry)body.append(action('Повторить',()=>{if(id===run&&dialog.open)retry()}))}
   back.onclick=()=>{if(backAction)backAction();else dialog.close()};
   dialog.addEventListener('cancel',e=>{if(backAction){e.preventDefault();backAction()}});
   dialog.addEventListener('close',()=>{run++;backAction=null;reportHistoryByDate={};body.replaceChildren();if(dayDialog.open)dayDialog.close()});
@@ -67,7 +89,7 @@
       const recipients=Array.isArray(parents)&&parents.length?parents:[{phone10,parentName}];
       const snapshots=await Promise.all(recipients.map(async parent=>({parent,reports:(await request('/lab/staff/child-report-history?'+new URLSearchParams({childId,phone10:parent.phone10}))).reports||[]})));
       if(id===run&&dialog.open)renderHistory(mergeChildHistory(snapshots),['morning','evening']);
-    }catch(error){fail(error,id)}
+    }catch(error){fail(error,id,()=>openChild({childId,phone10,childName,parentName,parents}))}
   }
   async function openTherapy(onSubmit){
     if(!permissions.can(role,'therapyView'))return;
@@ -83,11 +105,11 @@
       body.append(action('История отчётов',()=>openTherapyHistory(onSubmit)));
       if(permissions.canSubmitReport(role,'psychology'))body.append(action('Отправить отчёт',()=>{dialog.close();onSubmit?.()}));
       if(report?.publicationId&&permissions.canEditReport(role,'psychology'))body.append(action('Редактировать текущий отчёт',()=>editTherapy(report,onSubmit)));
-    }catch(error){fail(error,id)}
+    }catch(error){fail(error,id,()=>openTherapy(onSubmit))}
   }
   async function openTherapyHistory(onSubmit){
     const id=show('Групповая терапия','История отчётов',()=>openTherapy(onSubmit));
-    try{const result=await request('/lab/staff/therapy/history');if(id===run&&dialog.open)renderHistory(result.reports,['psychology'])}catch(error){fail(error,id)}
+    try{const result=await request('/lab/staff/therapy/history');if(id===run&&dialog.open)renderHistory(result.reports,['psychology'])}catch(error){fail(error,id,()=>openTherapyHistory(onSubmit))}
   }
   function editTherapy(report,onSubmit){
     if(!permissions.canEditReport(role,'psychology'))return;

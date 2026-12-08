@@ -8,3 +8,5 @@
 .psych-natural-body .psych-paragraph{max-width:74ch;margin:0 0 17px;font-size:.98rem;line-height:1.72;overflow-wrap:anywhere}
 .psych-natural-body .psych-paragraph:last-child{margin-bottom:0}
 @media(max-width:560px){.psych-report-natural .psych-intro{margin-bottom:17px}.psych-natural-body{padding:2px 0}.psych-natural-body .psych-paragraph{font-size:.96rem;line-height:1.65;margin-bottom:15px}}
+
+.psych-list.psych-list-ordered{list-style:decimal;padding-left:24px}.psych-list-ordered li{padding-left:3px}.psych-list-ordered li:before{content:none}.psych-list-ordered li::marker{color:#149da6;font-weight:800}

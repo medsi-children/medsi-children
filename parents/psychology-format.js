@@ -90,7 +90,48 @@
     ],sections,tail:[]};
     return losslessView(source,result)?result:null;
   }
-  function parse(v){const explicit=parseExplicitProse(v);if(explicit)return explicit;const narrative=parseTopicGoalNarrative(v);if(narrative)return narrative;const chunks=insertBreaks(normalize(v)).split(/\n\s*\n+/).map(x=>x.trim()).filter(Boolean);const meta=[],sections=[],tail=[];let current=null;chunks.forEach(chunk=>{let m=chunk.match(/^(ТЕМА(?: групповой психотерапии| занятия)?|ЦЕЛЬ(?: групповой психотерапии| занятия)?|Возрастная категория|Начало группы)\s*:\s*([\s\S]*)$/i);if(m){meta.push({title:canonical(META,m[1]),body:cap(m[2])});current=null;return}m=chunk.match(/^Часть\s+([1-9])\s*:?\s*([\s\S]*)$/i);if(m){current={number:m[1],title:'Часть',parts:bodyParts(m[2])};sections.push(current);return}m=chunk.match(/^(?:([1-9])[.)]\s*)?(НАЧАЛО|Начало|Вводная часть|РАЗОГРЕВ|Разогрев|Интерактивная часть|Основная часть|Практическое упражнение|Заключительная часть|Заключение|Выводы|Рефлексия|В завершении|Завершение)\s*[:.]?\s*([\s\S]*)$/i);if(m){current={number:m[1]||'',title:canonical(SECTIONS,m[2]),parts:bodyParts(m[3])};sections.push(current);return}m=chunk.match(/^([1-9])[.)]\s*([\s\S]*)$/);if(m){const generic=splitNumberedHeading(m[2]);current={number:m[1],title:generic.title,parts:bodyParts(generic.body)};sections.push(current);return}const parts=bodyParts(chunk);if(current)current.parts.push.apply(current.parts,parts);else tail.push.apply(tail,parts)});return expandNarrativeCategories(expandNarrativeProse(v,expandStructuredTopicProse(expandNarrativeTopic({meta,sections,tail}))))}
+  // Flag-marked reports carry explicit boundaries even if every newline
+  // has been flattened. Read markers before emoji stripping; a keycap
+  // list belongs to its stage, not to the top-level timeline.
+  function parseFlagReport(v){
+    const source=String(v||'').replace(/\r\n?|[\u2028\u2029]/g,'\n').trim();
+    const chunks=source.split(/🚩\uFE0F?/u);
+    if(chunks.length<3)return null;
+    const intro=stripEmoji(chunks.shift()).trim();
+    const match=/^Групповая\s+(?:психо)?терапия\s+на\s+тему\s*:\s*([\s\S]+?)\s*Участники\s+группы\s*:\s*([\s\S]+)$/iu.exec(intro);
+    if(!match||!match[1].trim()||!match[2].trim())return null;
+    const sections=[];
+    const paragraphs=value=>String(value||'').trim().split(/\n\s*\n+|(?<=[.!?])\s+(?=К\s+«(?:разрушающим|наполняющим)»)/iu)
+      .map(text=>text.trim()).filter(Boolean).map(text=>({type:'p',text}));
+    function stageParts(value){
+      const list=[...value.matchAll(/([1-9])\uFE0F?\u20E3\s*/gu)];
+      if(list.length<2||!list.every((item,i)=>Number(item[1])===i+1))return paragraphs(value);
+      const items=list.map((item,i)=>value.slice(item.index+item[0].length,list[i+1]?.index??value.length).trim());
+      // The final list label may be followed by ordinary sentences.
+      // Only a short, clearly separated enumeration is promoted to a list.
+      const last=items[items.length-1],end=/^(.{1,100}?[.!?])(?:\s+)([\s\S]+)$/u.exec(last);
+      let tail='';
+      if(end){items[items.length-1]=end[1];tail=end[2]}
+      if(items.some(item=>!item||item.length>100||/[\r\n.!?].+\s/u.test(item)))return paragraphs(value);
+      return [...paragraphs(value.slice(0,list[0].index)),{type:'list',ordered:true,items},...paragraphs(tail)];
+    }
+    for(const chunk of chunks){
+      const text=chunk.trim();
+      if(!text)continue;
+      let title='Ход занятия',body=text;
+      const heading=/^(Начало группы|Основная часть(?:\s*\([^)\n]{1,80}\))?|В завершении|Обратная связь(?: на общую группу)?|Заключительная часть|Рефлексия|Итоги)(?=\s|[:,.—–-]|$)\s*[:,.—–-]?\s*/iu.exec(text);
+      if(heading){title=cap(heading[1].toLocaleLowerCase('ru-RU'));body=text.slice(heading[0].length).trim()}
+      else if(/^Психолог\s+напомнил[аи]?\s+о\s+правилах(?=\s|[.,:;!?]|$)/iu.test(text))title='Правила и разминка';
+      if(!body)return null;
+      const outcome=/^Обратная связь/iu.test(title)?/(?<=[.!?])\s+(?=(?:По результатам работы|В целом группа|Группа прошла)(?=\s|[.,:;!?]|$))/iu.exec(body):null;
+      sections.push({number:'',title,parts:stageParts(outcome?body.slice(0,outcome.index):body)});
+      if(outcome)sections.push({number:'',title:'Итоги',parts:paragraphs(body.slice(outcome.index+outcome[0].length))});
+    }
+    if(sections.length<2)return null;
+    const result={meta:[{title:'Групповая терапия на тему',body:match[1].trim()},{title:'Участники группы',body:match[2].trim()}],sections,tail:[]};
+    return losslessView(source,result)?result:null;
+  }
+  function parse(v){const flagged=parseFlagReport(v);if(flagged)return flagged;const explicit=parseExplicitProse(v);if(explicit)return explicit;const narrative=parseTopicGoalNarrative(v);if(narrative)return narrative;const chunks=insertBreaks(normalize(v)).split(/\n\s*\n+/).map(x=>x.trim()).filter(Boolean);const meta=[],sections=[],tail=[];let current=null;chunks.forEach(chunk=>{let m=chunk.match(/^(ТЕМА(?: групповой психотерапии| занятия)?|ЦЕЛЬ(?: групповой психотерапии| занятия)?|Возрастная категория|Начало группы)\s*:\s*([\s\S]*)$/i);if(m){meta.push({title:canonical(META,m[1]),body:cap(m[2])});current=null;return}m=chunk.match(/^Часть\s+([1-9])\s*:?\s*([\s\S]*)$/i);if(m){current={number:m[1],title:'Часть',parts:bodyParts(m[2])};sections.push(current);return}m=chunk.match(/^(?:([1-9])[.)]\s*)?(НАЧАЛО|Начало|Вводная часть|РАЗОГРЕВ|Разогрев|Интерактивная часть|Основная часть|Практическое упражнение|Заключительная часть|Заключение|Выводы|Рефлексия|В завершении|Завершение)\s*[:.]?\s*([\s\S]*)$/i);if(m){current={number:m[1]||'',title:canonical(SECTIONS,m[2]),parts:bodyParts(m[3])};sections.push(current);return}m=chunk.match(/^([1-9])[.)]\s*([\s\S]*)$/);if(m){const generic=splitNumberedHeading(m[2]);current={number:m[1],title:generic.title,parts:bodyParts(generic.body)};sections.push(current);return}const parts=bodyParts(chunk);if(current)current.parts.push.apply(current.parts,parts);else tail.push.apply(tail,parts)});return expandNarrativeCategories(expandNarrativeProse(v,expandStructuredTopicProse(expandNarrativeTopic({meta,sections,tail}))))}
 
   // Older therapy notes can contain the entire chronology directly after "Тема:".
   // Only use explicit transitions; do not rewrite or invent clinical observations.
@@ -345,7 +386,7 @@
     }
     flushParagraph();flushBullet();return out;
   }
-  function appendParts(parent,parts){parts.forEach(part=>{if(part.type==='heading'){const h=document.createElement('h4');h.className='psych-subheading';h.textContent=part.text;parent.appendChild(h);return}if(part.type==='list'){const ul=document.createElement('ul');ul.className='psych-list';part.items.forEach(v=>{const li=document.createElement('li');li.textContent=v;ul.appendChild(li)});parent.appendChild(ul);return}if(part.type==='sub'){const box=document.createElement('div');box.className='psych-subsection';const h=document.createElement('div');h.className='psych-subheading';h.textContent=part.title;const p=document.createElement('p');p.textContent=part.text;box.append(h,p);parent.appendChild(box);return}const p=document.createElement('p');p.className='psych-paragraph';p.textContent=part.text;parent.appendChild(p)})}
+  function appendParts(parent,parts){parts.forEach(part=>{if(part.type==='heading'){const h=document.createElement('h4');h.className='psych-subheading';h.textContent=part.text;parent.appendChild(h);return}if(part.type==='list'){const ul=document.createElement(part.ordered?'ol':'ul');ul.className='psych-list'+(part.ordered?' psych-list-ordered':'');part.items.forEach(v=>{const li=document.createElement('li');li.textContent=v;ul.appendChild(li)});parent.appendChild(ul);return}if(part.type==='sub'){const box=document.createElement('div');box.className='psych-subsection';const h=document.createElement('div');h.className='psych-subheading';h.textContent=part.title;const p=document.createElement('p');p.textContent=part.text;box.append(h,p);parent.appendChild(box);return}const p=document.createElement('p');p.className='psych-paragraph';p.textContent=part.text;parent.appendChild(p)})}
 
   // All author-written words must survive the pretty formatter, in order.
   // Generated visual headings may add labels, but they cannot stand in for
@@ -357,7 +398,7 @@
   function contentOfParts(parts){
     const values=[];
     for(const part of parts||[]){
-      if(part.type==='list')values.push(...(part.items||[]));
+      if(part.type==='list')values.push(...(part.items||[]).map((item,i)=>part.ordered?(i+1)+' '+item:item));
       else if(part.type==='sub')values.push(part.title||'',part.text||'');
       else values.push(part.text||'');
     }

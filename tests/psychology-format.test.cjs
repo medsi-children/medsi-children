@@ -290,7 +290,7 @@ test('ambiguous therapy prose stays untouched rather than inventing stages',()=>
 test('therapy stylesheet and script refresh in both parent report and assistant shadow root',()=>{
  const read=relative=>fs.readFileSync(path.join(__dirname,'..',relative),'utf8');
  const main=read('index.html'),assistant=read('parents/smart-bot-widget.js');
- const version='20261207-topic-goal-flow-1';
+ const version='20261208-flag-flow-1';
  for(const markup of [main,assistant]){
   assert.ok(markup.includes('/parents/psychology-format.js?v='+version));
   assert.ok(markup.includes('/parents/psychology-format.css?v='+version));
@@ -392,8 +392,8 @@ test('uncertain therapy parsing still renders an elegant complete report',()=>{
 test('therapy formatting assets refresh in parent report and assistant',()=>{
   const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
   for(const markup of [read('index.html'),read('parents/smart-bot-widget.js')]){
-    assert.ok(markup.includes('/parents/psychology-format.js?v=20261207-topic-goal-flow-1'));
-    assert.ok(markup.includes('/parents/psychology-format.css?v=20261207-topic-goal-flow-1'));
+    assert.ok(markup.includes('/parents/psychology-format.js?v=20261208-flag-flow-1'));
+    assert.ok(markup.includes('/parents/psychology-format.css?v=20261208-flag-flow-1'));
   }
 });
 
@@ -560,4 +560,34 @@ test('dash topic and inline goal with unlabelled activity, observations and outc
  assert.deepEqual(Array.from(f.parse(noOutcome).sections.map(x=>x.title)),['Ход занятия','Наблюдения за участниками']);
  const ambiguous='Тема занятия — Макет. Цель: выбрать материалы. Участники обсудили эскизы.';
  assert.ok(!f.parse(ambiguous).sections.some(x=>x.title==='Наблюдения за участниками'));
+});
+
+
+test('flag-marked therapy report preserves stages and renders inline keycaps as a nested numbered list',()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../parents/psychology-format.js'),'utf8');
+ const node=tag=>({tag,className:'',textContent:'',children:[],append(...items){this.children.push(...items)},appendChild(item){this.children.push(item)},replaceChildren(...items){this.children=items}});
+ const window={},document={readyState:'loading',addEventListener(){},createElement:node};
+ vm.runInNewContext(source,{window,document});
+ const f=window.MedsiPsychologyFormatter;
+ const fragments=['📚🖌️Групповая терапия на тему: «УЧЕБНЫЙ ПРОЕКТ». 🚻Участники группы: подростки.',
+ '🚩НАЧАЛО группы: обсудили макет.',
+ '🚩Психолог напомнила о ПРАВИЛАХ работы, затем провели игру.',
+ '🚩Основная часть (психообразование) рассмотрели материалы: 1️⃣ БУМАГА 2️⃣ КАРТОН 3️⃣ ТКАНЬ. После этого сравнили образцы.',
+ '🚩В завершении, выполнили задание. К «разрушающим» отнесли лишние детали. К «наполняющим» отнесли новые идеи.',
+ '🚩Обратная связь на общую группу: что удалось? По результатам работы собрали общий макет. Группа прошла спокойно. 📝'];
+ for(const separator of ['',' ','\n\n','\u2028']){
+  const raw=fragments.join(separator),data=f.parse(raw);
+  assert.deepEqual(Array.from(data.meta.map(x=>x.title)),['Групповая терапия на тему','Участники группы']);
+  assert.deepEqual(Array.from(data.sections.map(x=>x.title)),['Начало группы','Правила и разминка','Основная часть (психообразование)','В завершении','Обратная связь на общую группу','Итоги']);
+  assert.equal(data.meta[0].body,'«УЧЕБНЫЙ ПРОЕКТ».');
+  const numbered=data.sections[2].parts.find(p=>p.ordered);
+  assert.deepEqual(Array.from(numbered.items),['БУМАГА','КАРТОН','ТКАНЬ.']);
+  assert.equal(data.sections[2].parts[2].text,'После этого сравнили образцы.');
+  assert.equal(data.sections[3].parts.length,3);
+  assert.ok(f.losslessView(raw,data));
+  const box=node('div');assert.equal(f.render(box,raw),true);
+  assert.equal(box.children[0].className,'psych-report');
+  const step=box.children[0].children[1].children[2];
+  assert.ok(step.children[1].children.some(x=>x.tag==='ol'&&x.children.length===3));
+ }
 });

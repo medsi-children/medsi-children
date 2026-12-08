@@ -1136,3 +1136,27 @@ test('daily history snapshots scroll full report cards without clipping text or 
   assert.match(read('index.html'),/parents\/full-web\.css\?v=20261207-history-scroll-1/);
   assert.match(read('tutors.html'),/tutors\/staff-report-history\.css\?v=20261207-history-scroll-1/);
 });
+
+
+test('staff report reader retries truncated JSON and temporary GET failures without retrying writes',async()=>{
+ const source=read('tutors/staff-report-history.js');
+ const start=source.indexOf('  async function request('),end=source.indexOf('  function show(',start);
+ assert.ok(start>=0&&end>start);
+ let calls=[],queue=[];
+ const success={ok:true,status:200,json:async()=>({ok:true,report:{text:'Синтетический текст.'}})};
+ const broken={ok:true,status:200,json:async()=>{throw SyntaxError('Unexpected end of JSON input')}};
+ const unavailable={ok:false,status:503,json:async()=>({ok:false})};
+ const window={MedsiTutorAdmin:{session:async()=>({token:'synthetic'})}};
+ const request=new Function('window','fetch','AbortController','setTimeout','clearTimeout',source.slice(start,end)+';return request;')(
+  window,async(path,options)=>{calls.push(options.method);const next=queue.shift();if(next instanceof Error)throw next;return next},
+  class {constructor(){this.signal={}}abort(){}},
+  (fn,ms)=>{if(ms<12000)fn();return 1},()=>{});
+ queue=[broken,unavailable,success];
+ assert.equal((await request('/lab/staff/therapy/current')).ok,true);assert.deepEqual(calls,['GET','GET','GET']);
+ calls=[];queue=[new TypeError('network'),success];assert.equal((await request('/lab/staff/therapy/history')).ok,true);assert.equal(calls.length,2);
+ calls=[];queue=[broken,broken,broken];await assert.rejects(request('/lab/staff/therapy/current'),/Не удалось загрузить отчёты/);assert.equal(calls.length,3);
+ calls=[];queue=[{ok:false,status:403,json:async()=>({ok:false})},success];await assert.rejects(request('/lab/staff/therapy/current'),/Недостаточно прав/);assert.equal(calls.length,1);
+ calls=[];queue=[broken,success];await assert.rejects(request('/lab/admin/reports/raw','POST',{text:'Синтетический текст.'}),/Сохранение не подтверждено/);assert.deepEqual(calls,['POST']);
+ assert.match(source,/action\('Повторить'/);
+ assert.match(read('tutors.html'),/staff-report-history\.js\?v=20261208-read-retry-1/);
+});

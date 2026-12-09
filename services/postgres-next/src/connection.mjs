@@ -148,7 +148,7 @@ export function readPostgresConfig(env = process.env) {
     host, port, database, user, password,
     ssl: localCI || privateNetworkNoTls ? false : { ca: caPem, rejectUnauthorized: true },
     max: 4, application_name: 'medsi-bot-2.0',
-    connectionTimeoutMillis: 8000, idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 8000, idleTimeoutMillis: 30000, keepAlive: true,
     statement_timeout: 20000
   };
 }
@@ -156,11 +156,15 @@ export function readPostgresConfig(env = process.env) {
 export async function connectPostgresNext(env = process.env) {
   const config = readPostgresConfig(env);
   const pool = new pg.Pool(config);
+  let lastIdleError=0;
+  pool.on('error',()=>{const now=Date.now();if(now-lastIdleError>=30000){lastIdleError=now;console.warn('MEDSI_POSTGRES_IDLE_CONNECTION_LOST')}});
   try {
     await pool.query('SELECT 1 AS ok');
     return { sql: createPostgresSql(pool), driver: { close: () => pool.end() } };
-  } catch (_) {
+  } catch (error) {
     await pool.end().catch(() => {});
-    throw new Error('PostgreSQL NEXT connection failed.');
+    const code=String(error?.code||'');
+    const retryable=/^08[A-Z0-9]{3}$/.test(code)||['ECONNREFUSED','ECONNRESET','EPIPE','ETIMEDOUT','EHOSTUNREACH','ENETUNREACH','EAI_AGAIN','57P01','57P02','57P03','53300'].includes(code)||(!code&&/timeout|connection terminated/i.test(String(error?.message||'')));
+    throw Object.assign(new Error('PostgreSQL NEXT connection failed.'),{retryable});
   }
 }

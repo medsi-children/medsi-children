@@ -61,8 +61,17 @@
       }
     }
     applyStaffLayout(viewRole());
-    reportsCard?.addEventListener('click',()=>window.MedsiReportLibrary?.open());
-    directoryCard?.addEventListener('click',()=>window.MedsiParentDirectory?.open());
+    async function openSecondary(getModule){
+      try{
+        if(!getModule()?.open&&window.MedsiTutorBoot?.waitFor)
+          await window.MedsiTutorBoot.waitFor('secondary',()=>typeof getModule()?.open==='function');
+        if((window.MedsiTutorBoot&&document.body.dataset.screen!=='screenChoose')||previewing())return;
+        if(!getModule()?.open)throw Error('Раздел ещё загружается. Повторите попытку.');
+        getModule().open();
+      }catch(error){alert(error.message)}
+    }
+    reportsCard?.addEventListener('click',()=>openSecondary(()=>window.MedsiReportLibrary));
+    directoryCard?.addEventListener('click',()=>openSecondary(()=>window.MedsiParentDirectory));
     // Preview is visual only: keep the authenticated admin session unchanged and never
     // dispatch a clinical, chat or report action as the viewed role.
     host.addEventListener('click',event=>{
@@ -206,11 +215,11 @@
     function createShiftView(label,getDay,id){
       const root=node('div','ward-shift-section'),panel=node('div','ward-shift-panel'),rows=node('div','ward-shift-rows');
       panel.id=id;panel.hidden=true;panel.append(rows);
-      let data=null,editing=false,chosen=null,job=null,target='',busy=false,error='';
+      let data=null,editing=false,chosen=null,job=null,target='',busy=false,error='',loadedAt=0;
       const toggle=button('ward-shift-toggle','',()=>{
         const open=panel.hidden;
         smoothHeight(root,()=>{panel.hidden=!open;toggle.setAttribute('aria-expanded',String(open));editing=false;chosen=null;render(false)});
-        if(open)void refresh();
+        if(open)void refresh(true);
       });
       toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-controls',id);
       const icon=node('span','ward-shift-icon');icon.innerHTML=svg(icons.people[2]);
@@ -271,8 +280,9 @@
       }
       panel.addEventListener('click',e=>{if(previewing()||e.target.closest('button')||busy||!data||data.day!==getDay())return;editing=true;chosen=null;render()});
       document.addEventListener('click',e=>{if(!root.contains(e.target)&&!shiftDialog&&(editing||chosen)){editing=false;chosen=null;render()}});
-      async function refresh(){
+      async function refresh(useFresh=false){
         const day=getDay();
+        if(useFresh&&data?.day===day&&!error&&Date.now()-loadedAt<15000)return;
         if(busy||shiftDialog)return;
         if(job&&target===day)return job;
         target=day;error='';
@@ -280,7 +290,7 @@
         const task=Promise.resolve().then(()=>request('/calendar/shift?day='+encodeURIComponent(day))).then(result=>{
           if(target!==day||getDay()!==day)return;
           if(!result.names||result.day!==day)throw Error('Shift unavailable');
-          data=result;
+          data=result;loadedAt=Date.now();
           if(chosen&&!(data.names[chosen.role]||[]).includes(chosen.name))chosen=null;
         }).catch(()=>{if(target===day&&getDay()===day){error='Не удалось загрузить смену.'}}).finally(()=>{if(job===task)job=null;if(target===day)render()});
         job=task;render();return task;
@@ -335,9 +345,9 @@
         };
         dialog.showModal();input.focus();
       }
-      return {root,refresh,setOpen:open=>{panel.hidden=!open;toggle.setAttribute('aria-expanded',String(open));editing=false;chosen=null;render();if(open)void refresh()},show:()=>{panel.hidden=false;toggle.setAttribute('aria-expanded','true');void refresh()},
-        reset:()=>{data=null;editing=false;chosen=null;target='';render();if(!panel.hidden)void refresh()},
-        invalidate:async()=>{if(job)await job;editing=false;chosen=null;target='';if(!panel.hidden)await refresh();else render()},
+      return {root,refresh,setOpen:open=>{panel.hidden=!open;toggle.setAttribute('aria-expanded',String(open));editing=false;chosen=null;render();if(open)void refresh(true)},show:()=>{panel.hidden=false;toggle.setAttribute('aria-expanded','true');void refresh(true)},
+        reset:()=>{data=null;loadedAt=0;editing=false;chosen=null;target='';render();if(!panel.hidden)void refresh()},
+        invalidate:async()=>{if(job)await job;editing=false;chosen=null;target='';loadedAt=0;await refresh()},
         refreshIfOpen:()=>{if(!panel.hidden&&!editing)void refresh()},syncDay:()=>{if(!panel.hidden&&data?.day!==getDay()&&target!==getDay())void refresh()}};
     }
     function renderCard(){
@@ -547,7 +557,7 @@
         void refresh(opened?month:today().slice(0,7));void loadPatients();if(opened)dayShift.refreshIfOpen();else homeShift.refreshIfOpen();
       }
     },60000);
-    return Object.freeze({warm:()=>{if(!activated&&window.MedsiStaffRole==='doctor')homeShift.show();activated=true;return refresh(today().slice(0,7))},setPatients:rows=>{patients=Array.isArray(rows)?rows:[];renderCard();render()}});
+    return Object.freeze({warm:()=>{if(!activated&&window.MedsiStaffRole==='doctor')homeShift.show();activated=true;void homeShift.refresh(true);return refresh(today().slice(0,7))},setPatients:rows=>{patients=Array.isArray(rows)?rows:[];renderCard();render()}});
   }
   window.MedsiWardCalendar=Object.freeze({mount});
 })();

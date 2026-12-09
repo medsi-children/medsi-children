@@ -29,8 +29,8 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.doesNotMatch(css,/dark layered Settings tiles/);
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
-  assert.match(html,/next-settings\.css\?v=20261130-child-report-group-1/);
-  assert.match(html,/next-settings\.js\?v=20261207-report-clipboard-boundaries-1/);
+  assert.match(html,/next-settings\.css\?v=20261209-group-pending-1/);
+  assert.match(html,/next-settings\.js\?v=20261209-group-pending-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -193,6 +193,19 @@ test('unlinked parent can be deleted without manual child assignment',async()=>{
   assert.equal(requests[0][2].phone,unlinked.phone);
   assert.match(requests[0][2].operationId,/^del_/);
   assert.doesNotMatch(allText,/medsi-roster-assignment|Назначить ребёнка/);
+  requests.length=0;confirms.length=0;
+  render({children:[],unlinked:[unlinked,{...unlinked,phone10:'9000000092',phone:'89000000092',childName:'НОВЫЙ  ребёнок',parentName:'Второй родитель',relationship:'Папа'},
+    {...unlinked,phone10:'9000000093',phone:'89000000093',childName:'Новый'},
+    {...unlinked,phone10:'9000000094',phone:'89000000094',childName:'Новый'}]});
+  assert.equal(pane.children.length,4,'same full label groups; bare names remain separate');
+  const grouped=pane.children[0],groupInfo=grouped.children[0];
+  const rows=groupInfo.children.filter(x=>x.className==='medsi-roster-pending-parent');
+  assert.equal(rows.length,2);
+  assert.match(JSON.stringify(rows[0]),/89000000091/);
+  assert.match(JSON.stringify(rows[1]),/89000000092/);
+  await rows[1].children[1].onclick();
+  assert.match(confirms[0],/только профиль родителя/);
+  assert.equal(requests.length,1);assert.equal(requests[0][2].phone,'89000000092');
   const css=read('tutors/next-settings.css');
   assert.match(css,/\.medsi-roster-line-unlinked\{/);
 
@@ -361,7 +374,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261207-report-clipboard-boundaries-1/);
+  assert.match(html,/next-settings\.js\?v=20261209-group-pending-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -918,7 +931,7 @@ test('shared calendar exposes optional multiline event descriptions safely',()=>
  assert.match(css,/\.ward-calendar-event-description\{[^}]*white-space:pre-wrap/);
  for(const html of ['tutors.html','doctors.html']){
    assert.match(read(html),/ward-calendar\.css\?v=20261130-event-description-1/);
-   assert.match(read(html),/ward-calendar\.js\?v=20261202-clean-event-caption-1/);
+   assert.match(read(html),/ward-calendar\.js\?v=20261209-menu-shift-1/);
  }
 });
 
@@ -936,12 +949,12 @@ test('child report cards group identical texts per kind, retain differences and 
  assert.match(read('tutors/next-settings.js'),/phone10s:members\.map/);
 });
 
-test('therapy home button prioritizes sending for staff writers and viewing for doctors and directors',()=>{
- const p=require('../tutors/staff-permissions.js'),main=read('tutors/full-web.js'),start=main.indexOf('  function openTherapy(){'),end=main.indexOf('  function openReport(',start);
+test('therapy home button prioritizes sending for staff writers and viewing for doctors and directors',async()=>{
+ const p=require('../tutors/staff-permissions.js'),main=read('tutors/full-web.js'),start=main.indexOf('  async function openTherapy(){'),end=main.indexOf('  function openReport(',start);
  for(const [role,expected] of [['educator','send'],['administrator','send'],['psychologist','send'],['doctor','view'],['director','view'],['unknown','']]){
   const calls=[],window={MedsiStaffPermissions:p,MedsiStaffReportHistory:{openTherapy(){calls.push('view')}}};
-  const run=new Function('window','staffRole','canWriteReport','openReport','authReady','tutorToken',main.slice(start,end)+';return openTherapy;')(window,role,kind=>p.canSubmitReport(role,kind),kind=>{assert.equal(kind,'psychology');calls.push('send')},true,'synthetic');
-  run();assert.deepEqual(calls,expected?[expected]:[]);
+  const run=new Function('window','staffRole','canWriteReport','openReport','authReady','tutorToken','feature','document',main.slice(start,end)+';return openTherapy;')(window,role,kind=>p.canSubmitReport(role,kind),kind=>{assert.equal(kind,'psychology');calls.push('send')},true,'synthetic',async(name,available)=>{assert.equal(name,'secondary');assert.ok(available())},{body:{dataset:{screen:'screenChoose'}}});
+  await run();assert.deepEqual(calls,expected?[expected]:[]);
  }
  assert.match(read('tutors/ward-calendar.js'),/therapyDescription\.textContent=permissions\.canSubmitReport\(role,'psychology'\)/);
 });
@@ -989,7 +1002,9 @@ test('contact directory labels are consistent while existing navigation is prese
  assert.match(settings,/>Справочник контактов<\/span>\s*<span class="medsi-tile-sub">Контакты родителей всех детей<\/span>/);
  assert.match(directory,/<h2 id="medsiDirectoryTitle">Справочник контактов<\/h2>/);assert.match(directory,/Контакты родителей детей, лежавших в клинике/);
  assert.match(directory,/MedsiDoctors.request\('\/parent-directory'\)/);assert.match(directory,/request\('\/lab\/admin\/parent-directory'\)/);
- assert.match(calendar,/directoryCard\?\.addEventListener\('click',\(\)=>window\.MedsiParentDirectory\?\.open\(\)\)/);
+ assert.match(calendar,/directoryCard\?\.addEventListener\('click',\(\)=>openSecondary\(\(\)=>window\.MedsiParentDirectory\)\)/);
+ assert.match(calendar,/MedsiTutorBoot\.waitFor\('secondary',\(\)=>typeof getModule\(\)\?\.open==='function'\)/);
+ assert.match(calendar,/getModule\(\)\.open\(\)/);
  assert.match(css,/\.menu-card-directory \.menu-card-title\{white-space:normal!important/);
 });
 
@@ -1159,4 +1174,15 @@ test('staff report reader retries truncated JSON and temporary GET failures with
  calls=[];queue=[broken,success];await assert.rejects(request('/lab/admin/reports/raw','POST',{text:'Синтетический текст.'}),/Сохранение не подтверждено/);assert.deepEqual(calls,['POST']);
  assert.match(source,/action\('Повторить'/);
  assert.match(read('tutors.html'),/staff-report-history\.js\?v=20261208-read-retry-1/);
+});
+
+
+test('calendar and current shift are priority menu features independent of settings',()=>{
+ const html=read('tutors.html'),main=read('tutors/full-web.js'),calendar=read('tutors/ward-calendar.js');
+ assert.match(html,/<script defer src="\/tutors\/ward-calendar\.js\?v=[^"]+"><\/script>/);
+ assert.ok(html.indexOf('/tutors/ward-calendar.js?v=')<html.indexOf('/tutors/full-web.js?v='));
+ assert.match(main,/try\{warmPatientPanel\(\)\}catch\(_\)\{\}[\s\S]*?loadPhase\('secondary'\)/);
+ assert.match(calendar,/void homeShift\.refresh\(true\);return refresh/);
+ assert.match(calendar,/useFresh&&data\?\.day===day&&!error&&Date\.now\(\)-loadedAt<15000/);
+ assert.match(main,/if\(!window\.MedsiOverlayTransport\?\.reportSubmit\)await feature\('transport'/);
 });

@@ -381,14 +381,12 @@ test('photo viewer close crosses stay centered regardless of iOS glyph baseline'
   assert.match(educatorHtml,/chat-overlay\/gallery-ui\.css\?v=20261125-spinner-1/);
 });
 
-test('educator startup keeps chat and report prerequisites mandatory, passive mascot, and recovers before opening the menu',()=>{
+test('staff menu boots independently of chat and optional modules and retries only failed resources',async()=>{
   const html=fs.readFileSync(path.join(root,'tutors.html'),'utf8');
+  const main=fs.readFileSync(path.join(root,'tutors/full-web.js'),'utf8');
   const source=[...html.matchAll(/<script>\s*(\(function\(\)\{[\s\S]*?\}\)\(\);)\s*<\/script>/g)].map(m=>m[1]).find(s=>s.includes('window.MedsiTutorBoot='));
   assert.ok(source);
-  assert.ok(html.indexOf('window.MedsiTutorBoot=')<html.indexOf('<link rel="stylesheet"'), 'Recovery must start before blocking stylesheet downloads');
-  const main=fs.readFileSync(path.join(root,'tutors/full-web.js'),'utf8');
   assert.match(main,/MedsiTutorBoot\.start\(launch\)/);
-  assert.doesNotMatch(html,/<script defer src="\/(?:tutors\/assistant|parents\/smart-bot-widget)\.js/);
   assert.doesNotMatch(html,/\/(?:tutors\/assistant|parents\/smart-bot-widget)\.js/);
   assert.match(html,/\/parents\/mascot\.js/);
   const parent=fs.readFileSync(path.join(root,'index.html'),'utf8');
@@ -396,57 +394,36 @@ test('educator startup keeps chat and report prerequisites mandatory, passive ma
   assert.match(parent,/\/parents\/mascot\.js/);
   const mascot=fs.readFileSync(path.join(root,'parents/mascot.js'),'utf8');
   assert.doesNotMatch(mascot,/fetch\(|addEventListener\('click'|hint/);
-  function harness(storage=new Map()){
-    const timers=new Map(),events={},docEvents={},scripts=[],classes=new Set(['hidden']);
-    let n=0,reloads=0,launches=0;
-    const stub=()=>{},window={
-      addEventListener:(type,fn)=>{events[type]=fn},
-      MedsiStaffPermissions:require('../tutors/staff-permissions.js'),
-      MedsiOverlayTransport:{chats:stub,thread:stub,parents:stub,sendMessage:stub,reportSubmit:stub,reportStatus:stub},
-      MedsiChatOverlay:{create:stub},MedsiEducatorOverlayChat:{mount:stub,__medsiNewChatWrapped:true},
-      MedsiReportValidation:{validate:stub},MedsiReportClarifier:{prepare:stub},
-      MedsiChatGallery:{render:stub},MedsiChatListUI:{install:stub},MedsiComposerUI:{install:stub},MedsiQuickReplies:{}
-    };
-    const text={textContent:'Загружаем панель…'},retry={classList:{add:x=>classes.add(x),remove:x=>classes.delete(x)}};
-    const document={body:{dataset:{}},getElementById:id=>id==='authCheckingText'?text:retry,
-      addEventListener:(type,fn)=>{docEvents[type]=fn},createElement:()=>({remove(){}}),
-      head:{appendChild(script){scripts.push(script)}}};
-    const location={href:'https://example.test/tutors',reload(){reloads++}};
-    const navigator={onLine:true};
-    vm.runInNewContext(source,{window,document,location,URL,Date,navigator,
-      sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
-      setTimeout:(fn,ms)=>{timers.set(++n,{fn,ms});return n},clearTimeout:id=>timers.delete(id)});
-    const run=ms=>{const item=[...timers].find(([,t])=>t.ms===ms);assert.ok(item,'Missing timer '+ms);timers.delete(item[0]);item[1].fn()};
-    const open=()=>{window.MedsiTutorBoot.start(()=>{launches++;window.medsiTutorBootReady=true;document.body.dataset.started='1'});docEvents.DOMContentLoaded();run(0)};
-    return {window,document,navigator,events,run,open,scripts,classes,text,timers,storage,get launches(){return launches},get reloads(){return reloads}};
-  }
-  const healthy=harness();
-  healthy.open();
-  assert.equal(healthy.launches,1);assert.equal(healthy.scripts.length,0);
-  assert.equal(healthy.classes.has('hidden'),true);
-  assert.ok(![...healthy.timers.values()].some(t=>t.ms===500));
-  healthy.events.online();assert.equal(healthy.reloads,0);assert.equal(healthy.launches,1);
-  for(const missing of ['MedsiStaffPermissions','MedsiOverlayTransport','MedsiReportValidation','MedsiReportClarifier','MedsiEducatorOverlayChat']){
-    const broken=harness();delete broken.window[missing];broken.open();
-    assert.equal(broken.launches,0);assert.equal(broken.classes.has('hidden'),true);
-    broken.run(1500);assert.equal(broken.reloads,1);
-    assert.equal(broken.scripts.length,0);
-  }
-  const shared=new Map(),first=harness(shared);
-  first.events.error({target:{src:'https://example.test/chat-overlay/educator-new-chat.js?v=1'}});
-  first.open();first.run(1500);assert.equal(first.reloads,1);
-  const second=harness(shared);delete second.window.MedsiOverlayTransport;second.open();second.run(4000);
-  assert.equal(second.reloads,1);
-  const last=harness(shared);delete last.window.MedsiOverlayTransport;last.open();
-  assert.equal(last.launches,0);assert.equal(last.classes.has('hidden'),false);
-  assert.equal(last.reloads,0);
-  const restored=harness(shared);restored.open();assert.equal(restored.launches,1);assert.equal(shared.size,0);
-  const offline=harness();offline.navigator.onLine=false;delete offline.window.MedsiOverlayTransport;offline.open();
-  assert.equal(offline.reloads,0);assert.equal(offline.storage.size,0);
-  offline.navigator.onLine=true;offline.events.online();offline.run(1500);assert.equal(offline.reloads,1);
-  const slow=harness();slow.run(35000);slow.open();
-  assert.equal(slow.launches,1);assert.equal(slow.reloads,0);
-  assert.ok(![...slow.timers.values()].some(t=>t.ms===1500));
+  assert.ok(html.indexOf('/tutors/full-web.js?v=')<html.indexOf('/chat-overlay/transport.js?v='));
+  assert.match(html,/transport\.js[^"]*" type="application\/medsi-lazy" data-medsi-phase="transport"/);
+  assert.match(html,/staff-report-history\.js[^"]*" type="application\/medsi-lazy" data-medsi-phase="secondary"/);
+  const timers=new Map(),events={},docEvents={},scripts=[],storage=new Map(),classes=new Set(['hidden']);
+  let n=0,reloads=0,launches=0;
+  const window={addEventListener:(type,fn)=>{events[type]=fn},MedsiStaffPermissions:{can:()=>true}};
+  const label={textContent:''},retry={classList:{toggle:(x,v)=>v?classes.add(x):classes.delete(x)}};
+  const document={body:{dataset:{}},getElementById:id=>id==='authCheckingText'?label:retry,
+    addEventListener:(type,fn)=>{docEvents[type]=fn},createElement:tag=>({tag,remove(){}}),
+    querySelectorAll:selector=>[{getAttribute:()=>selector.includes('"transport"')?'/transport.js':selector.includes('"chat"')?'/chat.js':'/optional.js'}],
+    head:{appendChild(node){if(node.tag==='script')scripts.push(node)}}};
+  const location={href:'https://example.test/tutors',reload(){reloads++}};
+  const navigator={onLine:true};
+  vm.runInNewContext(source,{window,document,location,URL,Date,navigator,
+    sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+    setTimeout:(fn,ms)=>{timers.set(++n,{fn,ms});return n},clearTimeout:id=>timers.delete(id)});
+  const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve()};
+  window.MedsiTutorBoot.start(()=>{launches++;window.medsiTutorBootReady=true;});
+  assert.equal(launches,1,'menu starts before chat, optional scripts or DOMContentLoaded');
+  await flush();assert.equal(scripts.length,1);assert.equal(scripts[0].src,'/transport.js');
+  const secondary=[...timers].find(([,t])=>t.ms===0);timers.delete(secondary[0]);secondary[1].fn();
+  scripts[0].onload();await flush();
+  const chat=scripts.find(s=>s.src==='/chat.js'),optional=scripts.find(s=>s.src==='/optional.js');
+  assert.ok(chat&&optional);chat.onerror();await flush();
+  const waiting=window.MedsiTutorBoot.waitFor('chat',()=>!!window.chatReady);await flush();
+  assert.equal(scripts.filter(s=>s.src==='/chat.js').length,2);
+  window.chatReady=true;scripts[scripts.length-1].onload();await waiting;
+  optional.onload();await window.MedsiTutorBoot.loadPhase('secondary');
+  assert.equal(reloads,0);assert.equal(launches,1);
+  assert.equal(scripts.length,4,'completed features never execute twice');
 });
 
 test('embedded parent preview keeps the staff document and fails closed without its dedicated grant',()=>{

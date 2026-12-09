@@ -13,7 +13,7 @@
   let d1RefreshPromise=null;
   let d1WarmTimer=null;
   const SESSION_RENEW_WINDOW_MS=30*86400000;
-  let overlay=null;
+  let overlay=null,chatOpening=false;
   let overlayCleanup=null;
   let parentsCache=[];
   let parentsSignature='';
@@ -243,12 +243,33 @@
     document.body.dataset.screen=name==='screenForm'?'report-'+($('btnSend').dataset.type||''):name;
     $('title').textContent=title||'Медси Бот';$('meta').textContent=meta||'Что хотите сделать?';animateScreen($(name));window.scrollTo(0,0)
   }
-  function showMenu(){if(deletionStatusTimer){clearTimeout(deletionStatusTimer);deletionStatusTimer=null}setScreen('screenChoose','Медси Бот','Что хотите сделать?');refreshUnreadBadge();refreshDeletionJobs();scheduleD1Warm();warmPatientPanel()}
+  function showMenu(){if(deletionStatusTimer){clearTimeout(deletionStatusTimer);deletionStatusTimer=null}setScreen('screenChoose','Медси Бот','Что хотите сделать?');scheduleD1Warm();warmMenuData()}
+  function feature(name,available){
+    if(available())return Promise.resolve();
+    if(window.MedsiTutorBoot?.waitFor)return window.MedsiTutorBoot.waitFor(name,available);
+    return Promise.reject(Error('Раздел ещё загружается. Повторите попытку.'));
+  }
+  let menuWarmPending=false;
+  function warmMenuData(){
+    if(menuWarmPending||!authReady||!tutorToken)return;
+    menuWarmPending=true;
+    feature('transport',()=>Boolean(window.MedsiOverlayTransport?.parents)).then(()=>{
+      if(!authReady)return;
+      void prewarmParents();void refreshUnreadBadge();window.MedsiEducatorPrewarm?.kick();
+    }).catch(()=>{});
+    const secondary=window.MedsiTutorBoot?.loadPhase('secondary')||Promise.resolve();
+    secondary.then(()=>{
+      if(!authReady)return;
+      void refreshDeletionJobs();
+      try{warmPatientPanel()}catch(_){}
+    }).catch(()=>{}).finally(()=>{menuWarmPending=false});
+  }
   const canWriteReport=kind=>window.MedsiStaffPermissions.canSubmitReport(staffRole,kind);
-  function openTherapy(){if(canWriteReport('psychology')){openReport('psychology');return}if(window.MedsiStaffPermissions.can(staffRole,'therapyView')&&authReady&&tutorToken)window.MedsiStaffReportHistory?.openTherapy()}
+  async function openTherapy(){if(canWriteReport('psychology')){openReport('psychology');return}if(window.MedsiStaffPermissions.can(staffRole,'therapyView')&&authReady&&tutorToken){try{await feature('secondary',()=>typeof window.MedsiStaffReportHistory?.openTherapy==='function');if(authReady&&document.body.dataset.screen==='screenChoose')window.MedsiStaffReportHistory.openTherapy()}catch(e){alert(e.message)}}}
   function openReport(type){if(!canWriteReport(type))return;scheduleD1Warm();$('btnSend').dataset.type=type;$('reportError').classList.add('hidden');$('reportError').classList.remove('report-validation-warning');$('text').value='';const spec=type==='morning'?['Утренний отчёт','Вставьте текст утреннего отчёта.']:type==='evening'?['Вечерний отчёт','Вставьте текст вечернего отчёта.']:['Психотерапия','Вставьте отчёт по групповой терапии.'];setScreen('screenForm',spec[0],spec[1])}
   async function submitReportPayload(type,text,submissionId) {
     if (!tutorToken || !canWriteReport(type) || !['morning','evening','psychology'].includes(type) || !String(text).trim()) throw new Error('Некорректный отчёт.');
+    await feature('transport',()=>typeof window.MedsiOverlayTransport?.reportSubmit==='function');
     const validator=window.MedsiReportValidation;
     if(!validator)throw new Error('Не загрузилась проверка отчёта. Обновите страницу и попробуйте ещё раз.');
     const validation=validator.validate(type,text);
@@ -318,7 +339,7 @@
   function refreshPhones(){
     if(parentsRequest)return parentsRequest;
     parentsRequest=(async()=>{
-      if(!window.MedsiOverlayTransport)throw new Error('Не загрузился модуль списка детей. Обновите страницу.');
+      await feature('transport',()=>typeof window.MedsiOverlayTransport?.parents==='function');
       const session=await ensureD1Fresh();
       const res=await MedsiOverlayTransport.parents(session);
       if(!Array.isArray(res&&res.parents))throw new Error('Сервер не вернул список детей. Повторите попытку.');
@@ -365,6 +386,7 @@
     if(!manage||staffPreview)return;
     if(deletionStatusTimer){clearTimeout(deletionStatusTimer);deletionStatusTimer=null}
     try{
+      await feature('transport',()=>typeof window.MedsiOverlayTransport?.parentDeletePending==='function');
       const session=await ensureD1Fresh();const result=await MedsiOverlayTransport.parentDeletePending(session);const jobs=result&&result.operations||[];
       const activeIds=new Set(jobs.map(job=>String(job.operationId||'')));
       saveDeletionIds(savedDeletionIds().filter(id=>activeIds.has(id)));
@@ -486,16 +508,37 @@
   const patientShortcut=$('tutorPatientsOpen');
   if(window.MedsiPatients?.bindOpen)window.MedsiPatients.bindOpen(patientShortcut,openPatientPanel);
   else patientShortcut.addEventListener('click',openPatientPanel);
-  async function openChat(){if(!window.MedsiStaffPermissions.can(staffRole,'chats'))return;try{const s=await ensureD1Fresh();overlay.open({type:'medsi:chat-overlay',action:'open',role:'educator',session:s})}catch(e){alert(String(e&&e.message||e))}}
+  async function openChat(){
+    if(!window.MedsiStaffPermissions.can(staffRole,'chats')||chatOpening)return;
+    chatOpening=true;
+    const button=$('btnParentChats');button.setAttribute('aria-busy','true');
+    try{
+      const [session]=await Promise.all([ensureD1Fresh(),feature('chat',chatAvailable)]);
+      if(authReady&&document.body.dataset.screen==='screenChoose'){
+        if(!overlay)createChatOverlay();
+        overlay.open({type:'medsi:chat-overlay',action:'open',role:'educator',session});
+      }
+    }catch(e){alert(String(e&&e.message||e))}
+    finally{chatOpening=false;button.removeAttribute('aria-busy')}
+  }
+  function chatAvailable(){
+    const t=window.MedsiOverlayTransport;
+    return !!(t?.chats&&t?.thread&&t?.sendMessage&&window.MedsiChatOverlay?.create&&
+      window.MedsiEducatorOverlayChat?.mount&&window.MedsiEducatorOverlayChat.__medsiNewChatWrapped&&
+      window.MedsiChatGallery?.render&&window.MedsiChatListUI?.install&&window.MedsiComposerUI?.install&&window.MedsiQuickReplies);
+  }
   async function refreshUnreadBadge(){const badge=$('newParentMsgBanner');if(!window.MedsiStaffPermissions.can(staffRole,'chats')||!d1Session||!window.MedsiOverlayTransport){badge.classList.add('hidden');return}try{const res=await MedsiOverlayTransport.chats(d1Session,'unread');const chats=Array.isArray(res&&res.chats)?res.chats:[];badge.classList.toggle('hidden',!chats.some(x=>!!x.hasUnread))}catch(_){badge.classList.add('hidden')}}
 
+  function createChatOverlay(){
+    if(overlay)return;
+    if(!chatAvailable())throw Error('Чат ещё загружается. Повторите попытку.');
+    overlay=window.MedsiChatOverlay.create({frameId:'__no_iframe__',onOpen:(state,api)=>{if(overlayCleanup){try{overlayCleanup()}catch(_){}overlayCleanup=null}if(window.MedsiEducatorOverlayChat)overlayCleanup=MedsiEducatorOverlayChat.mount(api,state)||null},onClose:()=>{if(overlayCleanup){try{overlayCleanup()}catch(_){}overlayCleanup=null}showMenu()}});
+  }
   function startApp(){
     if(document.body.dataset.started==='1'){showMenu();return}
-    if(!window.MedsiChatOverlay||typeof MedsiChatOverlay.create!=='function'||!window.MedsiEducatorOverlayChat||typeof MedsiEducatorOverlayChat.mount!=='function')throw new Error('UI_MODULE_UNAVAILABLE');
     window.MEDSI_APP_BASE_URL=APP_BASE_URL;
-    overlay=window.MedsiChatOverlay.create({frameId:'__no_iframe__',onOpen:(state,api)=>{if(overlayCleanup){try{overlayCleanup()}catch(_){}overlayCleanup=null}if(window.MedsiEducatorOverlayChat)overlayCleanup=MedsiEducatorOverlayChat.mount(api,state)||null},onClose:()=>{if(overlayCleanup){try{overlayCleanup()}catch(_){}overlayCleanup=null}showMenu()}});
+    showMenu();
     document.body.dataset.started='1';
-    showMenu();prewarmParents()
   }
 
   const settingsDialog=$('tutorSettingsDialog');
@@ -589,5 +632,5 @@
     window.addEventListener?.('pageshow',resumeSavedSession);
     window.addEventListener?.('online',resumeSavedSession);
   }
-  const launch=()=>{window.medsiTutorBootReady=true;verifySaved()};if(window.MedsiTutorBoot)window.MedsiTutorBoot.start(launch);else launch();
+  const launch=()=>{window.medsiTutorBootReady=true;verifySaved().catch(()=>{showGate(true);setCheckingText('Не удалось открыть панель. Повторите загрузку.');$('authRetry').classList.remove('hidden')})};if(window.MedsiTutorBoot)window.MedsiTutorBoot.start(launch);else launch();
 })();

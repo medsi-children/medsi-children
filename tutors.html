@@ -49,87 +49,102 @@
   <link id="staffManifest" rel="manifest" href="/tutors-manifest.json">
   <script>
     (function(){
-      // Only recover before the work surface opens. Never reload a running
-      // panel, discard an editor draft, or retry a report/message write.
-      var critical=[
-        '/tutors/full-web.js','/tutors/report-validation.js','/tutors/report-clarify.js',
-        '/chat-overlay/transport.js','/chat-overlay/overlay-core.js',
-        '/chat-overlay/educator-chat.js','/chat-overlay/educator-new-chat.js',
-        '/parents/smart-bot.js','/chat-overlay/gallery-ui.js',
-        '/chat-overlay/chat-list-ui.js','/chat-overlay/composer-ui.js',
-        '/tutors/live-chat-refresh.js','/tutors/report-ui.js',
-        '/tutors/full-web.css','/chat-overlay/overlay.css','/chat-overlay/educator-exact.css'
-      ];
-      var failed=false,domReady=false,launch=null,ready=false,recoveryTimer=0,watchdog=0,timedOut=false;
-      var key='medsi_tutor_boot_retry_v1';
+      // Only recover the unstarted document. Feature failures must never
+      // reload a working menu, a report draft, or a chat composer.
+      var key='medsi_tutor_boot_retry_v2',launch=null,launched=false,recoveryTimer=0,watchdog=0;
+      var stages={},assets={},completed={},pending={},preloaded={};
+      var critical=['/tutors/staff-permissions.js','/tutors/full-web.js'];
       function pathOf(value){try{return new URL(value,location.href).pathname}catch(_){return ''}}
-      function started(){return ready||window.medsiTutorBootReady||!!(document.body&&document.body.dataset.started==='1')}
-      function resetAttempts(){try{sessionStorage.removeItem(key)}catch(_){}}
+      function started(){return launched||!!window.medsiTutorBootReady||!!(document.body&&document.body.dataset.started==='1')}
+      function text(value,showRetry){
+        var label=document.getElementById('authCheckingText'),retry=document.getElementById('authRetry');
+        if(label)label.textContent=value;
+        if(retry)retry.classList.toggle('hidden',!showRetry);
+      }
       function reserveAttempt(){
         try{
           var now=Date.now(),state=JSON.parse(sessionStorage.getItem(key)||'null');
           if(!state||!Number.isFinite(state.since)||now<state.since||now-state.since>120000)state={since:now,count:0};
           if(state.count>=2)return 0;
-          state.count++;
-          sessionStorage.setItem(key,JSON.stringify(state));
-          return state.count;
+          state.count++;sessionStorage.setItem(key,JSON.stringify(state));return state.count;
         }catch(_){return 0}
       }
       function recover(){
-        if(started()||recoveryTimer||navigator.onLine===false)return;
+        if(started()||recoveryTimer)return;
+        if(navigator.onLine===false){text('Нет подключения к интернету. Ожидаем восстановления связи.',true);return}
         var attempt=reserveAttempt();
-        if(attempt){
-          recoveryTimer=setTimeout(function(){
-            recoveryTimer=0;
-            if(!started()&&navigator.onLine!==false)location.reload();
-          },attempt===1?1500:4000);
-          return;
-        }
-        // Retain the pre-existing last-resort screen, only after recovery
-        // is exhausted. No technical codes or new controls.
-        var text=document.getElementById('authCheckingText');
-        var retry=document.getElementById('authRetry');
-        if(text)text.textContent='Не удалось полностью загрузить панель. Проверьте соединение и обновите страницу.';
-        if(retry)retry.classList.remove('hidden');
+        text('Не удалось полностью загрузить панель. '+(attempt?'Повторяем загрузку…':'Проверьте соединение и повторите попытку.'),true);
+        if(attempt)recoveryTimer=setTimeout(function(){recoveryTimer=0;if(!started()&&navigator.onLine!==false)location.reload()},attempt===1?1500:4000);
       }
-      function has(obj,method){return !!obj&&typeof obj[method]==='function'}
-      function coreAvailable(){
-        var t=window.MedsiOverlayTransport;
-        return typeof window.MedsiStaffPermissions?.can==='function'&&has(t,'chats')&&has(t,'thread')&&has(t,'parents')&&has(t,'sendMessage')&&
-          has(t,'reportSubmit')&&has(t,'reportStatus')&&
-          has(window.MedsiChatOverlay,'create')&&has(window.MedsiEducatorOverlayChat,'mount')&&
-          window.MedsiEducatorOverlayChat.__medsiNewChatWrapped===true&&
-          has(window.MedsiReportValidation,'validate')&&has(window.MedsiReportClarifier,'prepare')&&
-          has(window.MedsiChatGallery,'render')&&has(window.MedsiChatListUI,'install')&&
-          has(window.MedsiComposerUI,'install')&&!!window.MedsiQuickReplies;
+      // Only retry a resource-load error, not a partly executed script.
+      function loadScript(src){
+        if(completed[src])return Promise.resolve();
+        if(pending[src])return pending[src];
+        var p=new Promise(function(resolve,reject){
+          var script=document.createElement('script');script.async=true;script.src=src;
+          script.onload=function(){completed[src]=true;resolve()};
+          script.onerror=function(){script.remove();reject(new Error('Не удалось загрузить часть приложения. Повторите попытку.'))};
+          document.head.appendChild(script);
+        });
+        pending[src]=p;
+        p.then(function(){delete pending[src]},function(){delete pending[src]});
+        return p;
+      }
+      function phaseAssets(name){
+        if(!assets[name])assets[name]=Array.from(document.querySelectorAll('script[data-medsi-phase="'+name+'"]')).map(function(node){return node.getAttribute('src')});
+        return assets[name];
+      }
+      function preloadPhase(name){
+        phaseAssets(name).forEach(function(src){
+          if(preloaded[src])return;preloaded[src]=true;
+          var link=document.createElement('link');link.rel='preload';link.as='script';link.href=src;
+          if(name==='secondary')link.fetchPriority='low';
+          document.head.appendChild(link);
+        });
+      }
+      function loadPhase(name){
+        if(stages[name])return stages[name];
+        preloadPhase(name);
+        // Download in parallel through preload, execute sequentially so
+        // a missing dependency cannot leave its successors half initialized.
+        var chain=name==='transport'?Promise.resolve():loadPhase('transport');
+        phaseAssets(name).forEach(function(src){chain=chain.then(function(){return loadScript(src)})});
+        stages[name]=chain;
+        chain.catch(function(){delete stages[name]});
+        return chain;
+      }
+      function waitFor(name,available){
+        if(available())return Promise.resolve();
+        var phase=loadPhase(name);
+        return new Promise(function(resolve,reject){
+          var timeout=setTimeout(function(){reject(new Error('Соединение слишком медленное. Повторите попытку.'))},12000);
+          phase.then(function(){clearTimeout(timeout);if(available())resolve();else reject(new Error('Не удалось открыть раздел. Повторите попытку.'))},function(error){clearTimeout(timeout);reject(error)});
+        });
+      }
+      function startBackground(){
+        loadPhase('transport').catch(function(){});
+        loadPhase('chat').catch(function(){});
+        setTimeout(function(){loadPhase('secondary').catch(function(){})},0);
       }
       function finish(){
-        if(!domReady||started())return;
-        if(!launch||failed||!coreAvailable()){recover();return}
+        if(started()||!launch)return;
+        if(typeof window.MedsiStaffPermissions?.can!=='function'){recover();return}
         clearTimeout(watchdog);clearTimeout(recoveryTimer);recoveryTimer=0;
-        var retry=document.getElementById('authRetry');
-        if(retry)retry.classList.add('hidden');
-        ready=true;resetAttempts();
-        launch();
+        launched=true;
+        try{launch();try{sessionStorage.removeItem(key)}catch(_){}}
+        catch(_){launched=false;recover();return}
+        startBackground();
       }
-      window.MedsiTutorBoot={start:function(callback){launch=callback;finish()}};
+      window.MedsiTutorBoot={start:function(callback){launch=callback;finish()},waitFor:waitFor,loadPhase:loadPhase};
       window.addEventListener('error',function(event){
         var node=event.target;
         if(started()||!node)return;
-        if(critical.indexOf(pathOf(event.filename||node.src||node.href||''))!==-1)failed=true;
+        if(critical.indexOf(pathOf(event.filename||node.src||node.href||''))!==-1)recover();
       },true);
-      document.addEventListener('DOMContentLoaded',function(){
-        domReady=true;
-        setTimeout(finish,0);
-      },{once:true});
-      watchdog=setTimeout(function(){timedOut=true;recover()},35000);
-      function resume(){
-        if(started())return;
-        if(domReady)finish();
-        else if(timedOut)recover();
-      }
-      window.addEventListener('online',resume);
-      window.addEventListener('pageshow',function(event){if(event.persisted)resume()});
+      document.addEventListener('DOMContentLoaded',function(){if(!started()){finish();if(!started())recover()}},{once:true});
+      watchdog=setTimeout(recover,12000);
+      window.addEventListener('online',function(){if(!started()){finish();if(!started())recover()}else startBackground()});
+      window.addEventListener('pageshow',function(event){if(event.persisted&&!started()){finish();if(!started())recover()}});
     })();
   </script>
   <link rel="stylesheet" href="/chat-overlay/overlay.css?v=20260905-production">
@@ -153,20 +168,23 @@
   <link rel="stylesheet" href="/tutors/phone-cards-ui.css?v=20261105-no-delete-2">
   <link rel="stylesheet" href="/parents/bot-character.css?v=20261003-2">
   <link rel="stylesheet" href="/parents/mascot.css?v=20261129-staff-1">
-  <script defer src="/parents/mascot.js?v=20261129-polish-2"></script>
+  
   <link rel="stylesheet" href="/tutors/assistant.css?v=20261015-no-context-assistant-1">
-  <link rel="stylesheet" href="/tutors/qr-code.css?v=20261201-centered-close-1">
-  <link rel="stylesheet" href="/tutors/next-settings.css?v=20261130-child-report-group-1">
-  <link rel="stylesheet" href="/parents/psychology-format.css?v=20261208-flag-flow-1">
-  <link rel="stylesheet" href="/tutors/staff-report-history.css?v=20261207-history-scroll-1">
-  <link rel="stylesheet" href="/tutors/team-accounts.css?v=20261201-role-editor-1">
-  <link rel="stylesheet" href="/tutors/parent-directory.css?v=20261202-directory-edit-1">
+  <link rel="stylesheet" href="/tutors/qr-code.css?v=20261201-centered-close-1" media="print" onload="this.media='all'" onerror="this.media='all'">
+  <link rel="stylesheet" href="/tutors/next-settings.css?v=20261130-child-report-group-1" media="print" onload="this.media='all'" onerror="this.media='all'">
+  <link rel="stylesheet" href="/parents/psychology-format.css?v=20261208-flag-flow-1" media="print" onload="this.media='all'" onerror="this.media='all'">
+  <link rel="stylesheet" href="/tutors/staff-report-history.css?v=20261207-history-scroll-1" media="print" onload="this.media='all'" onerror="this.media='all'">
+  <link rel="stylesheet" href="/tutors/team-accounts.css?v=20261201-role-editor-1" media="print" onload="this.media='all'" onerror="this.media='all'">
+  <link rel="stylesheet" href="/tutors/parent-directory.css?v=20261202-directory-edit-1" media="print" onload="this.media='all'" onerror="this.media='all'">
   <link rel="stylesheet" href="/tutors/report-clarify.css?v=20261110-single-question-2">
   <link rel="stylesheet" href="/tutors/home-card-concept-v4.css?v=20261202-contact-labels-1">
   <link rel="stylesheet" href="/tutors/shared-patients.css?v=20261202-patient-safe-top-1">
   <link rel="preload" as="image" href="/parents/blob.webp" fetchpriority="high">
   <link rel="preload" as="image" href="/tutors/medsi-bot-qr.svg" fetchpriority="high">
   <style>
+    #tutorAuthGate:not(.hidden){position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:var(--bg,#f7fbfc);color:var(--fg,#11424a);padding:20px}
+    #tutorAuthGate .hidden{display:none!important}
+    body:not([data-started="1"])>.wrap{visibility:hidden}
     .educator-logo{width:96px!important;height:45px!important;margin-bottom:2px!important}
     .educator-logo span:nth-child(1){width:28px!important;height:28px!important;left:0!important;bottom:0!important;top:auto!important}
     .educator-logo span:nth-child(2){width:22px!important;height:22px!important;left:23px!important;top:0!important;bottom:auto!important}
@@ -177,29 +195,29 @@
     .auth-checking{text-align:center;color:var(--muted);line-height:1.45}
     .auth-checking p{margin:14px 0 0}
   </style>
-  <script defer src="/notify-client.js?v=20261129-staff-push-2"></script>
-  <script defer src="/tutors/shared-patients.js?v=20261130-sync-evidence-1"></script>
-  <link rel="stylesheet" href="/tutors/ward-calendar.css?v=20261130-event-description-1">
+  
+  
+  <link rel="stylesheet" href="/tutors/ward-calendar.css?v=20261130-event-description-1" media="print" onload="this.media='all'" onerror="this.media='all'">
   <link rel="stylesheet" href="/tutors/staff-theme.css?v=20261130-staff-theme-2">
-  <script defer src="/tutors/ward-calendar.js?v=20261202-clean-event-caption-1"></script>
-  <script defer src="/tutors/push-auth.js?v=20261202-role-safety-1"></script>
-  <script defer src="/chat-overlay/transport.js?v=20261206-smooth-media-1"></script>
-  <script defer src="/chat-overlay/voice-composer.js?v=20261206-permission-flow-1"></script>
-  <script defer src="/chat-overlay/media-preload.js?v=20260907-1"></script>
-  <script defer src="/chat-overlay/upload-ux.js?v=20261206-smooth-media-1"></script>
-  <script defer src="/tutors/chat-prewarm.js?v=20261130-live-preview-1"></script>
-  <script defer src="/chat-overlay/interaction-fix.js?v=20260905-production"></script>
-<script defer src="/chat-overlay/gallery-ui.js?v=20261125-spinner-1"></script>
-<script defer src="/parents/smart-bot.js?v=20261206-shared-replies-2"></script>
-<script defer src="/chat-overlay/educator-chat.js?v=20261206-fluid-1"></script>
-<script defer src="/chat-overlay/composer-ui.js?v=20261117-phone-label-1"></script>
-<script defer src="/chat-overlay/chat-list-ui.js?v=20261130-eye-toggle-1"></script>
-<script defer src="/chat-overlay/chat-peek.js?v=20261020-3"></script>
-<script defer src="/tutors/phone-cards-ui.js?v=20261105-no-delete-2"></script>
-  <script defer src="/chat-overlay/educator-new-chat.js?v=20261129-admin-1"></script>
-  <script defer src="/chat-overlay/overlay-core.js?v=20260905-production"></script>
-  <script defer src="/tutors/layout-stability.js?v=20260905-production"></script>
-  <script defer src="/chat-overlay/message-emoji.js?v=20261003-delivery-1"></script>
+  
+  
+  
+  
+  
+  
+  
+  
+
+
+
+
+
+
+
+  
+  
+  
+  
 </head>
 <body data-screen="screenChoose">
   <div id="tutorAuthGate" class="auth-gate">
@@ -345,30 +363,76 @@
     <img src="/tutors/medsi-bot-qr.svg" alt="QR-код для подключения Медси Бота родителями">
   </div>
 
-  <script defer src="/tutors/report-validation.js?v=20261207-report-clipboard-boundaries-1"></script>
-  <script defer src="/tutors/qr-code.js?v=20261005-1"></script>
-  <script defer src="/tutors/report-clarify.js?v=20261110-single-question-2"></script>
-  <script defer src="/tutors/full-web.js?v=20261203-year-session-1"></script>
-  <script defer src="/tutors/team-accounts.js?v=20261201-role-editor-1"></script>
-  <script defer src="/tutors/page-scroll.js?v=20261129-polish-2"></script>
-  <script defer src="/tutors/report-ui.js?v=20260907-1"></script>
-  <script defer src="/tutors/chat-opening.js?v=20260907-1"></script>
-  <script defer src="/tutors/tutor-push-panel.js?v=20261130-live-preview-1"></script>
-  <script defer src="/parents/psychology-format.js?v=20261208-flag-flow-1"></script>
-  <script defer src="/tutors/staff-report-history.js?v=20261208-read-retry-1"></script>
-  <script defer src="/tutors/next-settings.js?v=20261207-report-clipboard-boundaries-1"></script>
-  <script defer src="/tutors/broadcast.js?v=20261118-compact-1"></script>
-  <script defer src="/tutors/parent-directory.js?v=20261202-directory-edit-1"></script>
-  <script defer src="/tutors/chat-context-menu.js?v=20260907-1"></script>
-  <script defer src="/chat-overlay/message-long-press.js?v=20261206-voice-presence-1"></script>
-  <script defer src="/chat-overlay/video-link.js?v=20261129-admin-sender-off-1"></script>
-  <script defer src="/chat-overlay/video-link-preview.js?v=1"></script>
-  <script defer src="/chat-overlay/gesture-navigation.js?v=20261129-calendar-1"></script>
-  <script defer src="/chat-overlay/message-enhancements.js?v=20260907-recovery-1"></script>
-  <script defer src="/chat-overlay/chat-motion.js?v=20261206-fluid-1"></script>
-  <script defer src="/chat-overlay/bottom-lock.js?v=20260906-1"></script>
-  <script defer src="/tutors/live-chat-refresh.js?v=20261206-voice-presence-1"></script>
-  <script defer src="/chat-overlay/reaction-icons.js?v=20260907-twemoji-2"></script>
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
 
+  <script defer src="/parents/mascot.js?v=20261129-polish-2"></script>
+  <script defer src="/tutors/shared-patients.js?v=20261130-sync-evidence-1"></script>
+  <script defer src="/tutors/report-validation.js?v=20261207-report-clipboard-boundaries-1"></script>
+  <script defer src="/tutors/report-clarify.js?v=20261110-single-question-2"></script>
+  <script defer src="/tutors/full-web.js?v=20261209-resilient-start-1"></script>
+  <script defer src="/tutors/page-scroll.js?v=20261129-polish-2"></script>
+  <script defer src="/tutors/phone-cards-ui.js?v=20261105-no-delete-2"></script>
+  <script defer src="/tutors/report-ui.js?v=20260907-1"></script>
+  <script defer src="/chat-overlay/transport.js?v=20261206-smooth-media-1" type="application/medsi-lazy" data-medsi-phase="transport"></script>
+  <script defer src="/chat-overlay/voice-composer.js?v=20261206-permission-flow-1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/chat-overlay/media-preload.js?v=20260907-1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/chat-overlay/upload-ux.js?v=20261206-smooth-media-1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/tutors/chat-prewarm.js?v=20261130-live-preview-1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/chat-overlay/interaction-fix.js?v=20260905-production" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/chat-overlay/gallery-ui.js?v=20261125-spinner-1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/parents/smart-bot.js?v=20261206-shared-replies-2" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/chat-overlay/educator-chat.js?v=20261206-fluid-1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/chat-overlay/composer-ui.js?v=20261117-phone-label-1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/chat-overlay/chat-list-ui.js?v=20261130-eye-toggle-1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/chat-overlay/chat-peek.js?v=20261020-3" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/chat-overlay/educator-new-chat.js?v=20261129-admin-1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/chat-overlay/overlay-core.js?v=20260905-production" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/tutors/layout-stability.js?v=20260905-production" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/chat-overlay/message-emoji.js?v=20261003-delivery-1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/tutors/chat-opening.js?v=20260907-1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/tutors/chat-context-menu.js?v=20260907-1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/chat-overlay/message-long-press.js?v=20261206-voice-presence-1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/chat-overlay/video-link.js?v=20261129-admin-sender-off-1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/chat-overlay/video-link-preview.js?v=1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/chat-overlay/gesture-navigation.js?v=20261129-calendar-1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/chat-overlay/message-enhancements.js?v=20260907-recovery-1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/chat-overlay/chat-motion.js?v=20261206-fluid-1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/chat-overlay/bottom-lock.js?v=20260906-1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/tutors/live-chat-refresh.js?v=20261206-voice-presence-1" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/chat-overlay/reaction-icons.js?v=20260907-twemoji-2" type="application/medsi-lazy" data-medsi-phase="chat"></script>
+  <script defer src="/notify-client.js?v=20261129-staff-push-2" type="application/medsi-lazy" data-medsi-phase="secondary"></script>
+  <script defer src="/tutors/ward-calendar.js?v=20261202-clean-event-caption-1" type="application/medsi-lazy" data-medsi-phase="secondary"></script>
+  <script defer src="/tutors/push-auth.js?v=20261202-role-safety-1" type="application/medsi-lazy" data-medsi-phase="secondary"></script>
+  <script defer src="/tutors/qr-code.js?v=20261005-1" type="application/medsi-lazy" data-medsi-phase="secondary"></script>
+  <script defer src="/tutors/team-accounts.js?v=20261201-role-editor-1" type="application/medsi-lazy" data-medsi-phase="secondary"></script>
+  <script defer src="/tutors/tutor-push-panel.js?v=20261130-live-preview-1" type="application/medsi-lazy" data-medsi-phase="secondary"></script>
+  <script defer src="/parents/psychology-format.js?v=20261208-flag-flow-1" type="application/medsi-lazy" data-medsi-phase="secondary"></script>
+  <script defer src="/tutors/staff-report-history.js?v=20261208-read-retry-1" type="application/medsi-lazy" data-medsi-phase="secondary"></script>
+  <script defer src="/tutors/next-settings.js?v=20261207-report-clipboard-boundaries-1" type="application/medsi-lazy" data-medsi-phase="secondary"></script>
+  <script defer src="/tutors/broadcast.js?v=20261118-compact-1" type="application/medsi-lazy" data-medsi-phase="secondary"></script>
+  <script defer src="/tutors/parent-directory.js?v=20261202-directory-edit-1" type="application/medsi-lazy" data-medsi-phase="secondary"></script>
 </body>
 </html>

@@ -405,13 +405,14 @@ export async function startIsolatedStand(env=process.env,{
   makeServices=createNextServices,
   makeApp=createNextStandApp,
   externalServer=null,
-  installHandler=null
+  installHandler=null,
+  startupRetryMs=2000
 }={}) {
   if(env.MEDSI_NEXT_STAND!=='1' || env.MEDSI_NEXT_PG_ENABLED!=='1' || typeof connect!=='function') {
     throw new Error('PostgreSQL NEXT stand mode and connector must be explicitly enabled.');
   }
   const state={phase:'connecting',code:'POSTGRES_CONNECT_PENDING'};
-  let backend=null,driver=null,ticker=null,stopped=false,working=false;
+  let backend=null,driver=null,ticker=null,stopped=false,working=false,startupTimer=null,startupAttempts=0;
   const app=express();
   app.disable('x-powered-by');
   app.use((_req,res,next)=>{
@@ -453,6 +454,7 @@ export async function startIsolatedStand(env=process.env,{
   let doctorsDiskRead,groupTherapy;
   const shutdown=async()=>{
     stopped=true;
+    if(startupTimer){clearTimeout(startupTimer);startupTimer=null;}
     doctorsDiskRead?.stop();groupTherapy?.stop();
     if(ticker)clearInterval(ticker);
     await new Promise(resolve=>server.close(resolve));
@@ -461,7 +463,9 @@ export async function startIsolatedStand(env=process.env,{
   process.once('SIGTERM',()=>{void shutdown().then(()=>process.exit(0));});
   process.once('SIGINT',()=>{void shutdown().then(()=>process.exit(0));});
 
-  const initialize=(async()=>{
+  const initializeAttempt=async()=>{
+    if(stopped||backend)return;
+    state.phase='connecting';
     let connection=null;
     try{
       requireEnv(env);
@@ -496,9 +500,9 @@ export async function startIsolatedStand(env=process.env,{
       state.code='READY';
       console.log('MEDSI_NEXT_STAND_READY');
       doctorsDiskRead=services.doctorsDiskRead;
-      void doctorsDiskRead?.start();
+      void Promise.resolve().then(()=>doctorsDiskRead?.start()).catch(()=>console.warn('MEDSI_DOCTORS_SYNC_START_FAILED'));
       groupTherapy=services.groupTherapy;
-      void groupTherapy?.start();
+      void Promise.resolve().then(()=>groupTherapy?.start()).catch(()=>console.warn('MEDSI_THERAPY_SYNC_START_FAILED'));
       // Report the catalog-only schema check even if the public endpoint is unreachable.
       if(typeof services.dbSchemaHealth==='function'){
         void Promise.resolve().then(()=>services.dbSchemaHealth()).then(
@@ -601,8 +605,15 @@ export async function startIsolatedStand(env=process.env,{
         console.error('MEDSI_NEXT_STARTUP_SQLSTATE_'+error.code);
       await closeDatabaseDriver(driver);
       driver=null;
+      if(!stopped&&!backend&&failedAt==='POSTGRES_CONNECT_PENDING'&&error?.retryable===true){
+        const delay=Math.min(30000,Math.max(1,startupRetryMs)*2**Math.min(startupAttempts++,4));
+        console.warn('MEDSI_POSTGRES_STARTUP_RETRY delay_ms='+delay);
+        startupTimer=setTimeout(()=>{startupTimer=null;void initializeAttempt()},delay);
+        startupTimer.unref?.();
+      }
     }
-  })();
+  };
+  const initialize=initializeAttempt();
   return {app,server,get services(){return backend?true:null;},
     get status(){return {...state};},initialize,shutdown};
 }

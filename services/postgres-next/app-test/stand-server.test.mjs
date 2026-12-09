@@ -667,3 +667,25 @@ test('staff preview grants are restricted to role-specific read routes and canno
   assert.equal(writes.length,0);
  }finally{await new Promise(r=>server.close(r))}
 });
+
+
+test('transient initial database connection recovers without rebinding port or repeating schema work',async()=>{
+  let attempts=0,prepared=0,closed=0;
+  const started=await startIsolatedStand({...env,PORT:'0'},{
+    startupRetryMs:5,
+    connect:async()=>{attempts++;if(attempts===1)throw Object.assign(Error('Synthetic temporary outage'),{retryable:true});return {sql:{},driver:{close:async()=>{closed++}}}},
+    prepareChildSchema:async()=>{prepared++},verifyChildSchema:async()=>{},
+    makeServices:()=>fakeServices()
+  });
+  try{
+    if(!started.server.listening)await new Promise(resolve=>started.server.once('listening',resolve));
+    const port=started.server.address().port;
+    await started.initialize;
+    for(let i=0;i<100&&started.status.code!=='READY';i++)await new Promise(resolve=>setTimeout(resolve,10));
+    assert.equal(started.status.code,'READY');
+    assert.equal(started.server.address().port,port);
+    assert.equal(attempts,2);assert.equal(prepared,1);
+    assert.equal((await fetch('http://127.0.0.1:'+port+'/health')).status,200);
+  }finally{await started.shutdown()}
+  assert.equal(closed,1);
+});

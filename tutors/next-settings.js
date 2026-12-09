@@ -647,14 +647,25 @@
         };
         return button;
       };
+      const pendingGroups=new Map();
       for(const parent of unlinked){
+        const label=String(parent.childName||'').normalize('NFC').trim().replace(/\s+/gu,' ');
+        const complete=/^[А-ЯЁа-яё]{2,}(?:-[А-ЯЁа-яё]{2,})?(?: [А-ЯЁа-яё]{2,}(?:-[А-ЯЁа-яё]{2,})?){1,2}$/u.test(label)&&!/^(?:без имени|реб[её]нок не указан|не указан|неизвестно)$/iu.test(label);
+        const key=complete?'name:'+label.toLocaleLowerCase('ru-RU'):'phone:'+parent.phone10;
+        if(!pendingGroups.has(key))pendingGroups.set(key,[]);
+        pendingGroups.get(key).push(parent);
+      }
+      for(const group of pendingGroups.values()){
+        const parent=group[0],multiple=group.length>1;
         const card=textNode('article','medsi-roster-line medsi-roster-line-unlinked','');
         const info=textNode('div','medsi-roster-line-info','');
         info.append(textNode('div','medsi-roster-line-name',
           String(parent.childName||'').trim()||'Ребёнок не указан'));
-        info.append(textNode('div','medsi-roster-line-parent',
-          [(parent.relationship||'Родитель'),String(parent.parentName||'').trim().split(/\s+/u)[0]||'—'].join(' ')));
-        info.append(textNode('div','medsi-roster-unlinked-phone',parent.phone||('8'+parent.phone10)));
+        const appendParent=(profile,host)=>{
+          host.append(textNode('div','medsi-roster-line-parent',
+            [(profile.relationship||'Родитель'),String(profile.parentName||'').trim().split(/\s+/u)[0]||'—'].join(' ')));
+          host.append(textNode('div','medsi-roster-unlinked-phone',profile.phone||('8'+profile.phone10)));
+        };
         const actions=textNode('div','medsi-roster-line-actions','');
         actions.append(
           statusButton('morning','?',
@@ -664,10 +675,11 @@
             '<path d="M20.5 15.5A9 9 0 0 1 8.5 3.5a9 9 0 1 0 12 12Z"/>',
             'Вечернего отчёта нет')
         );
-        const del=textNode('button','medsi-roster-line-delete','');
-        del.type='button';del.innerHTML=deleteIcon;del.setAttribute('aria-label','Удалить профиль родителя');
-        del.onclick=async()=>{
-          if(!window.confirm(deletionPrompt(parent.childName)))return;
+        function profileDelete(parent){
+          const del=textNode('button','medsi-roster-line-delete','');
+          del.type='button';del.innerHTML=deleteIcon;del.setAttribute('aria-label','Удалить профиль родителя');
+          del.onclick=async()=>{
+          if(!window.confirm(multiple?'Удалить только профиль родителя '+String(parent.parentName||'').trim()+'?\nДоступ этого родителя к боту закроется.':deletionPrompt(parent.childName)))return;
           del.disabled=true;
           try{
             const uuid=window.crypto&&typeof window.crypto.randomUUID==='function'
@@ -677,8 +689,21 @@
             await refreshRoster({force:true,renderEvenIfEditing:true});await refreshLibrary();
             notifyOperation('Профиль удалён.');
           }catch(error){del.disabled=false;notifyOperation(error.message||'Не удалось удалить профиль.');}
-        };
-        if(editable)actions.append(del);
+          };
+          return del;
+        }
+        if(multiple){
+          for(const profile of group){
+            const row=textNode('div','medsi-roster-pending-parent','');
+            const details=textNode('div','medsi-roster-pending-details','');
+            appendParent(profile,details);row.append(details);
+            if(editable)row.append(profileDelete(profile));
+            info.append(row);
+          }
+        }else{
+          appendParent(parent,info);
+          if(editable)actions.append(profileDelete(parent));
+        }
         card.append(info,actions);
         pane.append(card);
       }

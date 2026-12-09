@@ -529,3 +529,6 @@ html[data-staff-role="doctor"] .medsi-reports-switch{grid-template-columns:repea
 .medsi-child-deck-parent{display:grid;min-width:0;gap:inherit}
 .medsi-child-deck-parent+.medsi-child-deck-parent{margin-top:5px}
 .medsi-child-report-section .medsi-view-parent:not(:first-child){margin-top:8px;margin-bottom:4px}
+
+/* Unverified profiles share a visual card only. Each retains its own delete action. */
+.medsi-roster-pending-parent{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;min-width:0}.medsi-roster-pending-details{min-width:0;flex:1}.medsi-roster-pending-parent>.medsi-roster-line-delete{flex:0 0 auto}

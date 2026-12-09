@@ -257,24 +257,25 @@
       if(!authReady)return;
       void prewarmParents();void refreshUnreadBadge();window.MedsiEducatorPrewarm?.kick();
     }).catch(()=>{});
+    // Mount the calendar and shift summary with the authenticated menu,
+    // not after the settings scripts. Their reads wait on transport only.
+    try{warmPatientPanel()}catch(_){}
+    feature('transport',()=>Boolean(window.MedsiOverlayTransport?.parentDeletePending))
+      .then(()=>{if(authReady)void refreshDeletionJobs()}).catch(()=>{});
     const secondary=window.MedsiTutorBoot?.loadPhase('secondary')||Promise.resolve();
-    secondary.then(()=>{
-      if(!authReady)return;
-      void refreshDeletionJobs();
-      try{warmPatientPanel()}catch(_){}
-    }).catch(()=>{}).finally(()=>{menuWarmPending=false});
+    secondary.catch(()=>{}).finally(()=>{menuWarmPending=false});
   }
   const canWriteReport=kind=>window.MedsiStaffPermissions.canSubmitReport(staffRole,kind);
   async function openTherapy(){if(canWriteReport('psychology')){openReport('psychology');return}if(window.MedsiStaffPermissions.can(staffRole,'therapyView')&&authReady&&tutorToken){try{await feature('secondary',()=>typeof window.MedsiStaffReportHistory?.openTherapy==='function');if(authReady&&document.body.dataset.screen==='screenChoose')window.MedsiStaffReportHistory.openTherapy()}catch(e){alert(e.message)}}}
   function openReport(type){if(!canWriteReport(type))return;scheduleD1Warm();$('btnSend').dataset.type=type;$('reportError').classList.add('hidden');$('reportError').classList.remove('report-validation-warning');$('text').value='';const spec=type==='morning'?['Утренний отчёт','Вставьте текст утреннего отчёта.']:type==='evening'?['Вечерний отчёт','Вставьте текст вечернего отчёта.']:['Психотерапия','Вставьте отчёт по групповой терапии.'];setScreen('screenForm',spec[0],spec[1])}
   async function submitReportPayload(type,text,submissionId) {
     if (!tutorToken || !canWriteReport(type) || !['morning','evening','psychology'].includes(type) || !String(text).trim()) throw new Error('Некорректный отчёт.');
-    await feature('transport',()=>typeof window.MedsiOverlayTransport?.reportSubmit==='function');
     const validator=window.MedsiReportValidation;
     if(!validator)throw new Error('Не загрузилась проверка отчёта. Обновите страницу и попробуйте ещё раз.');
     const validation=validator.validate(type,text);
     if(!validation.ok)throw Object.assign(new Error(validation.message),{code:validation.code});
-    if(!window.MedsiOverlayTransport||!MedsiOverlayTransport.reportSubmit)throw new Error('Не загрузилась отправка отчёта. Обновите страницу и попробуйте ещё раз.');
+    if(!window.MedsiOverlayTransport?.reportSubmit)await feature('transport',()=>typeof window.MedsiOverlayTransport?.reportSubmit==='function');
+    if(!window.MedsiOverlayTransport?.reportSubmit)throw new Error('Не удалось подключить отправку отчёта. Повторите попытку.');
     const session=await ensureD1Fresh();
     const clarifier=window.MedsiReportClarifier;
     if(!clarifier?.prepare)throw new Error('Не загрузилось уточнение имён. Обновите страницу.');
@@ -461,6 +462,7 @@
         canDiagnose:administrator&&!staffPreview,
         onSnapshot:rows=>wardCalendar?.setPatients(rows),
         request:async(path,{body}={})=>{
+          if(!window.MedsiOverlayTransport?.request)await feature('transport',()=>typeof window.MedsiOverlayTransport?.request==='function');
           if(!educator)return MedsiOverlayTransport.request(await ensureD1Fresh(),'/doctors/api'+path,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:undefined,false);
           if(body||!path.startsWith('/patients?'))throw Error('Действие недоступно.');
           return MedsiOverlayTransport.request(await ensureD1Fresh(),'/doctors/api/educator-patients'+path.slice('/patients'.length));
@@ -477,7 +479,10 @@
   function getWardCalendar(){
     if(!wardCalendar&&window.MedsiWardCalendar){
       wardCalendar=window.MedsiWardCalendar.mount({
-        request:async(path,{body}={})=>MedsiOverlayTransport.request(await ensureD1Fresh(),'/doctors/api'+(educator?'/educator'+path.replace('/calendar','-calendar'):path),body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:undefined,true),
+        request:async(path,{body}={})=>{
+          if(!window.MedsiOverlayTransport?.request)await feature('transport',()=>typeof window.MedsiOverlayTransport?.request==='function');
+          return MedsiOverlayTransport.request(await ensureD1Fresh(),'/doctors/api'+(educator?'/educator'+path.replace('/calendar','-calendar'):path),body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:undefined,true);
+        },
         loadPatients:()=>getPatientPanel()?.loadPatients(true),
         patientsReady:()=>Boolean(getPatientPanel()?.hasData())
       });

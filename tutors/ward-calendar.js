@@ -65,7 +65,7 @@
       try{
         if(!getModule()?.open&&window.MedsiTutorBoot?.waitFor)
           await window.MedsiTutorBoot.waitFor('secondary',()=>typeof getModule()?.open==='function');
-        if(document.body.dataset.screen!=='screenChoose'||previewing())return;
+        if((window.MedsiTutorBoot&&document.body.dataset.screen!=='screenChoose')||previewing())return;
         if(!getModule()?.open)throw Error('Раздел ещё загружается. Повторите попытку.');
         getModule().open();
       }catch(error){alert(error.message)}

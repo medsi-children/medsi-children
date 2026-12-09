@@ -29,7 +29,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.doesNotMatch(css,/dark layered Settings tiles/);
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
-  assert.match(html,/next-settings\.css\?v=20261130-child-report-group-1/);
+  assert.match(html,/next-settings\.css\?v=20261209-group-pending-1/);
   assert.match(html,/next-settings\.js\?v=20261209-group-pending-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
@@ -931,7 +931,7 @@ test('shared calendar exposes optional multiline event descriptions safely',()=>
  assert.match(css,/\.ward-calendar-event-description\{[^}]*white-space:pre-wrap/);
  for(const html of ['tutors.html','doctors.html']){
    assert.match(read(html),/ward-calendar\.css\?v=20261130-event-description-1/);
-   assert.match(read(html),/ward-calendar\.js\?v=20261202-clean-event-caption-1/);
+   assert.match(read(html),/ward-calendar\.js\?v=20261209-menu-shift-1/);
  }
 });
 
@@ -1002,7 +1002,9 @@ test('contact directory labels are consistent while existing navigation is prese
  assert.match(settings,/>Справочник контактов<\/span>\s*<span class="medsi-tile-sub">Контакты родителей всех детей<\/span>/);
  assert.match(directory,/<h2 id="medsiDirectoryTitle">Справочник контактов<\/h2>/);assert.match(directory,/Контакты родителей детей, лежавших в клинике/);
  assert.match(directory,/MedsiDoctors.request\('\/parent-directory'\)/);assert.match(directory,/request\('\/lab\/admin\/parent-directory'\)/);
- assert.match(calendar,/directoryCard\?\.addEventListener\('click',\(\)=>window\.MedsiParentDirectory\?\.open\(\)\)/);
+ assert.match(calendar,/directoryCard\?\.addEventListener\('click',\(\)=>openSecondary\(\(\)=>window\.MedsiParentDirectory\)\)/);
+ assert.match(calendar,/MedsiTutorBoot\.waitFor\('secondary',\(\)=>typeof getModule\(\)\?\.open==='function'\)/);
+ assert.match(calendar,/getModule\(\)\.open\(\)/);
  assert.match(css,/\.menu-card-directory \.menu-card-title\{white-space:normal!important/);
 });
 

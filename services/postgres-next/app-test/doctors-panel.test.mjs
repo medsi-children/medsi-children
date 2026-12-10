@@ -1613,8 +1613,8 @@ test('group therapy sync replaces imported snapshot, retains manual events and l
  const {createGroupTherapySchedule}=await import('../app/group-therapy-schedule.mjs');
  const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),database:process.env.PGDATABASE||'postgres',max:2});
  t.after(()=>pool.end());const sql=createPostgresSql(pool),id=randomUUID(),folder='disk:/делопроизводство',name='график групповых терапий.xlsx',path=folder+'/'+name;
- let bytes=therapyBook({D6:2}),missing=false,clock=1;
- const disk={list:async p=>{assert.equal(p,folder);return missing?[]:[{type:'file',name,path}]},stat:async p=>({sha256:hash(bytes)}),download:async p=>bytes};
+ let bytes=therapyBook({D6:2}),missing=false,clock=1,downloads=0;
+ const disk={list:async p=>{assert.equal(p,folder);return missing?[]:[{type:'file',name,path}]},stat:async p=>({sha256:hash(bytes)}),download:async p=>{downloads++;return bytes}};
  const schedule=createGroupTherapySchedule({sql,disk,now:()=>clock++,logger:{warn(){}}});
  const calendar=createWardCalendar(sql,{groupTherapy:schedule});
  try{
@@ -1624,9 +1624,11 @@ test('group therapy sync replaces imported snapshot, retains manual events and l
   let events=(await calendar.list('2026-12')).events;
   const imported=events.find(e=>e.source==='group-therapy-disk');assert.equal(imported.start,'2026-12-02');
   assert.ok(events.some(e=>e.id===id));assert.equal(await schedule.sync(),true);
+  assert.equal(downloads,1,'unchanged version skips download');
+  assert.equal((await schedule.diagnostics()).status,'ready');
   assert.equal((await calendar.list('2026-12')).events.filter(e=>e.source==='group-therapy-disk').length,1);
   await assert.rejects(()=>calendar.remove({id:imported.id,revision:randomUUID()}),/INVALID_CALENDAR_EVENT/);
-  missing=true;assert.equal(await schedule.sync(),false);assert.equal((await calendar.list('2026-12')).events.filter(e=>e.source==='group-therapy-disk').length,1);
+  missing=true;assert.equal(await schedule.sync(),false);assert.equal((await schedule.diagnostics()).lastError,'scheduleFileMissing');assert.equal((await calendar.list('2026-12')).events.filter(e=>e.source==='group-therapy-disk').length,1);
   missing=false;bytes=therapyBook({},true);assert.equal(await schedule.sync(),false);
   assert.equal((await calendar.list('2026-12')).events.filter(e=>e.source==='group-therapy-disk').length,1);
   bytes=therapyBook({C13:3});assert.equal(await schedule.sync(),true);
@@ -1635,4 +1637,49 @@ test('group therapy sync replaces imported snapshot, retains manual events and l
   const restarted=createGroupTherapySchedule({sql,disk});assert.equal((await restarted.list('2027-01'))[0].start,'2027-01-01');
   bytes=therapyBook({});assert.equal(await schedule.sync(),true);assert.deepEqual(await schedule.list('2027-01'),[]);
  }finally{schedule.stop();await sql`DELETE FROM ward_calendar_events WHERE event_id=${id}`;await sql`DELETE FROM ward_group_therapy_snapshot WHERE source_id='group-therapy-disk'`;}
+});
+
+
+test('group therapy timer retries failed reads in two minutes and resumes normal cadence without downloading unchanged files',async()=>{
+ const {createGroupTherapySchedule}=await import('../app/group-therapy-schedule.mjs');
+ const folder='disk:/делопроизводство',name='график групповых терапий.xlsx',path=folder+'/'+name;
+ let clock=1700000000000,bytes=therapyBook({D6:2}),missing=false,downloads=0,row=null;
+ const timers=new Map();let seq=0;
+ const sql=async(parts,...values)=>{
+   const q=parts.join('?');
+   if(q.includes('CREATE TABLE'))return [[]];
+   if(q.includes('SELECT checked_at'))return [row?[row]:[]];
+   if(q.includes('SELECT events_json'))return [row?[row]:[]];
+   if(q.includes('UPDATE ward_group_therapy_snapshot SET')){
+     if(!row||row.checked_at!==values[1])return [[]];
+     row.checked_at=values[0];return [[row]];
+   }
+   if(q.includes('INSERT INTO ward_group_therapy_snapshot')){
+     row={checked_at:values[0],events_json:values[1]};return [[row]];
+   }
+   throw Error('Unexpected SQL');
+ };
+ const disk={list:async()=>missing?[]:[{type:'file',name,path}],stat:async()=>({sha256:hash(bytes)}),download:async()=>{downloads++;return bytes}};
+ const schedule=createGroupTherapySchedule({sql,disk,now:()=>clock,logger:{warn(){},info(){}},
+  scheduleTimer:(fn,delay)=>{timers.set(++seq,{fn,delay});return seq},cancelTimer:id=>timers.delete(id)});
+ const tick=async(expected)=>{
+   assert.equal(timers.size,1);const [id,timer]=[...timers][0];
+   assert.equal(timer.delay,expected);timers.delete(id);clock+=timer.delay;
+   timer.fn();return schedule.sync();
+ };
+ try{
+   assert.equal(await schedule.start(),true);assert.equal(downloads,1);
+   const first=await schedule.diagnostics();assert.equal(first.intervalSeconds,900);assert.equal(first.retrySeconds,120);
+   assert.equal(await tick(900000),true);assert.equal(downloads,1);
+   const latest=await schedule.diagnostics();assert.notEqual(first.lastSuccessfulSyncAt,latest.lastSuccessfulSyncAt);
+   missing=true;assert.equal(await tick(900000),false);
+   const failure=await schedule.diagnostics();assert.equal(failure.status,'retrying');assert.equal(failure.lastSuccessfulSyncAt,latest.lastSuccessfulSyncAt);assert.equal(failure.lastError,'scheduleFileMissing');
+   assert.equal((await schedule.list('2026-12')).length,1);
+   missing=false;bytes=therapyBook({C13:3});assert.equal(await tick(120000),true);assert.equal(downloads,2);
+   assert.equal((await schedule.diagnostics()).lastError,null);
+   assert.equal((await schedule.list('2027-01')).length,1);
+   assert.equal([...timers.values()][0].delay,900000);
+ }finally{schedule.stop()}
+ assert.equal(timers.size,0);
+ assert.equal(await schedule.sync(),false);
 });

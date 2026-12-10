@@ -689,3 +689,20 @@ test('transient initial database connection recovers without rebinding port or r
   }finally{await started.shutdown()}
   assert.equal(closed,1);
 });
+
+
+test('group therapy diagnostics are separate from liveness and return only integration status',async()=>{
+ const fake=fakeServices();
+ const status={enabled:true,status:'retrying',lastSuccessfulSyncAt:'2026-01-01T00:00:00.000Z',lastError:'scheduleFileMissing'};
+ fake.groupTherapy={diagnostics:async()=>status};
+ const server=createNextStandApp(fake,{env}).listen(0,'127.0.0.1');
+ await new Promise(resolve=>server.once('listening',resolve));
+ const root='http://127.0.0.1:'+server.address().port;
+ try{
+  assert.deepEqual(await (await fetch(root+'/__group-therapy-health')).json(),{ok:true,...status});
+  fake.groupTherapy.diagnostics=async()=>{throw Error('private path')};
+  const failed=await fetch(root+'/__group-therapy-health');
+  assert.equal(failed.status,503);assert.deepEqual(await failed.json(),{ok:false,status:'unavailable'});
+  assert.equal((await fetch(root+'/health')).status,200);
+ }finally{await new Promise(resolve=>server.close(resolve))}
+});

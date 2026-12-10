@@ -242,6 +242,16 @@ export function createNextStandApp(services,{env=process.env,root=ROOT}={}) {
     return {ok:true,service:'medsi-next',mode:'isolated',database:'reachable'};
   }));
 
+  // Independent, read-only integration diagnostics; no names, paths, tokens
+  // or workbook contents, and never part of Timeweb's liveness probe.
+  app.get('/__group-therapy-health',async(_req,res)=>{
+    try{
+      if(typeof services.groupTherapy?.diagnostics!=='function')throw Error('Unavailable');
+      const status=await services.groupTherapy.diagnostics();
+      return res.json({ok:true,...status});
+    }catch(_){return res.status(503).json({ok:false,status:'unavailable'});}
+  });
+
   // Separate from /__health: DB connectivity can succeed even without schema.
   // No patient data, schema errors or query text are included in the response.
   app.get('/__schema-health',async(_req,res)=>{

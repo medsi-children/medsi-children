@@ -12,7 +12,7 @@ const DAYS=['ВС','ПН','ВТ','СР','ЧТ','ПТ','СБ'];
 const normalize=s=>String(s||'').normalize('NFC').trim().replace(/\s+/gu,' ').toLocaleUpperCase('ru');
 const list=(node,name,ns=S)=>Array.from(node?.getElementsByTagNameNS(ns,name)||[]);
 const fail=code=>{throw Error(code)};
-const LIMIT=16*1024*1024,INTERVAL=6*60*60*1000;
+const LIMIT=16*1024*1024,INTERVAL=15*60*1000,RETRY=2*60*1000;
 const col=n=>{let s='';for(;n;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s};
 const dayString=(y,m,d)=>[y,String(m).padStart(2,'0'),String(d).padStart(2,'0')].join('-');
 function xml(zip,path,optional=false){
@@ -118,13 +118,16 @@ export function readGroupTherapySchedule(bytes,{startYear=2026}={}){
   }
   return events;
 }
-export function createGroupTherapySchedule({sql,env={},disk,now=Date.now,interval=INTERVAL,logger=console}={}){
+export function createGroupTherapySchedule({sql,env={},disk,now=Date.now,interval=INTERVAL,retryInterval=RETRY,logger=console,scheduleTimer=setTimeout,cancelTimer=clearTimeout}={}){
   const folder=env.GROUP_THERAPY_DISK_FOLDER||'disk:/делопроизводство';
   const file=normalize(env.GROUP_THERAPY_DISK_FILE||'график групповых терапий.xlsx');
   const startYear=Number(env.GROUP_THERAPY_START_YEAR||2026);
   const source=disk||(env.DOCTORS_DISK_TOKEN?createDoctorsDisk(env.DOCTORS_DISK_TOKEN):null);
   const enabled=env.GROUP_THERAPY_SYNC_ENABLED!=='0'&&Boolean(source)&&validDiskRoot(folder);
-  let schema,timer,running,stopped=true;
+  let schema,timer,running,stopped=true,verifiedVersion='',verifiedAt=null;
+  let lastAttemptAt=null,lastError=null,nextAttemptAt=null;
+  const normalDelay=Math.max(60000,Math.min(INTERVAL,interval));
+  const retryDelay=Math.max(1000,Math.min(RETRY,retryInterval,normalDelay));
   const prepare=()=>schema||=(sql`CREATE TABLE IF NOT EXISTS ward_group_therapy_snapshot (
     source_id text PRIMARY KEY, checked_at bigint NOT NULL, events_json text NOT NULL)`.catch(error=>{schema=null;throw error}));
   async function list(month){
@@ -132,39 +135,80 @@ export function createGroupTherapySchedule({sql,env={},disk,now=Date.now,interva
     const [[row]]=await sql`SELECT events_json FROM ward_group_therapy_snapshot WHERE source_id='group-therapy-disk'`;
     return (row?JSON.parse(row.events_json):[]).filter(e=>e.start.slice(0,7)===month);
   }
+  function clearScheduled(){
+    if(timer!=null)cancelTimer(timer);
+    timer=null;nextAttemptAt=null;
+  }
+  function queueNext(success){
+    if(stopped||!enabled)return;
+    clearScheduled();
+    const delay=success?normalDelay:retryDelay;
+    nextAttemptAt=now()+delay;
+    timer=scheduleTimer(()=>{timer=null;nextAttemptAt=null;void sync()},delay);
+    timer?.unref?.();
+  }
+  async function diagnostics(){
+    await prepare();
+    const [[row]]=await sql`SELECT checked_at FROM ward_group_therapy_snapshot WHERE source_id='group-therapy-disk'`;
+    const iso=value=>value==null?null:new Date(Number(value)).toISOString();
+    return {enabled,status:!enabled?'disabled':running?'syncing':lastError?'retrying':row?'ready':'pending',
+      lastSuccessfulSyncAt:iso(row?.checked_at),lastAttemptAt:iso(lastAttemptAt),
+      nextAttemptAt:iso(nextAttemptAt),lastError,intervalSeconds:normalDelay/1000,retrySeconds:retryDelay/1000};
+  }
   function sync(){
-    if(!enabled)return Promise.resolve(false);
+    if(!enabled||stopped)return Promise.resolve(false);
     if(running)return running;
+    clearScheduled();
     running=(async()=>{
       const checkedAt=BigInt(now());
+      lastAttemptAt=Number(checkedAt);
       try{
         const matches=(await source.list(folder)).filter(item=>item.type==='file'&&directDiskChild(folder,item)&&normalize(item.name)===file);
         if(matches.length!==1)fail(matches.length?'scheduleFileAmbiguous':'scheduleFileMissing');
         const path=matches[0].path,version=diskVersion(await source.stat(path));
         if(!version)fail('scheduleVersionMissing');
+        // Cache only versions that were successfully parsed AND persisted.
+        // On restart verify the workbook once; no schema migration is needed.
+        // The timestamp condition avoids overwriting a newer concurrent snapshot.
+        if(stopped)return false;
+        await prepare();
+        if(version===verifiedVersion&&verifiedAt!==null){
+          const [rows]=await sql`UPDATE ward_group_therapy_snapshot SET checked_at=${checkedAt}
+            WHERE source_id='group-therapy-disk' AND checked_at=${verifiedAt}
+            AND checked_at<=${checkedAt} RETURNING checked_at`;
+          if(rows.length){
+            verifiedAt=checkedAt;
+            return true;
+          }
+        }
         const bytes=await source.download(path);
         if(!verifyDiskBytes(bytes,version)||diskVersion(await source.stat(path))!==version)fail('scheduleFileChanged');
         const events=readGroupTherapySchedule(bytes,{startYear});
         if(stopped)return false;
         await prepare();
-        await sql`INSERT INTO ward_group_therapy_snapshot(source_id,checked_at,events_json)
+        const [saved]=await sql`INSERT INTO ward_group_therapy_snapshot(source_id,checked_at,events_json)
           VALUES('group-therapy-disk',${checkedAt},${JSON.stringify(events)})
           ON CONFLICT(source_id) DO UPDATE SET checked_at=EXCLUDED.checked_at,events_json=EXCLUDED.events_json
-          WHERE ward_group_therapy_snapshot.checked_at<=EXCLUDED.checked_at`;
+          WHERE ward_group_therapy_snapshot.checked_at<=EXCLUDED.checked_at RETURNING checked_at`;
+        if(saved.length){verifiedVersion=version;verifiedAt=checkedAt;}
+        else{verifiedVersion='';verifiedAt=null;}
         return true;
       }catch(error){
         const reason=/^schedule[A-Za-z]+$/.test(error?.message||'')?error.message:/^[a-zA-Z_0-9]+$/.test(error?.doctorDiskCode||'')?error.doctorDiskCode:'readOrStorageError';
+        lastError=reason;
         logger.warn('MEDSI_GROUP_THERAPY_SYNC_FAILED',reason);return false;
       }
-    })().finally(()=>{running=null});
+    })().then(success=>{
+      if(success){lastError=null;logger.info?.('MEDSI_GROUP_THERAPY_SYNC_OK',new Date(lastAttemptAt).toISOString());}
+      return success;
+    }).finally(()=>{running=null;queueNext(lastError===null)});
     return running;
   }
   function start(){
     stopped=false;
     if(!enabled)return Promise.resolve(false);
-    if(!timer){timer=setInterval(()=>void sync(),Math.max(60000,Math.min(INTERVAL,interval)));timer.unref?.();}
     return sync();
   }
-  function stop(){stopped=true;if(timer)clearInterval(timer);timer=null;}
-  return {start,stop,sync,list};
+  function stop(){stopped=true;clearScheduled();}
+  return {start,stop,sync,list,diagnostics};
 }

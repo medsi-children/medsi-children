@@ -14,7 +14,11 @@ const validId=x=>{const s=String(x||'');if(!ID.test(s))throw Error('Invalid chil
 export function assembleCurrentEducatorRoster({children=[],profiles=[],current=[],
   authenticated=[],heads=[],nameVariants=[]}={}){
   const childById=new Map(children.map(c=>[String(c.child_id),c]));
-  const registered=new Set(authenticated.map(x=>String(x.phone10)));
+  const registered=new Map(authenticated.map(x=>[String(x.phone10),x.created_at]));
+  // Registration dates are immutable for the current profile generation.
+  // Never order by updated_at or the date a report established a child link.
+  const timestamp=value=>{const n=Number(value);return Number.isSafeInteger(n)&&n>0?n:null;};
+  const earliest=values=>values.reduce((old,v)=>v==null?old:old==null?v:Math.min(old,v),null);
   const linked=new Map(),unlinked=[],review=[];
   for(const p of profiles){
     const phone10=String(p.phone10||'');
@@ -22,7 +26,7 @@ export function assembleCurrentEducatorRoster({children=[],profiles=[],current=[
     const childId=String(p.child_id||'');
     const parent={phone10,phone:'8'+phone10,parentName:String(p.parent_name||''),
       relationship:effectiveParentRelationship(p.relationship,p.parent_name),childName:String(p.child_name||''),
-      registered:registered.has(phone10)};
+      registered:registered.has(phone10),registrationAt:timestamp(registered.get(phone10))??timestamp(p.created_at)};
     if(!childId){if(parent.registered)unlinked.push({...parent,linked:false});continue}
     const child=childById.get(childId);
     if(!child){review.push({...parent,linked:false,reason:'missing-child'});continue}
@@ -41,6 +45,7 @@ export function assembleCurrentEducatorRoster({children=[],profiles=[],current=[
     if(r.kind==='evening')card.evening=true;
   }
   const cards=[...linked.values()].map(c=>({...c,
+    registrationAt:earliest(c.parents.filter(p=>p.registered).map(p=>p.registrationAt))??earliest(c.parents.map(p=>p.registrationAt)),
     parents:c.parents.sort((a,b)=>a.parentName.localeCompare(b.parentName,'ru'))}))
     .sort((a,b)=>(a.surname+a.firstName).localeCompare(b.surname+b.firstName,'ru'));
   // Resolve report headings using the same dictionary and ambiguity rules as
@@ -73,9 +78,9 @@ export function createCurrentEducatorRosterStore(sql,{now=()=>Date.now()}={}){
     return sql.begin({isolation:'snapshotReadOnly',idempotent:true},async tx=>{
       const [[children],[profiles],[current],[auth],[heads],[nameVariants]]=await Promise.all([
         tx`SELECT child_id,registered_first_name,surname FROM children`,
-        tx`SELECT phone10,parent_name,relationship,child_name,child_id FROM parent_profiles`,
+        tx`SELECT phone10,parent_name,relationship,child_name,child_id,created_at FROM parent_profiles`,
         tx`SELECT phone10,child_id,publication_id,kind,text FROM parent_current_reports`,
-        tx`SELECT phone10 FROM parent_auth_profiles`,
+        tx`SELECT phone10,created_at FROM parent_auth_profiles`,
         tx`SELECT kind,publication_id FROM report_publication_head`,
         tx`SELECT preferred_name,variants_json FROM name_variants ORDER BY base_key`
       ]);

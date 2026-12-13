@@ -136,3 +136,31 @@ test('roster exposes canonical report headings without renaming registered child
   assert.equal(roster.unlinked[0].childName,'Аннушка Условная');
   assert.equal(roster.review[0].childName,'Катерина Синтетическая');
 });
+
+
+test('roster registration dates use earliest registered parent, never edit or report timestamps',()=>{
+ const children=[
+  {child_id:'synthetic_a',registered_first_name:'Алёна',surname:'Тестовая',created_at:9000},
+  {child_id:'synthetic_b',registered_first_name:'Павел',surname:'Примеров',created_at:9500},
+  {child_id:'synthetic_c',registered_first_name:'Ольга',surname:'Условная'}
+ ];
+ const profiles=[
+  {phone10:'9000000001',child_id:'synthetic_a',created_at:100,updated_at:9000},
+  {phone10:'9000000002',child_id:'synthetic_a',created_at:600},
+  {phone10:'9000000003',child_id:'synthetic_b',created_at:300},
+  {phone10:'9000000004',child_id:'',created_at:400},
+  {phone10:'9000000005',child_id:'missing_synthetic',created_at:500},
+  {phone10:'9000000006',child_id:'synthetic_c',created_at:null}
+ ];
+ const authenticated=[
+  {phone10:'9000000001',created_at:'200'},{phone10:'9000000002',created_at:800n},
+  {phone10:'9000000003',created_at:null},{phone10:'9000000004',created_at:700},
+  {phone10:'9000000005',created_at:'900'},{phone10:'9000000006'}
+ ];
+ const roster=assembleCurrentEducatorRoster({children,profiles,authenticated});
+ assert.equal(roster.children.find(c=>c.childId==='synthetic_a').registrationAt,200);
+ assert.equal(roster.children.find(c=>c.childId==='synthetic_b').registrationAt,300);
+ assert.equal(roster.children.find(c=>c.childId==='synthetic_c').registrationAt,null);
+ assert.equal(roster.unlinked[0].registrationAt,700);
+ assert.equal(roster.review[0].registrationAt,900);
+});

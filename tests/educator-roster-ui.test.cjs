@@ -30,7 +30,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
   assert.match(html,/next-settings\.css\?v=20261209-group-pending-1/);
-  assert.match(html,/next-settings\.js\?v=20261209-group-pending-1/);
+  assert.match(html,/next-settings\.js\?v=20261213-registration-order-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -211,14 +211,15 @@ test('unlinked parent can be deleted without manual child assignment',async()=>{
 
 });
 
-test('linked child remains in the shared directory and unlinked parents are appended last',()=>{
+test('linked and unlinked children share the chronological directory',()=>{
   const js=read('tutors/next-settings.js');
   assert.match(js,/const unlinked=Array\.isArray\(data\?\.unlinked\)/);
   assert.match(js,/if\(!children\.length&&!unlinked\.length&&!needsReview\.length\)/);
   assert.match(js,/for\(const child of children\)/);
   assert.match(js,/for\(const parent of unlinked\)/);
   assert.doesNotMatch(js,/section\.append\(textNode\('h3','medsi-roster-unlinked-heading'/);
-  assert.match(js,/pane\.append\(card\)/);
+  assert.match(js,/entries\.sort\(newestRegistrationFirst\)/);
+  assert.match(js,/for\(const \{card\} of entries\)pane\.append\(card\)/);
   assert.match(js,/\/lab\/admin\/roster/);
 });
 
@@ -234,7 +235,7 @@ test('unlinked directory omits redundant bot-presence status',()=>{
   assert.doesNotMatch(js,/Нет привязки к госпитализации'\)\)/);
 });
 
-test('linked children first, muted unlinked and review profiles last; multi-parent deletion remains per profile',async()=>{
+test('linked and muted profiles preserve actions and fall back to stable order without dates',async()=>{
   const source=read('tutors/next-settings.js');
   const begin=source.indexOf('function renderRoster(data){');
   const end=source.indexOf('  async function refreshRoster(',begin);
@@ -374,7 +375,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261209-group-pending-1/);
+  assert.match(html,/next-settings\.js\?v=20261213-registration-order-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -1185,4 +1186,31 @@ test('calendar and current shift are priority menu features independent of setti
  assert.match(calendar,/void homeShift\.refresh\(true\);return refresh/);
  assert.match(calendar,/useFresh&&data\?\.day===day&&!error&&Date\.now\(\)-loadedAt<15000/);
  assert.match(main,/if\(!window\.MedsiOverlayTransport\?\.reportSubmit\)await feature\('transport'/);
+});
+
+
+test('newest registration first across linked, grouped pending and review cards; copy matches the cards',async()=>{
+ const source=read('tutors/next-settings.js');
+ const start=source.indexOf('function renderRoster(data){'),end=source.indexOf('  async function refreshRoster(',start);
+ const node=(tag,className='',value='')=>({tag,className,textContent:String(value??''),children:[],dataset:{},
+  append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items},setAttribute(){},classList:{add(){},remove(){},contains(){return false}}});
+ const pane=node('div'),copied=[];
+ const render=new Function('byId','textNode','icon','deleteIcon','window','navigator','notifyOperation',source.slice(start,end)+';return renderRoster;')(
+  ()=>pane,node,()=>'', '',{}, {clipboard:{writeText:async text=>copied.push(text)}},()=>{});
+ const children=[
+  {childId:'synthetic_a',firstName:'Алёна',surname:'Тестовая',registrationAt:100,parents:[{parentName:'Мама'}]},
+  {childId:'synthetic_b',firstName:'Павел',surname:'Примеров',registrationAt:500,parents:[{parentName:'Папа'}]},
+  {childId:'synthetic_c',firstName:'Коля',surname:'Условный',parents:[{parentName:'Папа'}]}
+ ];
+ const unlinked=[
+  {phone10:'9000000001',childName:'Ольга Условная',registrationAt:300},
+  {phone10:'9000000002',childName:'Ольга Условная',registrationAt:900},
+  {phone10:'9000000003',childName:'Илья Тестов',registrationAt:700}
+ ];
+ const review=[{phone10:'9000000004',childName:'Лиза Образцова',registrationAt:600}];
+ render({children,unlinked,review});
+ assert.deepEqual(pane.children.slice(0,-1).map(card=>card.children[0].children[0].textContent),
+  ['Илья Тестов','Лиза Образцова','Павел Примеров','Ольга Условная','Алёна Тестовая','Коля Условный']);
+ await pane.children.at(-1).onclick();
+ assert.equal(copied[0],'Илья -\n\nЛиза -\n\nПавел -\n\nОльга -\n\nАлёна -\n\nКоля -');
 });

@@ -528,19 +528,21 @@
     const editable=typeof window==='undefined'||['educator','administrator'].includes(window.MedsiStaffRole||'educator');
     const pane=byId('medsiRosterPane');pane.replaceChildren();
     rosterRenderedSignature=JSON.stringify(data);
-    // All parent profiles share one directory. Unlinked and review-needed
-    // profiles follow linked children as muted rows, with no separate header.
+    // Collect cards before appending, so registration chronology is shared
+    // by linked, pending and review profiles. Preserve their identity/status.
     const deletionPrompt=(childName,parentCount=1)=>
       'Удалить ребёнка '+(String(childName||'').trim()||'без имени')+' из бота?\n'+
       (parentCount>1
         ?'Чаты с родителями исчезнут, доступ к боту закроется.'
         :'Чат с родителем исчезнет, доступ к боту закроется.');
     const children=Array.isArray(data?.children)?data.children.filter(child=>Array.isArray(child.parents)&&child.parents.length>0):[];
-    // Unlinked parents retain their own authenticated profile and chat;
-    // they are shown below linked children without suggesting report access.
+    // Unlinked parents keep their own authenticated profile and chat;
+    // visual ordering never grants report access.
     const unlinked=Array.isArray(data?.unlinked)?data.unlinked.filter(parent=>parent&&parent.phone10):[];
     const needsReview=Array.isArray(data?.review)?data.review:[];
     if(!children.length&&!unlinked.length&&!needsReview.length){pane.append(textNode('p','medsi-reports-empty','В справочнике пока нет родительских профилей.'));appendRosterCopy(pane,children,unlinked,needsReview,data?.reportNames);return;}
+    const entries=[],pendingForCopy=[];
+    const queueCard=(card,registrationAt)=>entries.push({card,registrationAt});
     for(const child of children){
       const parents=Array.isArray(child.parents)?child.parents:[];
       const card=textNode('article','medsi-roster-line',''),info=textNode('div','medsi-roster-line-info','');
@@ -625,9 +627,9 @@
         }
       };
       if(editable)actions.append(del);
-      card.append(info,actions);pane.append(card);
+      card.append(info,actions);queueCard(card,child.registrationAt);
     }
-    // Show unlinked parents after all linked children, in the same list.
+    // Include unlinked parents in the same chronological list.
     // Report status stays unknown until the child's identity is verified.
     if(unlinked.length){
       const statusButton=(kind,present,svg,tooltip)=>{
@@ -657,6 +659,8 @@
       }
       for(const group of pendingGroups.values()){
         const parent=group[0],multiple=group.length>1;
+        const registrationAt=group.reduce((earliest,p)=>{const n=Number(p.registrationAt);return Number.isSafeInteger(n)&&n>0?(earliest==null?n:Math.min(earliest,n)):earliest},null);
+        pendingForCopy.push({...parent,registrationAt});
         const card=textNode('article','medsi-roster-line medsi-roster-line-unlinked','');
         const info=textNode('div','medsi-roster-line-info','');
         info.append(textNode('div','medsi-roster-line-name',
@@ -705,7 +709,7 @@
           if(editable)actions.append(profileDelete(parent));
         }
         card.append(info,actions);
-        pane.append(card);
+        queueCard(card,registrationAt);
       }
     }
     if(needsReview.length){
@@ -717,26 +721,32 @@
         info.append(textNode('div','medsi-roster-unlinked-phone',parent.phone||('8'+parent.phone10)));
         info.append(textNode('div','medsi-roster-review-note','Нужна проверка привязки'));
         card.title='Требуется проверка профиля перед предоставлением доступа к индивидуальным отчётам';
-        card.append(info);pane.append(card);
+        card.append(info);queueCard(card,parent.registrationAt);
       }
     }
-    appendRosterCopy(pane,children,unlinked,needsReview,data?.reportNames);
+    entries.sort(newestRegistrationFirst);
+    for(const {card} of entries)pane.append(card);
+    appendRosterCopy(pane,children,pendingForCopy,needsReview,data?.reportNames);
+  }
+  function newestRegistrationFirst(a,b){
+    const time=value=>{const n=Number(value);return Number.isSafeInteger(n)&&n>0?n:0};
+    return time(b.registrationAt)-time(a.registrationAt);
   }
   function rosterReportTemplate(children,unlinked,needsReview,reportNames={}){
     const clean=value=>String(value||'').normalize('NFC').trim().replace(/\s+/gu,' ');
     const key=value=>clean(value).toLocaleLowerCase('ru').replace(/ё/g,'е');
     const rows=[],seen=new Set();
-    function add(firstName,surname){
+    function add(firstName,surname,registrationAt){
       const first=clean(firstName);
       if(!first||/^(?:без имени|реб[её]нок не указан|не указан|неизвестно|[-—])$/iu.test(first))return;
       const initial=Array.from(clean(surname).replace(/^[^\p{L}]+/u,''))[0]||'';
       const preferred=Object.prototype.hasOwnProperty.call(reportNames,key(first))?clean(reportNames[key(first)]):'';
-      rows.push({first:preferred||first,initial:initial.toLocaleUpperCase('ru')});
+      rows.push({first:preferred||first,initial:initial.toLocaleUpperCase('ru'),registrationAt});
     }
     for(const child of children){
       if(child.childId&&seen.has(child.childId))continue;
       if(child.childId)seen.add(child.childId);
-      add(child.firstName,child.surname);
+      add(child.firstName,child.surname,child.registrationAt);
     }
     // Unverified rows have only the registered child label, conventionally
     // first name followed by surname/initial. Never inspect parent names.
@@ -744,8 +754,10 @@
       const label=clean(profile?.childName);
       if(!label||/^(?:без имени|реб[её]нок не указан|не указан|неизвестно|[-—])$/iu.test(label))continue;
       const [first,surname]=label.split(' ');
-      add(first,surname);
+      add(first,surname,profile.registrationAt);
     }
+    // Keep template order identical to the visible cards before numbering namesakes.
+    rows.sort((a,b)=>{const time=value=>{const n=Number(value);return Number.isSafeInteger(n)&&n>0?n:0};return time(b.registrationAt)-time(a.registrationAt)});
     const counts=new Map(),initialCounts=new Map(),indices=new Map();
     for(const row of rows){
       const k=key(row.first),ik=k+'|'+key(row.initial);

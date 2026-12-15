@@ -18,10 +18,10 @@ const fixture=[
 ];
 test('service labels and explicit counts, missing data stay unknown',()=>{
  for(const value of ['ИК-8','индивидуальное занятие-8','индивидуальная консультация-8','ИНДИВ ЗАНЯТИЕ-8']){
-  assert.deepEqual(consultationService(value),{key:'ик',label:'Индивидуальное занятие',planned:8});
+  assert.deepEqual(consultationService(value),{key:'ик',label:'ИК',planned:8});
  }
  assert.equal(consultationService('КПТ-ИК-3').planned,3);
- assert.equal(consultationService('КПТ').label,'Занятие с КПТ');
+ assert.equal(consultationService('КПТ').label,'КПТ');
  assert.equal(consultationService('СОПР 7').planned,7);
  assert.equal(consultationService('ОСР').planned,1);
  assert.equal(consultationService('ИНДИВ ЗАНЯТИЕ').planned,null);
@@ -35,8 +35,8 @@ test('year sections, unique exact identity and admission, independent service co
  assert.deepEqual(current.psychologists,[doctor]);
  const items=current.sessions[0].items;
  assert.deepEqual(items.map(i=>[i.label,i.planned,i.done,i.remaining]),[
-  ['Индивидуальное занятие',8,3,5],['Занятие с КПТ',3,1,2],['Обследование',1,1,0],
-  ['Гипнотерапия',null,2,null],['Психологическое сопровождение',7,null,null]
+  ['ИК',8,3,5],['КПТ-ИК',3,1,2],['ОСР',1,1,0],
+  ['Гипнотерапия',null,2,null],['ПС',7,null,null]
  ]);
  assert.equal(matchConsultations([...patients,{id:'duplicate',childName:'Условный Пациент',episode:'2026-11-26'}],rows).size,0);
  assert.equal(matchConsultations([{id:'undated',childName:'Условный Пациент'}],rows).size,0);
@@ -68,7 +68,7 @@ test('consultations cache coalesces, refreshes independently and clears unconfir
  assert.equal(calls,2);assert.equal(createPsychologyConsultations({}).configured,false);
 });
 test('staff API filters counts from educator and administrator, keeps names, denies parents',async(t)=>{
- const patient={id:'synthetic',childName:'Условный Пациент',parents:[],psychologyStatus:'ready',psychologists:[doctor],psychologySessions:[{psychologist:doctor,items:[{label:'Индивидуальное занятие',planned:8,done:3,remaining:5}]}]};
+ const patient={id:'synthetic',childName:'Условный Пациент',parents:[],psychologyStatus:'ready',psychologists:[doctor],psychologySessions:[{psychologist:doctor,items:[{label:'ИК',planned:8,done:3,remaining:5}]}]};
  const services={sessions:{verifyWorker:async token=>['educator','doctor','psychologist','administrator','parent'].includes(token)?{role:token}:null,legacyAllowed:()=>false},doctorsRoster:{list:async()=>[patient]}};
  const app=express();app.use('/doctors/api',createDoctorsRouter(services,{NEXT_TUTOR_LOGIN:'synthetic',NEXT_TUTOR_PASSWORD:'synthetic',NEXT_SESSION_SECRET:'s'.repeat(64)}));
  const server=app.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>server.close(r)));
@@ -84,8 +84,8 @@ test('staff API filters counts from educator and administrator, keeps names, den
 
 test('additional individual and diagnostic services stay distinct; unknown codes are not invented',()=>{
  assert.equal(consultationService('арт терапия').label,'Арт-терапия');
- assert.equal(consultationService('Векслер').label,'Тест Векслера');
- assert.equal(consultationService('panss').label,'Оценка по шкале PANSS');
+ assert.equal(consultationService('Векслер').label,'Векслер');
+ assert.equal(consultationService('panss').label,'PANSS');
  assert.equal(consultationService('ППР-10').planned,10);
  assert.equal(consultationService('сопр5').planned,5);
  assert.notEqual(consultationService('КПТ-СС-3').key,consultationService('КПТ-ИК-3').key);
@@ -98,4 +98,17 @@ test('explicit supplementary plan is used, informal or conflicting statements ar
  ['Условный Пациент','','09.12-25.12','ППР-8','3','назначено 6 занятий']],doctor);
  const items=matchConsultations([{id:'synthetic',childName:'Условный Пациент',episode:'2026-12-09'}],rows).get('synthetic').sessions[0].items;
  assert.deepEqual(items.map(i=>[i.planned,i.remaining,i.needsReview]),[[6,4,false],[null,null,false],[null,null,true]]);
+});
+
+test('diagnostics default to one and zero is not blank; original codes are short',()=>{
+ for(const code of ['ОСР','ППИ','ПХИ','РППИ','пато','Векслер','PANSS','диагностика','тест Векслера'])assert.equal(consultationService(code).planned,1,code);
+ for(const code of ['ППР','СС','СД','ПС','СОПР','КПТ-СС','КПТ-ИК'])assert.equal(consultationService(code+'-6').label,code);
+ const rows=parseConsultationRows([header,['ДЕКАБРЬ 2026'],['Условный Пациент','','09.12-25.12','ППИ','0'],['Условный Пациент','','09.12-25.12','ПХИ','']],doctor);
+ const items=matchConsultations([{id:'synthetic',childName:'Условный Пациент',episode:'2026-12-09'}],rows).get('synthetic').sessions[0].items;
+ assert.deepEqual(items.map(i=>[i.label,i.planned,i.done,i.remaining]),[['ППИ',1,0,1],['ПХИ',1,null,null]]);
+});
+test('Tatarinova shows completed only, including explicitly numbered courses and diagnoses',()=>{
+ const rows=parseConsultationRows([header,['ДЕКАБРЬ 2026'],['Условный Пациент','','09.12-25.12','СОПР-7','3','План: 6 занятий'],['Условный Пациент','','09.12-25.12','ИНДИВ ЗАНЯТИЕ','0'],['Условный Пациент','','09.12-25.12','ОСР','1']], 'Екатерина Татаринова');
+ const items=matchConsultations([{id:'synthetic',childName:'Условный Пациент',episode:'2026-12-09'}],rows).get('synthetic').sessions[0].items;
+ assert.deepEqual(items.map(i=>[i.label,i.planned,i.done,i.remaining,i.needsReview]),[['СОПР',null,3,null,false],['ИК',null,0,null,false],['ОСР',null,1,null,false]]);
 });

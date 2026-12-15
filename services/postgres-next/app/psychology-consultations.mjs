@@ -4,7 +4,7 @@ import {doctorNameParts} from './doctors-names.mjs';
 // Never read payment/bonus columns, persist clinical data, or log source rows.
 // Supplemental notes are parsed only for unambiguous explicit planned counts.
 const PROVIDERS=[
- {sheet:'ТАТАРИНОВА',name:'Екатерина Татаринова',dates:'B:D',done:'F:G'},
+ {sheet:'ТАТАРИНОВА',name:'Екатерина Татаринова',dates:'B:D',done:'F:G',completedOnly:true},
  {sheet:'АХМЕРОВА',name:'Полина Ахмерова',dates:'C:E',done:'G:H'},
  {sheet:'АЗНАУРЬЯНЦ',name:'Наталья Азнаурьянц',dates:'C:E',done:'G:H'},
  {sheet:'ЖИВИЛО',name:'Елена Живило',dates:'B:D',done:'F:G'}
@@ -88,24 +88,25 @@ export function consultationService(value){
  let key=base,label='Дополнительное занятие',single=false;
  // Different CBT modalities and diagnostic services stay separate.
  if(/(?:^|[\s-])кпт(?:$|[\s-])|^заняти[ея].*кпт/u.test(base)){
-  if(/(?:^|-)сс(?:-|$)/u.test(base)){key='кпт-сс';label='Занятие с КПТ (СС)';}
-  else {key='кпт';label='Занятие с КПТ';}
+  if(/(?:^|-)сс(?:-|$)/u.test(base)){key='кпт-сс';label='КПТ-СС';}
+  else if(/(?:^|-)ик(?:-|$)/u.test(base)){key='кпт-ик';label='КПТ-ИК';}
+  else {key='кпт';label='КПТ';}
  }
- else if(/^(?:ик|пик|индив(?:идуальн\p{L}*)?\.?\s+(?:заняти\p{L}*|консультаци\p{L}*))(?:\s+(?:первичн\p{L}*|повторн\p{L}*))?$/u.test(base)){key='ик';label='Индивидуальное занятие';}
- else if(/^(?:оср|обследован\p{L}*)$/u.test(base)){key='оср';label='Обследование';single=true;}
- else if(/^(?:пс|сопр|психологическое сопровождение)$/u.test(base)){key='сопровождение';label='Психологическое сопровождение';}
- else if(/^(?:птс|психотерапевтическое сопровождение)$/u.test(base)){key='птс';label='Психотерапевтическое сопровождение';}
+ else if(/^(?:ик|пик|индив(?:идуальн\p{L}*)?\.?\s+(?:заняти\p{L}*|консультаци\p{L}*))(?:\s+(?:первичн\p{L}*|повторн\p{L}*))?$/u.test(base)){key='ик';label='ИК';}
+ else if(/^(?:оср|обследован\p{L}*)$/u.test(base)){key='оср';label='ОСР';single=true;}
+ else if(/^(?:пс|сопр|психологическое сопровождение)$/u.test(base)){key=base==='пс'?'пс':'сопровождение';label=base==='пс'?'ПС':'СОПР';}
+ else if(/^(?:птс|психотерапевтическое сопровождение)$/u.test(base)){key='птс';label='ПТС';}
  else if(/^гипнотерапи/u.test(base)){key='гипнотерапия';label='Гипнотерапия';}
  else if(/^арт[\s-]?терапи/u.test(base)){key='арт-терапия';label='Арт-терапия';}
- else if(base==='векслер'){key='векслер';label='Тест Векслера';single=true;}
- else if(/^(?:panss|панс|пансс)$/u.test(base)){key='panss';label='Оценка по шкале PANSS';single=true;}
- else if(/^(?:пхи|рппи|ппи|пато)$/u.test(base)){key=base;label='Диагностика ('+base.toLocaleUpperCase('ru')+')';}
- else if(/^диагностик\p{L}*$/u.test(base)){key='диагностика';label='Диагностика';}
+ else if(base==='векслер'){key='векслер';label='Векслер';single=true;}
+ else if(/^(?:panss|панс|пансс)$/u.test(base)){key='panss';label='PANSS';single=true;}
+ else if(/^(?:пхи|рппи|ппи|пато)$/u.test(base)){key=base;label=base.toLocaleUpperCase('ru');single=true;}
+ else if(/^(?:диагностик\p{L}*|тест\p{L}*(?:\s+[\p{L}-]+)?)$/u.test(base)){key=base;label=base[0].toLocaleUpperCase('ru')+base.slice(1);single=true;}
  else if(/^семейн\p{L}*\s+(?:психотерапи\p{L}*|консультаци\p{L}*|сесси\p{L}*)$/u.test(base)){key='семейная';label='Семейное занятие';}
  else if(/^[а-яё]{2,6}(?:-[а-яё]{2,6})?$/u.test(base)){
   // Unverified internal codes are retained as a short discriminator, never
   // expanded into invented clinical terminology.
-  label='Занятие ('+base.toLocaleUpperCase('ru')+')';
+  label=base.toLocaleUpperCase('ru');
  }else if(!/^[\p{L}\s-]+$/u.test(base)){label='Дополнительное занятие';}
  else if(/^(?:индив\p{L}*|групп\p{L}*|семейн\p{L}*|психолог\p{L}*|психотерап\p{L}*|заняти\p{L}*|консультац\p{L}*|коррекц\p{L}*|терапи\p{L}*|тест\p{L}*|тренинг\p{L}*)/u.test(base)&&base.length<=55){
   label=base[0].toLocaleUpperCase('ru')+base.slice(1);
@@ -120,7 +121,7 @@ export function explicitNotePlan(value){
   ||/^(\d{1,3})\s+(?:заняти[еяй]|сеанс(?:а|ов)?|консультаци[яий])\s+(?:запланировано|назначено)\.?$/u.exec(s);
  return match?int(match[1]):null;
 }
-export function parseConsultationRows(rows,psychologist){
+export function parseConsultationRows(rows,psychologist,{completedOnly=PROVIDERS.some(p=>p.name===psychologist&&p.completedOnly)}={}){
  if(!Array.isArray(rows)||!rows.length||norm(rows[0][2])!=='стационар'||norm(rows[0][3])!=='услуга'||norm(rows[0][4])!=='сделано')
   throw Error('CONSULTATIONS_HEADER_MISMATCH');
  const periods=sections(rows),out=[];let s=null,next=0;
@@ -130,9 +131,9 @@ export function parseConsultationRows(rows,psychologist){
   if(!parts||parts.length>3)continue;
   const dates=period(row[2],s),service=consultationService(row[3]);
   if(!dates||!service)continue;
-  const notePlan=explicitNotePlan(row[5]);
-  const planConflict=notePlan!==null&&service.planned!==null&&notePlan!==service.planned;
-  out.push({parts,psychologist,...dates,...service,planned:planConflict?null:service.planned??notePlan,done:int(row[4]),planConflict});
+  const notePlan=completedOnly?null:explicitNotePlan(row[5]);
+  const planConflict=!completedOnly&&notePlan!==null&&service.planned!==null&&notePlan!==service.planned;
+  out.push({parts,psychologist,...dates,...service,planned:completedOnly||planConflict?null:service.planned??notePlan,done:int(row[4]),planConflict});
  }
  return out;
 }
@@ -159,7 +160,7 @@ export function matchConsultations(patients,records){
    // unverified duplicates, or expose a made-up remaining number.
    const unique=new Map(rows.map(r=>[JSON.stringify([r.discharge,r.planned,r.done,Boolean(r.planConflict)]),r]));
    const first=rows[0],unambiguous=unique.size===1&&!rows.some(r=>r.planConflict);
-   const planned=unambiguous?first.planned:null,done=unambiguous?first.done:null;
+   const planned=unambiguous?first.planned:null,done=unique.size===1?first.done:null;
    return {label:first.label,planned,done,remaining:planned!==null&&done!==null&&done<=planned?planned-done:null,needsReview:!unambiguous||planned!==null&&done!==null&&done>planned};
   })}))
  }]));
@@ -199,7 +200,7 @@ function privateReader(env,request,now){
    const n=Math.max(names.length,dates.length,done.length);
    if(n>10000)throw Error('CONSULTATIONS_ROW_LIMIT');
    const rows=Array.from({length:n},(_,j)=>[names[j]?.[0],dates[j]?.[0],dates[j]?.[1],dates[j]?.[2],done[j]?.[0],done[j]?.[1]]);
-   return parseConsultationRows(rows,p.name);
+   return parseConsultationRows(rows,p.name,{completedOnly:Boolean(p.completedOnly)});
   });
  };
 }

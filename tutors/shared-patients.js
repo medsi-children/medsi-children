@@ -205,33 +205,43 @@
     content.append(heading);summary.append(content);block.append(summary);
     if(!expandable)return block;
     summary.append(node('span','patient-psychology-chevron'));
-    const shortLabels={'Индивидуальное занятие':'Индивидуальные','Занятие с КПТ':'С КПТ','Психологическое сопровождение':'Сопровождение','Психотерапевтическое сопровождение':'Психотерапия','Семейное занятие':'Семейные'};
+    function counts(item){
+      if(item.needsReview)return item.done!=null?'Выполнено '+item.done:'Сверка';
+      if(item.done!=null&&item.planned!=null)return item.done+'/'+item.planned;
+      if(item.done!=null)return 'Вып. '+item.done;
+      if(item.planned!=null)return 'План '+item.planned;
+      return '';
+    }
     const chips=node('div','patient-psychology-chips');
     if(names.length===1&&groups.length===1){
-      const items=groups[0].items;
-      chips.append(node('span','patient-psychology-caption','Осталось:'));
+      const items=groups[0].items.filter(item=>counts(item));
       for(const item of items.slice(0,3)){
-        const value=item.needsReview||item.remaining==null?'—':String(item.remaining);
-        const chip=node('span','patient-psychology-chip',(shortLabels[item.label]||item.label)+': '+value);
-        chip.title=item.label+(item.needsReview?' · требуется сверка':item.remaining==null?' · остаток не определён':' · осталось '+value);
+        const chip=node('span','patient-psychology-chip',item.label+': '+counts(item));
+        chip.title=item.label+(item.needsReview?' · требуется сверка':item.remaining!=null?' · осталось '+item.remaining:item.done!=null?' · выполнено '+item.done:item.planned!=null?' · запланировано '+item.planned:'');
         chips.append(chip);
       }
       if(items.length>3)chips.append(node('span','patient-psychology-chip','+'+(items.length-3)));
     }else{
-      const items=groups.flatMap(g=>g.items),known=items.filter(i=>!i.needsReview&&i.remaining!=null),unknown=known.length!==items.length;
-      const count=known.reduce((n,i)=>n+i.remaining,0);
-      chips.append(node('span','patient-psychology-caption',known.length?'Осталось: '+count+(unknown?' + уточнение':''):'Остаток уточняется'));
+      const items=groups.flatMap(g=>g.items).filter(item=>counts(item));
+      // Do not mix completed-only courses with courses that have a confirmed plan.
+      const known=items.filter(i=>!i.needsReview&&i.done!=null&&i.planned!=null);
+      const completedOnly=items.filter(i=>i.done!=null&&!known.includes(i));
+      if(known.length)chips.append(node('span','patient-psychology-chip','Вып.: '+known.reduce((n,i)=>n+i.done,0)+'/'+known.reduce((n,i)=>n+i.planned,0)));
+      if(completedOnly.length)chips.append(node('span','patient-psychology-chip','Вып. без плана: '+completedOnly.reduce((n,i)=>n+i.done,0)));
+      if(items.some(i=>i.done==null))chips.append(node('span','patient-psychology-chip','Подробнее'));
     }
-    content.append(chips);
+    if(chips.children.length)content.append(chips);
     const details=node('div','patient-psychology-details');
     for(const group of groups){
       const person=node('div','patient-psychology-person');
       if(names.length>1)person.append(node('strong','patient-psychology-name',group.psychologist));
       for(const item of group.items){
         const line=node('div','patient-psychology-service');
-        const detail=item.needsReview?'Требуется сверка':item.remaining!=null?'Осталось '+item.remaining:item.planned==null?'План не указан':'Проведение не отмечено';
-        line.append(node('span','patient-psychology-service-name',item.label),node('span','patient-psychology-remaining',detail));
-        if(item.done!=null||item.planned!=null)line.append(node('small','patient-psychology-progress',(item.done!=null?'Проведено '+item.done:'Проведено —')+(item.planned!=null?' из '+item.planned:'')));
+        const detail=item.needsReview?'Требуется сверка':item.remaining!=null?'Осталось '+item.remaining:'';
+        line.append(node('span','patient-psychology-service-name',item.label));
+        if(detail)line.append(node('span','patient-psychology-remaining',detail));
+        const progress=item.done!=null?'Выполнено '+item.done+(item.planned!=null?' из '+item.planned:''):item.planned!=null?'Запланировано '+item.planned:'';
+        if(progress)line.append(node('small','patient-psychology-progress',progress));
         person.append(line);
       }
       details.append(person);

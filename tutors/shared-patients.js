@@ -186,6 +186,33 @@
     return info;
   }
 
+  function psychologyStrip(patient){
+    if(!patient.psychologyStatus)return null;
+    const block=node('section','patient-psychology');
+    const names=Array.isArray(patient.psychologists)?patient.psychologists:[];
+    const groups=Array.isArray(patient.psychologySessions)?patient.psychologySessions:[];
+    if(!names.length){
+      const label=patient.psychologyStatus==='loading'?'Уточняем психолога…':patient.psychologyStatus==='unavailable'?'Данные психолога временно недоступны':'Психолог не подтверждён';
+      block.append(node('span','patient-psychology-caption',label));return block;
+    }
+    for(const name of names){
+      const person=node('div','patient-psychology-person');
+      person.append(node('span','patient-psychology-caption','Психолог'),node('strong','patient-psychology-name',name));
+      const group=groups.find(g=>g.psychologist===name);
+      for(const item of group?.items||[]){
+        const line=node('div','patient-psychology-service');
+        line.append(node('span','patient-psychology-service-name',item.label));
+        const detail=item.needsReview?'Требуется сверка':item.remaining!=null?'Осталось '+item.remaining:item.planned==null?'План не указан':'Проведение не отмечено';
+        const value=node('span','patient-psychology-remaining',detail);
+        if(item.planned!=null&&item.done!=null&&!item.needsReview)value.title='Проведено '+item.done+' из '+item.planned;
+        line.append(value);
+        if(item.done!=null||item.planned!=null)line.append(node('small','patient-psychology-progress',(item.done!=null?'Проведено '+item.done:'Проведено —')+(item.planned!=null?' из '+item.planned:'')));
+        person.append(line);
+      }
+      block.append(person);
+    }
+    return block;
+  }
   function patientRow(patient,day,scale){
     const row=node('li','medsi-roster-line patient-card');
     const name=patient.childName||'Имя ребёнка не указано';
@@ -218,7 +245,9 @@
       discharge.append(edit);
     }
     dates.append(patientDate('Госпитализация',patient.admission),discharge);
-    row.append(identity,dates,patientDeadline(patient,day,scale));
+    row.append(identity,dates);
+    const psychology=psychologyStrip(patient);if(psychology)row.append(psychology);
+    row.append(patientDeadline(patient,day,scale));
     if(syncPanel)row.append(syncPanel);
     if(patient.hideable){
       const visibility=node('button','patient-icon '+(patient.hidden?'patient-restore':'patient-remove'));

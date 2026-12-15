@@ -161,3 +161,14 @@ body[data-screen="screenPatients"] {overflow:hidden}
 .patient-sync-panel.hidden{display:none!important}.patient-sync-copy{flex:1;min-width:0}.patient-sync-copy strong{font-size:13px}.patient-sync-reason{font-size:13px;line-height:1.45;margin:5px 0}.patient-sync-copy small{font-size:11px;color:inherit;opacity:.8}.patient-sync-retry{flex:none;color:inherit;background:transparent;border-color:currentColor}
 
 .patient-sync-suggestion{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:13px;font-weight:600}.patient-sync-suggestion span{flex:1}.patient-sync-accept{flex:none;color:#246f54;background:#e8f4e9;border-color:#86bd9e}
+
+/* Compact consultation strip shared by all authenticated staff cards. */
+.patient-psychology {display:grid;gap:8px;padding:10px 12px;border-radius:11px;background:color-mix(in srgb,currentColor 5%,transparent);border:1px solid color-mix(in srgb,currentColor 10%,transparent)}
+.patient-psychology-person {display:grid;gap:5px;min-width:0}
+.patient-psychology-person+.patient-psychology-person {padding-top:8px;border-top:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+.patient-psychology-caption {font-size:12px;opacity:.72;font-weight:550;line-height:1.2}
+.patient-psychology-name {font-size:15px;line-height:1.35;font-weight:720;overflow-wrap:anywhere}
+.patient-psychology-service {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;align-items:baseline;padding-top:6px;border-top:1px solid color-mix(in srgb,currentColor 10%,transparent);font-size:13px;line-height:1.3}
+.patient-psychology-service-name {overflow-wrap:anywhere}
+.patient-psychology-remaining {font-size:12px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.patient-psychology-progress {grid-column:1/-1;font-size:11px;opacity:.72;font-variant-numeric:tabular-nums}

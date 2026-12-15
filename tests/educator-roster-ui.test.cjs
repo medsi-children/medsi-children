@@ -1043,7 +1043,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=20261202-patient-safe-top-1/);
+  assert.match(html,/shared-patients\.css\?v=20261215-consultations-1/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1243,4 +1243,18 @@ test('open parent phones reconcile remote deletions and keep the last snapshot o
  fail=true;await listeners.online();assert.equal(rendered.length,1);
  doc.hidden=true;await listeners.visibilitychange();assert.equal(calls,3);
  doc.hidden=false;doc.body.dataset.screen='screenChoose';await listeners.pageshow();assert.equal(calls,3);
+});
+
+
+test('psychologist strip shows names for all staff and counts only if returned by the API',()=>{
+ const js=read('tutors/shared-patients.js'),start=js.indexOf('  function psychologyStrip('),end=js.indexOf('  function patientRow(',start);
+ const node=(tag,className,value)=>({tag,className,textContent:value||'',children:[],append(...items){this.children.push(...items)}});
+ const render=new Function('node',js.slice(start,end)+';return psychologyStrip;')(node);
+ const flatten=n=>[n.textContent,...n.children.flatMap(flatten)].join(' ');
+ const person={psychologyStatus:'ready',psychologists:['Тестовый Психолог']};
+ const ordinary=flatten(render(person));assert.match(ordinary,/Тестовый Психолог/);assert.doesNotMatch(ordinary,/Осталось|Проведено/);
+ const specialist=flatten(render({...person,psychologySessions:[{psychologist:'Тестовый Психолог',items:[{label:'Индивидуальное занятие',planned:8,done:3,remaining:5},{label:'Занятие с КПТ',planned:null,done:2,remaining:null}]}]}));
+ assert.match(specialist,/Осталось 5/);assert.match(specialist,/Проведено 3 из 8/);assert.match(specialist,/План не указан/);
+ assert.match(flatten(render({psychologyStatus:'unavailable'})),/временно недоступны/);
+ assert.equal(render({}),null);
 });

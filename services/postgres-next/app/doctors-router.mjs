@@ -73,8 +73,9 @@ export function createDoctorsRouter(services, env) {
     ok:true,
     patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:false}))
       .filter(patient=>!patient.hidden)
-      .map(({id,childName,parents,admission,discharge,dischargeSource})=>({
+      .map(({id,childName,parents,admission,discharge,dischargeSource,psychologists,psychologyStatus})=>({
         id,childName,parents:parents||[],admission,discharge,dischargeSource,
+        ...(psychologyStatus?{psychologyStatus,psychologists:psychologists||[]}:{}),
         editable:false,hideable:false
       }))
   })));
@@ -135,8 +136,10 @@ export function createDoctorsRouter(services, env) {
   router.get('/diagnostics',run(()=>({ok:true,sync:services.doctorsPlans?.diagnostics()||null})));
   router.get('/patients',run(async(req)=>({ok:true,
     patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:req.query.includeHidden==='1',includeSyncDiagnostics:req.staffRole==='administrator'})).map(patient=>{
-      if(req.staffRole==='administrator')return patient;
-      const {syncIssue,diskWriteStatus,...visible}=patient;return visible;
+      const {psychologySessions,...base}=patient;
+      if(req.staffRole==='administrator')return base;
+      const {syncIssue,diskWriteStatus,...visible}=base;
+      return ['doctor','psychologist'].includes(req.staffRole)&&Array.isArray(psychologySessions)?{...visible,psychologySessions}:visible;
     })
   })));
   router.post('/discharge-suggestion',run(async(req,res)=>{

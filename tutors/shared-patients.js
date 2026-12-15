@@ -206,9 +206,9 @@
     if(!expandable)return block;
     summary.append(node('span','patient-psychology-chevron'));
     function counts(item){
-      if(item.needsReview)return item.done!=null?'Выполнено '+item.done:'Сверка';
+      if(item.needsReview)return item.done!=null?String(item.done)+' · сверка':'Сверка';
       if(item.done!=null&&item.planned!=null)return item.done+'/'+item.planned;
-      if(item.done!=null)return 'Вып. '+item.done;
+      if(item.done!=null)return String(item.done);
       if(item.planned!=null)return 'План '+item.planned;
       return '';
     }
@@ -216,7 +216,7 @@
     if(names.length===1&&groups.length===1){
       const items=groups[0].items.filter(item=>counts(item));
       for(const item of items.slice(0,3)){
-        const chip=node('span','patient-psychology-chip',item.label+': '+counts(item));
+        const chip=node('span','patient-psychology-chip',item.label+' '+counts(item));
         chip.title=item.label+(item.needsReview?' · требуется сверка':item.remaining!=null?' · осталось '+item.remaining:item.done!=null?' · выполнено '+item.done:item.planned!=null?' · запланировано '+item.planned:'');
         chips.append(chip);
       }
@@ -226,8 +226,8 @@
       // Do not mix completed-only courses with courses that have a confirmed plan.
       const known=items.filter(i=>!i.needsReview&&i.done!=null&&i.planned!=null);
       const completedOnly=items.filter(i=>i.done!=null&&!known.includes(i));
-      if(known.length)chips.append(node('span','patient-psychology-chip','Вып.: '+known.reduce((n,i)=>n+i.done,0)+'/'+known.reduce((n,i)=>n+i.planned,0)));
-      if(completedOnly.length)chips.append(node('span','patient-psychology-chip','Вып. без плана: '+completedOnly.reduce((n,i)=>n+i.done,0)));
+      if(known.length)chips.append(node('span','patient-psychology-chip','Всего '+known.reduce((n,i)=>n+i.done,0)+'/'+known.reduce((n,i)=>n+i.planned,0)));
+      if(completedOnly.length)chips.append(node('span','patient-psychology-chip','Выполнено '+completedOnly.reduce((n,i)=>n+i.done,0)));
       if(items.some(i=>i.done==null))chips.append(node('span','patient-psychology-chip','Подробнее'));
     }
     if(chips.children.length)content.append(chips);

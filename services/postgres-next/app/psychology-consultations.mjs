@@ -2,10 +2,12 @@ import {createSign} from 'node:crypto';
 import {doctorNameParts} from './doctors-names.mjs';
 
 // Never read payment/bonus columns, persist clinical data, or log source rows.
+// Supplemental notes are parsed only for unambiguous explicit planned counts.
 const PROVIDERS=[
- {sheet:'ТАТАРИНОВА',name:'Екатерина Татаринова',dates:'B:D',done:'F:F'},
- {sheet:'АХМЕРОВА',name:'Полина Ахмерова',dates:'C:E',done:'G:G'},
- {sheet:'АЗНАУРЬЯНЦ',name:'Наталья Азнаурьянц',dates:'C:E',done:'G:G'}
+ {sheet:'ТАТАРИНОВА',name:'Екатерина Татаринова',dates:'B:D',done:'F:G'},
+ {sheet:'АХМЕРОВА',name:'Полина Ахмерова',dates:'C:E',done:'G:H'},
+ {sheet:'АЗНАУРЬЯНЦ',name:'Наталья Азнаурьянц',dates:'C:E',done:'G:H'},
+ {sheet:'ЖИВИЛО',name:'Елена Живило',dates:'B:D',done:'F:G'}
 ];
 const MONTHS=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
 const CACHE_MS=25000,MAX_BODY=2*1024*1024;
@@ -80,19 +82,43 @@ const int=v=>/^\d{1,3}$/u.test(clean(v))?Number(clean(v)):null;
 export function consultationService(value){
  const raw=norm(value).replace(/[–—−]/gu,'-').replace(/\s*-\s*/gu,'-');
  if(!raw||raw.length>100)return null;
- const count=/[\s-]+(\d{1,3})$/u.exec(raw);
+ const count=/(?:[\s-]+|(?<=[а-яё]))(\d{1,3})$/u.exec(raw);
  const planned=count?int(count[1]):null;
  const base=(count?raw.slice(0,count.index):raw).trim();
- let key=base,label='Дополнительное занятие';
- if(/(?:^|[\s-])кпт(?:$|[\s-])|^заняти[ея].*кпт/u.test(base)){key='кпт';label='Занятие с КПТ';}
+ let key=base,label='Дополнительное занятие',single=false;
+ // Different CBT modalities and diagnostic services stay separate.
+ if(/(?:^|[\s-])кпт(?:$|[\s-])|^заняти[ея].*кпт/u.test(base)){
+  if(/(?:^|-)сс(?:-|$)/u.test(base)){key='кпт-сс';label='Занятие с КПТ (СС)';}
+  else {key='кпт';label='Занятие с КПТ';}
+ }
  else if(/^(?:ик|пик|индив(?:идуальн\p{L}*)?\.?\s+(?:заняти\p{L}*|консультаци\p{L}*))(?:\s+(?:первичн\p{L}*|повторн\p{L}*))?$/u.test(base)){key='ик';label='Индивидуальное занятие';}
- else if(/^(?:оср|обследован\p{L}*)$/u.test(base)){key='оср';label='Обследование';}
+ else if(/^(?:оср|обследован\p{L}*)$/u.test(base)){key='оср';label='Обследование';single=true;}
  else if(/^(?:пс|сопр|психологическое сопровождение)$/u.test(base)){key='сопровождение';label='Психологическое сопровождение';}
  else if(/^(?:птс|психотерапевтическое сопровождение)$/u.test(base)){key='птс';label='Психотерапевтическое сопровождение';}
  else if(/^гипнотерапи/u.test(base)){key='гипнотерапия';label='Гипнотерапия';}
- else if(/^(?:пхи|рппи|ппи|диагностик\p{L}*)$/u.test(base)){key=base;label='Диагностика';}
+ else if(/^арт[\s-]?терапи/u.test(base)){key='арт-терапия';label='Арт-терапия';}
+ else if(base==='векслер'){key='векслер';label='Тест Векслера';single=true;}
+ else if(/^(?:panss|панс|пансс)$/u.test(base)){key='panss';label='Оценка по шкале PANSS';single=true;}
+ else if(/^(?:пхи|рппи|ппи|пато)$/u.test(base)){key=base;label='Диагностика ('+base.toLocaleUpperCase('ru')+')';}
+ else if(/^диагностик\p{L}*$/u.test(base)){key='диагностика';label='Диагностика';}
  else if(/^семейн\p{L}*\s+(?:психотерапи\p{L}*|консультаци\p{L}*|сесси\p{L}*)$/u.test(base)){key='семейная';label='Семейное занятие';}
- return {key,label,planned:planned??(key==='оср'?1:null)};
+ else if(/^[а-яё]{2,6}(?:-[а-яё]{2,6})?$/u.test(base)){
+  // Unverified internal codes are retained as a short discriminator, never
+  // expanded into invented clinical terminology.
+  label='Занятие ('+base.toLocaleUpperCase('ru')+')';
+ }else if(!/^[\p{L}\s-]+$/u.test(base)){label='Дополнительное занятие';}
+ else if(/^(?:индив\p{L}*|групп\p{L}*|семейн\p{L}*|психолог\p{L}*|психотерап\p{L}*|заняти\p{L}*|консультац\p{L}*|коррекц\p{L}*|терапи\p{L}*|тест\p{L}*|тренинг\p{L}*)/u.test(base)&&base.length<=55){
+  label=base[0].toLocaleUpperCase('ru')+base.slice(1);
+ }
+ return {key,label,planned:planned??(single?1:null)};
+}
+export function explicitNotePlan(value){
+ const s=norm(value);
+ // No arithmetic, bare numbers, informal split assignments, prices or
+ // free-text guesses. Only a whole, explicitly identified plan statement.
+ const match=/^(?:план(?:ируется)?|запланировано|назначено|всего)\s*[:=-]?\s*(\d{1,3})(?:\s+(?:заняти[еяй]|сеанс(?:а|ов)?|консультаци[яий]))?\.?$/u.exec(s)
+  ||/^(\d{1,3})\s+(?:заняти[еяй]|сеанс(?:а|ов)?|консультаци[яий])\s+(?:запланировано|назначено)\.?$/u.exec(s);
+ return match?int(match[1]):null;
 }
 export function parseConsultationRows(rows,psychologist){
  if(!Array.isArray(rows)||!rows.length||norm(rows[0][2])!=='стационар'||norm(rows[0][3])!=='услуга'||norm(rows[0][4])!=='сделано')
@@ -104,7 +130,9 @@ export function parseConsultationRows(rows,psychologist){
   if(!parts||parts.length>3)continue;
   const dates=period(row[2],s),service=consultationService(row[3]);
   if(!dates||!service)continue;
-  out.push({parts,psychologist,...dates,...service,done:int(row[4])});
+  const notePlan=explicitNotePlan(row[5]);
+  const planConflict=notePlan!==null&&service.planned!==null&&notePlan!==service.planned;
+  out.push({parts,psychologist,...dates,...service,planned:planConflict?null:service.planned??notePlan,done:int(row[4]),planConflict});
  }
  return out;
 }
@@ -129,8 +157,8 @@ export function matchConsultations(patients,records){
   sessions:[...byPsych].map(([psychologist,services])=>({psychologist,items:[...services.values()].map(rows=>{
    // Repeated rows may be monthly copies or separate courses. Do not sum
    // unverified duplicates, or expose a made-up remaining number.
-   const unique=new Map(rows.map(r=>[JSON.stringify([r.discharge,r.planned,r.done]),r]));
-   const first=rows[0],unambiguous=unique.size===1;
+   const unique=new Map(rows.map(r=>[JSON.stringify([r.discharge,r.planned,r.done,Boolean(r.planConflict)]),r]));
+   const first=rows[0],unambiguous=unique.size===1&&!rows.some(r=>r.planConflict);
    const planned=unambiguous?first.planned:null,done=unambiguous?first.done:null;
    return {label:first.label,planned,done,remaining:planned!==null&&done!==null&&done<=planned?planned-done:null,needsReview:!unambiguous||planned!==null&&done!==null&&done>planned};
   })}))
@@ -170,7 +198,7 @@ function privateReader(env,request,now){
    const [names,dates,done]=ranges.slice(i*3,i*3+3).map(range=>range.values||[]);
    const n=Math.max(names.length,dates.length,done.length);
    if(n>10000)throw Error('CONSULTATIONS_ROW_LIMIT');
-   const rows=Array.from({length:n},(_,j)=>[names[j]?.[0],dates[j]?.[0],dates[j]?.[1],dates[j]?.[2],done[j]?.[0]]);
+   const rows=Array.from({length:n},(_,j)=>[names[j]?.[0],dates[j]?.[0],dates[j]?.[1],dates[j]?.[2],done[j]?.[0],done[j]?.[1]]);
    return parseConsultationRows(rows,p.name);
   });
  };

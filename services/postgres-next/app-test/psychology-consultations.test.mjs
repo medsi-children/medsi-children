@@ -81,3 +81,21 @@ test('staff API filters counts from educator and administrator, keeps names, den
  }
  for(const endpoint of ['/patients','/educator-patients'])assert.equal((await fetch(base+endpoint,{headers:{'X-Medsi-Chat-Session':'parent'}})).status,401);
 });
+
+test('additional individual and diagnostic services stay distinct; unknown codes are not invented',()=>{
+ assert.equal(consultationService('арт терапия').label,'Арт-терапия');
+ assert.equal(consultationService('Векслер').label,'Тест Векслера');
+ assert.equal(consultationService('panss').label,'Оценка по шкале PANSS');
+ assert.equal(consultationService('ППР-10').planned,10);
+ assert.equal(consultationService('сопр5').planned,5);
+ assert.notEqual(consultationService('КПТ-СС-3').key,consultationService('КПТ-ИК-3').key);
+ assert.notEqual(consultationService('ППИ').label,consultationService('ПХИ').label);
+});
+test('explicit supplementary plan is used, informal or conflicting statements are not guessed',()=>{
+ const rows=parseConsultationRows([header,['ДЕКАБРЬ 2026'],
+ ['Условный Пациент','','09.12-25.12','ИНДИВ ЗАНЯТИЕ','2','План: 6 занятий'],
+ ['Условный Пациент','','09.12-25.12','КПТ','1','3*2'],
+ ['Условный Пациент','','09.12-25.12','ППР-8','3','назначено 6 занятий']],doctor);
+ const items=matchConsultations([{id:'synthetic',childName:'Условный Пациент',episode:'2026-12-09'}],rows).get('synthetic').sessions[0].items;
+ assert.deepEqual(items.map(i=>[i.planned,i.remaining,i.needsReview]),[[6,4,false],[null,null,false],[null,null,true]]);
+});

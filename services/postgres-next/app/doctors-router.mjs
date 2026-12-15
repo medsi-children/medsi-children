@@ -116,7 +116,11 @@ export function createDoctorsRouter(services, env) {
       try{
         const auth=await services.sessions?.verifyWorker?.(staffToken)||(allowStaffPreviewDoctors(req.method,req.path)?await services.sessions?.verifyStaffPreview?.(staffToken):null);
         if(!isSpecialist(auth?.role)||auth.preview)return fail(res,401,'Войдите в панель сотрудника.');
-        req.staffRole=auth.role;return next();
+        req.staffRole=auth.role;
+        // Legacy doctor cookies may use the historical shared educator login.
+        // Counts require an explicitly verified doctor/psychologist worker role.
+        req.canReadPsychologyCounts=['doctor','psychologist'].includes(auth.role);
+        return next();
       }catch{return fail(res,503,'Сервис временно недоступен.');}
     }
     const token=req.get('cookie')?.split(/;\s*/u).find(v=>v.startsWith(COOKIE+'='))?.slice(COOKIE.length+1);
@@ -139,7 +143,7 @@ export function createDoctorsRouter(services, env) {
       const {psychologySessions,...base}=patient;
       if(req.staffRole==='administrator')return base;
       const {syncIssue,diskWriteStatus,...visible}=base;
-      return ['doctor','psychologist'].includes(req.staffRole)&&Array.isArray(psychologySessions)?{...visible,psychologySessions}:visible;
+      return req.canReadPsychologyCounts===true&&Array.isArray(psychologySessions)?{...visible,psychologySessions}:visible;
     })
   })));
   router.post('/discharge-suggestion',run(async(req,res)=>{

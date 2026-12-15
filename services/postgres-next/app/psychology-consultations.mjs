@@ -55,7 +55,7 @@ function sections(rows){
   if(h)out.push({...h,index:i,offset:out.length?out.at(-1).offset+(h.month-out.at(-1).month+12)%12:0});
  }
  // Use explicit dates/years as anchors, never the current year by default.
- let anchor=null;
+ const anchors=new Set();
  for(let i=0;i<out.length;i++){
   const s=out[i],next=out[i+1]?.index??rows.length,years=new Set();
   for(let j=s.index+1;j<next;j++){
@@ -69,13 +69,12 @@ function sections(rows){
    }
   }
   s.evidence=s.year??(years.size===1?[...years][0]:null);
-  if(s.evidence)anchor=s.evidence*12+s.month-1-s.offset;
+  if(s.evidence)anchors.add(s.evidence*12+s.month-1-s.offset);
  }
- if(anchor===null)return out.map(s=>({...s,year:null}));
- return out.map(s=>{
-  const serial=anchor+s.offset,y=Math.floor(serial/12);
-  return {...s,year:s.evidence&&s.evidence!==y?null:y};
- });
+ // Contradictory anchors must not reassign an undated historical course.
+ if(anchors.size!==1)return out.map(s=>({...s,year:s.evidence||null}));
+ const anchor=[...anchors][0];
+ return out.map(s=>({...s,year:Math.floor((anchor+s.offset)/12)}));
 }
 const int=v=>/^\d{1,3}$/u.test(clean(v))?Number(clean(v)):null;
 export function consultationService(value){

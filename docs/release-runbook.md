@@ -22,3 +22,9 @@
 
 ## Секреты
 Хранить только в менеджерах секретов Timeweb / других одобренных сервисов. Не переносить реальные отчёты, сообщения, фотографии или секреты в Git, Issues, Actions, логи или чат. Архивные ветки не являются защищённым секретным хранилищем.
+
+
+## Deployment health and transient database startup (2026-12-15)
+- Keep Timeweb's healthcheck path `/health`: it returns 200 only once protected services are initialized, and does not query external systems after readiness. `/__health` is a separate live PostgreSQL diagnostic and `/__group-therapy-health` is an optional integration diagnostic; do not use either as the platform liveness probe.
+- Startup logs record `MEDSI_NEXT_STARTUP_STAGE` with a fixed stage code and elapsed milliseconds, followed by `MEDSI_NEXT_STAND_READY` on successful startup. Known transient PostgreSQL connection/lock/transaction errors during required startup preparation retry with capped exponential backoff on the same HTTP listener; permanent configuration or schema failures stay unready. No change to database schema, credentials, or protected route access.
+- If deployment stops before `MEDSI_NEXT_STAND_ENTRY_STARTED` or port binding, inspect Timeweb build/install/container logs. If it stops after `MEDSI_NEXT_STAND_READY`, inspect platform healthcheck routing, container termination and resource limits. Preserve previous production deployment until a new version is verified.

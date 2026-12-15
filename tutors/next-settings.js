@@ -241,7 +241,13 @@
     const timeout=setTimeout(()=>controller.abort(),20000);
     try{
     const session=await MedsiEducatorSession.get();
-    const response=await fetch(path,{method,headers:{'Content-Type':'application/json','X-Medsi-Chat-Session':session.token},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store',signal:controller.signal});
+    const send=auth=>fetch(path,{method,headers:{'Content-Type':'application/json','X-Medsi-Chat-Session':auth.token},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store',signal:controller.signal});
+    let response=await send(session);
+    // A background read must recover from an expired or revoked session just
+    // like the shared transport. Never replay a mutation automatically here.
+    if(method==='GET'&&response.status===401&&typeof MedsiEducatorSession.renew==='function'){
+      response=await send(await MedsiEducatorSession.renew(session.token));
+    }
     // A gateway may return an empty or non-JSON body after a failed request.
     // Do not expose the browser's JSON.parse exception or assume a write failed.
     const responseText=await response.text();
@@ -835,9 +841,13 @@
   function stopRosterPolling(){
     if(rosterPollTimer){clearInterval(rosterPollTimer);rosterPollTimer=null;}
   }
-  document.addEventListener('visibilitychange',()=>{
+  function resumeRosterPolling(){
     if(staffRole!=='doctor'&&opened&&!document.hidden)void refreshRoster({silent:true});
-  });
+  }
+  document.addEventListener('visibilitychange',resumeRosterPolling);
+  window.addEventListener('focus',resumeRosterPolling);
+  window.addEventListener('pageshow',resumeRosterPolling);
+  window.addEventListener('online',resumeRosterPolling);
   function nameToken(row,name,canonical){
     const token=textNode('span','medsi-name-token'+(canonical?' medsi-name-canonical':''),'');token.dataset.tone=String(Math.max(0,row.variants.indexOf(name)-1)%4);
     const button=textNode('button','medsi-name-word',name);button.type='button';

@@ -706,3 +706,33 @@ test('group therapy diagnostics are separate from liveness and return only integ
   assert.equal((await fetch(root+'/health')).status,200);
  }finally{await new Promise(resolve=>server.close(resolve))}
 });
+
+
+test('transient PostgreSQL schema lock and connection loss retry the entire protected startup on the same port',async()=>{
+ let connects=0,prepares=0,verifies=0,closed=0,services=0;
+ const stand=await startIsolatedStand({...env,PORT:'0'},{startupRetryMs:5,
+  connect:async()=>{connects++;return {sql:{},driver:{close:async()=>{closed++;}}}},
+  prepareChildSchema:async()=>{if(++prepares===1)throw Object.assign(Error('synthetic lock'),{code:'55P03'});},
+  verifyChildSchema:async()=>{if(++verifies===1)throw Object.assign(Error('synthetic disconnected'),{code:'08006'});},
+  makeServices:()=>{services++;return fakeServices();}});
+ try{
+  if(!stand.server.listening)await new Promise(r=>stand.server.once('listening',r));
+  const port=stand.server.address().port;await stand.initialize;
+  for(let i=0;i<100&&stand.status.code!=='READY';i++)await new Promise(r=>setTimeout(r,10));
+  assert.equal(stand.status.code,'READY');assert.equal(stand.server.address().port,port);
+  assert.equal(connects,3);assert.equal(prepares,3);assert.equal(verifies,2);assert.equal(services,1);assert.equal(closed,2);
+  assert.equal((await fetch('http://127.0.0.1:'+port+'/health')).status,200);
+ }finally{await stand.shutdown();}assert.equal(closed,3);
+});
+
+test('permanent schema errors remain unready and never loop or construct protected services',async()=>{
+ let connects=0,closed=0,services=0;
+ const stand=await startIsolatedStand({...env,PORT:'0'},{startupRetryMs:5,
+  connect:async()=>{connects++;return {sql:{},driver:{close:async()=>{closed++;}}}},
+  prepareChildSchema:async()=>{throw Object.assign(Error('synthetic missing column'),{code:'42703'});},
+  makeServices:()=>{services++;return fakeServices();}});
+ try{
+  await stand.initialize;await new Promise(r=>setTimeout(r,35));
+  assert.equal(stand.status.code,'CURRENT_CHILD_SCHEMA_NOT_READY');assert.equal(connects,1);assert.equal(closed,1);assert.equal(services,0);
+ }finally{await stand.shutdown();}assert.equal(closed,1);
+});

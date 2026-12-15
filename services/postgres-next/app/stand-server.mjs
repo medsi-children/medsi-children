@@ -4,6 +4,14 @@ import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 // PostgreSQL is the only database connector accepted by the NEXT runtime.
+// Only retry known transient failures in pre-readiness, idempotent database work.
+// Configuration, authentication and schema-contract errors remain fail-closed.
+function transientStartupError(error){
+  const code=String(error?.code||'');
+  return error?.retryable===true || /^08[A-Z0-9]{3}$/.test(code) ||
+    ['ECONNREFUSED','ECONNRESET','EPIPE','ETIMEDOUT','EHOSTUNREACH','ENETUNREACH','EAI_AGAIN',
+     '57P01','57P02','57P03','53300','40001','40P01','55P03','57014'].includes(code);
+}
 async function closeDatabaseDriver(driver) {
   const closer=typeof driver?.close==='function' ? ()=>driver.close()
     :typeof driver?.destroy==='function' ? ()=>driver.destroy():null;
@@ -462,13 +470,14 @@ export async function startIsolatedStand(env=process.env,{
   });
   if(externalServer)installHandler(app);
   let doctorsDiskRead,groupTherapy;
+  const releaseDriver=async()=>{const current=driver;driver=null;await closeDatabaseDriver(current);};
   const shutdown=async()=>{
     stopped=true;
     if(startupTimer){clearTimeout(startupTimer);startupTimer=null;}
     doctorsDiskRead?.stop();groupTherapy?.stop();
     if(ticker)clearInterval(ticker);
     await new Promise(resolve=>server.close(resolve));
-    await closeDatabaseDriver(driver);
+    await releaseDriver();
   };
   process.once('SIGTERM',()=>{void shutdown().then(()=>process.exit(0));});
   process.once('SIGINT',()=>{void shutdown().then(()=>process.exit(0));});
@@ -476,10 +485,12 @@ export async function startIsolatedStand(env=process.env,{
   const initializeAttempt=async()=>{
     if(stopped||backend)return;
     state.phase='connecting';
+    const startedAt=Date.now();
+    const stage=code=>{state.code=code;console.log('MEDSI_NEXT_STARTUP_STAGE',code,'elapsed_ms='+Math.max(0,Date.now()-startedAt));};
     let connection=null;
     try{
       requireEnv(env);
-      state.code='POSTGRES_CONNECT_PENDING';
+      stage('POSTGRES_CONNECT_PENDING');
       connection=await connect(env);
       if(stopped){
         await closeDatabaseDriver(connection?.driver);
@@ -488,27 +499,31 @@ export async function startIsolatedStand(env=process.env,{
       driver=connection.driver;
       // Make report ownership available via child_id, then retire the old
       // hospital schema where possible. No clinical report data is deleted.
-      state.code='CURRENT_CHILD_COLUMNS_PENDING';
+      stage('CURRENT_CHILD_COLUMNS_PENDING');
       const prepared=await prepareChildSchema(connection.sql);
+      if(stopped)return;
       await verifyChildSchema(connection.sql);
+      if(stopped)return;
       console.log('MEDSI_CURRENT_CHILD_COLUMNS_READY');
       if(prepared?.deferred)console.warn('MEDSI_ADMISSIONS_RETIREMENT_DEFERRED');
       else if(prepared?.ok)console.log('MEDSI_ADMISSIONS_RETIREMENT_COMPLETE');
-      state.code='NEXT_SERVICES_PENDING';
+      stage('NEXT_SERVICES_PENDING');
       const team=makeServices===createNextServices?await prepareTeamAuth(connection.sql,env):null;
+      if(stopped)return;
       // The production write generation is persisted before starting the disk worker.
       // No environment mutation, and no dependence on the retired rollout flag.
       const generation=makeServices===createNextServices?await prepareDoctorWriteGeneration(connection.sql,env):null;
+      if(stopped)return;
       const runtimeEnv=generation?{...env,DOCTORS_DISK_WRITE_EPOCH: generation}:env;
       const services=makeServices({sql:connection.sql,env:runtimeEnv,team});
-      state.code='NEXT_ROUTER_PENDING';
+      stage('NEXT_ROUTER_PENDING');
       const actualApp=makeApp(services,{env});
       // Backend only becomes visible once its entire security middleware,
       // sessions, and routes have been constructed successfully.
       backend=actualApp;
       state.phase='ready';
       state.code='READY';
-      console.log('MEDSI_NEXT_STAND_READY');
+      console.log('MEDSI_NEXT_STAND_READY','elapsed_ms='+Math.max(0,Date.now()-startedAt));
       doctorsDiskRead=services.doctorsDiskRead;
       void Promise.resolve().then(()=>doctorsDiskRead?.start()).catch(()=>console.warn('MEDSI_DOCTORS_SYNC_START_FAILED'));
       groupTherapy=services.groupTherapy;
@@ -613,11 +628,11 @@ export async function startIsolatedStand(env=process.env,{
       // SQLSTATE is a fixed PostgreSQL category, never SQL or record contents.
       if(/^[0-9A-Z]{5}$/.test(String(error?.code||'')))
         console.error('MEDSI_NEXT_STARTUP_SQLSTATE_'+error.code);
-      await closeDatabaseDriver(driver);
-      driver=null;
-      if(!stopped&&!backend&&failedAt==='POSTGRES_CONNECT_PENDING'&&error?.retryable===true){
+      await releaseDriver();
+      const retryableStage=['POSTGRES_CONNECT_PENDING','CURRENT_CHILD_COLUMNS_PENDING','NEXT_SERVICES_PENDING'].includes(failedAt);
+      if(!stopped&&!backend&&retryableStage&&transientStartupError(error)){
         const delay=Math.min(30000,Math.max(1,startupRetryMs)*2**Math.min(startupAttempts++,4));
-        console.warn('MEDSI_POSTGRES_STARTUP_RETRY delay_ms='+delay);
+        console.warn('MEDSI_POSTGRES_STARTUP_RETRY delay_ms='+delay+' stage='+failedAt);
         startupTimer=setTimeout(()=>{startupTimer=null;void initializeAttempt()},delay);
         startupTimer.unref?.();
       }

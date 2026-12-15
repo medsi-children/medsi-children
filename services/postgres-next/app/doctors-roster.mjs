@@ -1,4 +1,5 @@
 import {createHmac} from 'node:crypto';
+import {matchConsultations} from './psychology-consultations.mjs';
 
 export function normalizePhone(value) {
   return /^(?:[78])?(\d{10})$/.exec(String(value || '').replace(/\D/g, ''))?.[1] || '';
@@ -9,7 +10,7 @@ export function fullName(value) {
     .replace(/ё/g,'е').trim().replace(/\s+/gu,' ');
 }
 
-export function createDoctorsRoster(sql, env, {greenwood, plans} = {}) {
+export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} = {}) {
   const excluded = new Set(String(env.DOCTORS_EXCLUDED_PHONES || '').split(/[,;\n]+/).map(normalizePhone).filter(Boolean));
   const ref = key => createHmac('sha256', env.NEXT_SESSION_SECRET).update('doctor-patient:'+key).digest('base64url');
 
@@ -78,6 +79,8 @@ export function createDoctorsRoster(sql, env, {greenwood, plans} = {}) {
 
   async function list(options) {
     let patients=await current(options);
+    const consultationSnapshot=consultations?.configured?consultations.snapshot():null;
+    const matched=consultationSnapshot?.status==='ready'?matchConsultations(patients,consultationSnapshot.records):new Map();
     const diskDisplay=await plans?.readDiskDisplay?.(patients);
     let hidden=new Set();
     if(greenwood?.configured&&patients.length){
@@ -88,7 +91,9 @@ export function createDoctorsRoster(sql, env, {greenwood, plans} = {}) {
       if(!options?.includeHidden)patients=patients.filter(patient=>!hidden.has(patient.id));
     }
     return Promise.all(patients.map(async({childId,episode,registry,registryDischarge,...details})=>{
-      const patient={...details,...(registry?{hideable:true,hidden:hidden.has(details.id)}:{})};
+      const match=matched.get(details.id);
+      const psychology=consultationSnapshot?{psychologyStatus:consultationSnapshot.status,psychologists:match?.psychologists||[],psychologySessions:match?.sessions||[]}:{};
+      const patient={...details,...psychology,...(registry?{hideable:true,hidden:hidden.has(details.id)}:{})};
       // A row without a verified start date is visible but cannot be assigned
       // contacts or a plan from a possibly different stay.
       if(registry && !episode)return {...patient,admission:null,discharge:null,editable:false};

@@ -1043,7 +1043,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=20261202-patient-safe-top-1/);
+  assert.match(html,/shared-patients\.css\?v=20261215-consultations-4/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1243,4 +1243,21 @@ test('open parent phones reconcile remote deletions and keep the last snapshot o
  fail=true;await listeners.online();assert.equal(rendered.length,1);
  doc.hidden=true;await listeners.visibilitychange();assert.equal(calls,3);
  doc.hidden=false;doc.body.dataset.screen='screenChoose';await listeners.pageshow();assert.equal(calls,3);
+});
+
+
+test('psychologist strip shows compact actual counts and only authorized data',()=>{
+ const js=read('tutors/shared-patients.js'),start=js.indexOf('  function psychologyStrip('),end=js.indexOf('  function patientRow(',start);
+ const node=(tag,className,value)=>({tag,className,textContent:value||'',children:[],append(...items){this.children.push(...items)}});
+ const openPsychology=new Set(),render=new Function('node','openPsychology',js.slice(start,end)+';return psychologyStrip;')(node,openPsychology);
+ const flatten=n=>[n.textContent,...n.children.flatMap(flatten)].join(' ');
+ const person={id:'synthetic',psychologyStatus:'ready',psychologists:['Тестовый Психолог']};
+ const ordinary=flatten(render(person));assert.match(ordinary,/Тестовый Психолог/);assert.doesNotMatch(ordinary,/Вып|План|Осталось/);
+ const element=render({...person,psychologySessions:[{psychologist:'Тестовый Психолог',items:[{label:'ИК',planned:8,done:3,remaining:5},{label:'КПТ',planned:null,done:2,remaining:null},{label:'ОСР',planned:1,done:0,remaining:1},{label:'ПХИ',planned:1,done:null,remaining:null}]}]});
+ assert.equal(element.tag,'details');assert.equal(element.open,false);const summary=flatten(element.children[0]);assert.match(summary,/ИК 3\/8/);assert.match(summary,/КПТ 2/);assert.match(summary,/ОСР 0\/1/);assert.match(summary,/\+1/);assert.doesNotMatch(summary,/Осталось|План не указан|Вып\./);
+ element.open=true;element.ontoggle();assert.ok(openPsychology.has(person.id));
+ const expanded=flatten(element.children[1]);assert.match(expanded,/Осталось 5/);assert.match(expanded,/Выполнено 3 из 8/);assert.match(expanded,/Выполнено 2/);assert.match(expanded,/Запланировано 1/);assert.doesNotMatch(expanded,/План не указан|Выполнено —/);
+ const only=render({...person,psychologySessions:[{psychologist:'Тестовый Психолог',items:[{label:'ИК',done:0,planned:null,remaining:null}]}]});assert.match(flatten(only),/ИК 0/);assert.doesNotMatch(flatten(only),/Осталось|Запланировано|Вып\./);
+ assert.match(flatten(render({psychologyStatus:'unavailable'})),/временно недоступны/);
+ assert.equal(render({}),null);
 });

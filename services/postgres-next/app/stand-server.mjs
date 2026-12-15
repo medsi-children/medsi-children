@@ -29,6 +29,7 @@ async function closeDatabaseDriver(driver) {
 }
 import {createDoctorsRoster} from './doctors-roster.mjs';
 import {createGreenwoodSource} from './doctors-greenwood.mjs';
+import {createPsychologyConsultations} from './psychology-consultations.mjs';
 import {createDoctorsLocalDates} from './doctors-local-dates.mjs';
 import {createDoctorsDiskRead} from './doctors-disk-read.mjs';
 import {createGroupTherapySchedule} from './group-therapy-schedule.mjs';
@@ -168,7 +169,8 @@ export function createNextServices({sql,env=process.env,team=null}) {
   const groupTherapy=createGroupTherapySchedule({sql,env});
   const wardCalendar=createWardCalendar(sql,{groupTherapy});
   const doctorsPlans=createDoctorsLocalDates({sql,greenwood,listPatients:source.current,diskRead:doctorsDiskRead});
-  const doctorsRoster=createDoctorsRoster(sql,env,{greenwood,plans:doctorsPlans});
+  const consultations=createPsychologyConsultations(env);
+  const doctorsRoster=createDoctorsRoster(sql,env,{greenwood,plans:doctorsPlans,consultations});
   const parentDeletion=createParentDeletionService({sql,currentChildMode:true,
     enabled:env.MEDSI_NEXT_DELETION_ENABLED==='1',
     removeMedia:async key=>{
@@ -186,7 +188,7 @@ export function createNextServices({sql,env=process.env,team=null}) {
   const dbHealth=async()=>{await sql`SELECT 1 AS connected`;};
   const dbSchemaHealth=()=>checkCurrentChildSchema(sql);
   return {sessions,reportReader,reports,chatOperations,chatStore,dashboard,roster,
-    nameVariants,reportEdits,reportHistoryReview,push,parentRegistration,parentAccess,parentDirectory,parentDeletion,passkeys,dbHealth,dbSchemaHealth,media,sql,storage,doctorsDiskRead,doctorsPlans,doctorsRoster,groupTherapy,wardCalendar};
+    nameVariants,reportEdits,reportHistoryReview,push,parentRegistration,parentAccess,parentDirectory,parentDeletion,passkeys,dbHealth,dbSchemaHealth,media,sql,storage,doctorsDiskRead,doctorsPlans,doctorsRoster,groupTherapy,wardCalendar,consultations};
 }
 
 // Fail closed. Deployments must never replay dormant push queues merely
@@ -528,6 +530,7 @@ export async function startIsolatedStand(env=process.env,{
       void Promise.resolve().then(()=>doctorsDiskRead?.start()).catch(()=>console.warn('MEDSI_DOCTORS_SYNC_START_FAILED'));
       groupTherapy=services.groupTherapy;
       void Promise.resolve().then(()=>groupTherapy?.start()).catch(()=>console.warn('MEDSI_THERAPY_SYNC_START_FAILED'));
+      void Promise.resolve().then(()=>services.consultations?.refresh()).catch(()=>console.warn('MEDSI_PSYCHOLOGY_CONSULTATIONS_UNAVAILABLE'));
       // Report the catalog-only schema check even if the public endpoint is unreachable.
       if(typeof services.dbSchemaHealth==='function'){
         void Promise.resolve().then(()=>services.dbSchemaHealth()).then(

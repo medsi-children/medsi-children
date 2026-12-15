@@ -23,6 +23,7 @@
   const countDays=count=>count+' '+({one:'день',few:'дня',many:'дней'}[plural.select(count)]||'дня');
 
   let patients=[],listing=null,renderedDay='',showHidden=false,loaded=false;
+  const openPsychology=new Set();
   const parentLabel=parent=>[parent.parentName,parent.relationship].filter(Boolean).join(' · ')||'Родитель';
 
   function patientDate(label,value){
@@ -186,6 +187,70 @@
     return info;
   }
 
+  function psychologyStrip(patient){
+    if(!patient.psychologyStatus)return null;
+    const names=Array.isArray(patient.psychologists)?patient.psychologists:[];
+    const groups=(Array.isArray(patient.psychologySessions)?patient.psychologySessions:[]).filter(g=>Array.isArray(g.items)&&g.items.length&&names.includes(g.psychologist));
+    if(!names.length){
+      const block=node('div','patient-psychology patient-psychology-empty');
+      const label=patient.psychologyStatus==='loading'?'Уточняем психолога…':patient.psychologyStatus==='unavailable'?'Данные психолога временно недоступны':'Психолог не подтверждён';
+      block.append(node('span','patient-psychology-caption',label));return block;
+    }
+    const expandable=groups.length>0;
+    const block=node(expandable?'details':'div','patient-psychology');
+    const summary=node(expandable?'summary':'div','patient-psychology-summary');
+    const content=node('div','patient-psychology-overview');
+    const heading=node('div','patient-psychology-heading');
+    heading.append(node('span','patient-psychology-caption',names.length>1?'Психологи:':'Психолог:'),node('strong','patient-psychology-name',names.join(', ')));
+    content.append(heading);summary.append(content);block.append(summary);
+    if(!expandable)return block;
+    summary.append(node('span','patient-psychology-chevron'));
+    function counts(item){
+      if(item.needsReview)return item.done!=null?String(item.done)+' · сверка':'Сверка';
+      if(item.done!=null&&item.planned!=null)return item.done+'/'+item.planned;
+      if(item.done!=null)return String(item.done);
+      if(item.planned!=null)return 'План '+item.planned;
+      return '';
+    }
+    const chips=node('div','patient-psychology-chips');
+    if(names.length===1&&groups.length===1){
+      const items=groups[0].items.filter(item=>counts(item));
+      for(const item of items.slice(0,3)){
+        const chip=node('span','patient-psychology-chip',item.label+' '+counts(item));
+        chip.title=item.label+(item.needsReview?' · требуется сверка':item.remaining!=null?' · осталось '+item.remaining:item.done!=null?' · выполнено '+item.done:item.planned!=null?' · запланировано '+item.planned:'');
+        chips.append(chip);
+      }
+      if(items.length>3)chips.append(node('span','patient-psychology-chip','+'+(items.length-3)));
+    }else{
+      const items=groups.flatMap(g=>g.items).filter(item=>counts(item));
+      // Do not mix completed-only courses with courses that have a confirmed plan.
+      const known=items.filter(i=>!i.needsReview&&i.done!=null&&i.planned!=null);
+      const completedOnly=items.filter(i=>i.done!=null&&!known.includes(i));
+      if(known.length)chips.append(node('span','patient-psychology-chip','Всего '+known.reduce((n,i)=>n+i.done,0)+'/'+known.reduce((n,i)=>n+i.planned,0)));
+      if(completedOnly.length)chips.append(node('span','patient-psychology-chip','Выполнено '+completedOnly.reduce((n,i)=>n+i.done,0)));
+      if(items.some(i=>i.done==null))chips.append(node('span','patient-psychology-chip','Подробнее'));
+    }
+    if(chips.children.length)content.append(chips);
+    const details=node('div','patient-psychology-details');
+    for(const group of groups){
+      const person=node('div','patient-psychology-person');
+      if(names.length>1)person.append(node('strong','patient-psychology-name',group.psychologist));
+      for(const item of group.items){
+        const line=node('div','patient-psychology-service');
+        const detail=item.needsReview?'Требуется сверка':item.remaining!=null?'Осталось '+item.remaining:'';
+        line.append(node('span','patient-psychology-service-name',item.label));
+        if(detail)line.append(node('span','patient-psychology-remaining',detail));
+        const progress=item.done!=null?'Выполнено '+item.done+(item.planned!=null?' из '+item.planned:''):item.planned!=null?'Запланировано '+item.planned:'';
+        if(progress)line.append(node('small','patient-psychology-progress',progress));
+        person.append(line);
+      }
+      details.append(person);
+    }
+    block.append(details);
+    block.open=openPsychology.has(patient.id);
+    block.ontoggle=()=>{if(block.isConnected===false)return;if(block.open)openPsychology.add(patient.id);else openPsychology.delete(patient.id);};
+    return block;
+  }
   function patientRow(patient,day,scale){
     const row=node('li','medsi-roster-line patient-card');
     const name=patient.childName||'Имя ребёнка не указано';
@@ -218,7 +283,9 @@
       discharge.append(edit);
     }
     dates.append(patientDate('Госпитализация',patient.admission),discharge);
-    row.append(identity,dates,patientDeadline(patient,day,scale));
+    row.append(identity,dates);
+    const psychology=psychologyStrip(patient);if(psychology)row.append(psychology);
+    row.append(patientDeadline(patient,day,scale));
     if(syncPanel)row.append(syncPanel);
     if(patient.hideable){
       const visibility=node('button','patient-icon '+(patient.hidden?'patient-restore':'patient-remove'));

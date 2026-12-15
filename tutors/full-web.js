@@ -452,10 +452,10 @@
     if(!staffPreview)phonesPollTimer=setInterval(refreshVisiblePhones,PHONES_REFRESH_MS);
   }
   if(!staffPreview){
-    document.addEventListener('visibilitychange',refreshVisiblePhones);
-    window.addEventListener('focus',refreshVisiblePhones);
-    window.addEventListener('pageshow',refreshVisiblePhones);
-    window.addEventListener('online',refreshVisiblePhones);
+    document.addEventListener?.('visibilitychange',refreshVisiblePhones);
+    window.addEventListener?.('focus',refreshVisiblePhones);
+    window.addEventListener?.('pageshow',refreshVisiblePhones);
+    window.addEventListener?.('online',refreshVisiblePhones);
   }
   async function openPhones(){
     setScreen('screenPhones','Телефоны родителей','Здесь можно быстро скопировать номер или позвонить.');

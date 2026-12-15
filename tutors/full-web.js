@@ -18,6 +18,9 @@
   let parentsCache=[];
   let parentsSignature='';
   let parentsRequest=null;
+  let phonesRenderedSignature=null;
+  let phonesPollTimer=null;
+  const PHONES_REFRESH_MS=15000;
   let authBusy=false,authReady=false;
   let authVerifyInFlight=false;
   let authRetryTimer=null;
@@ -239,6 +242,7 @@
 
   function animateScreen(el){if(!el)return;el.classList.remove('web-screen-enter');void el.offsetWidth;el.classList.add('web-screen-enter');setTimeout(()=>el.classList.remove('web-screen-enter'),340)}
   function setScreen(name,title,meta){
+    if(name!=='screenPhones')stopPhonesPolling();
     ['screenChoose','screenForm','screenDone','screenPhones'].forEach(id=>$(id).classList.toggle('hidden',id!==name));
     document.body.dataset.screen=name==='screenForm'?'report-'+($('btnSend').dataset.type||''):name;
     $('title').textContent=title||'Медси Бот';$('meta').textContent=meta||'Что хотите сделать?';animateScreen($(name));window.scrollTo(0,0)
@@ -355,7 +359,7 @@
     catch(_){const ta=document.createElement('textarea');ta.value=value;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();const old=btn.textContent;btn.textContent='Скопировано';setTimeout(()=>btn.textContent=old,1000)}
   }
   function renderPhones(rows){
-    const box=$('phonesList');if(!box)return;box.replaceChildren();
+    const box=$('phonesList');if(!box)return;phonesRenderedSignature=parentSig(rows);box.replaceChildren();
     if(!rows||!rows.length){const empty=document.createElement('div');empty.className='chat-empty';empty.textContent='Нет родителей.';box.appendChild(empty);return}
     rows.forEach((r,index)=>{
       const card=document.createElement('div');card.className='phone-card card-enter';card.style.animationDelay=Math.min(index*24,160)+'ms';
@@ -431,14 +435,36 @@
       restorePhoneAfterFailedDelete(snapshot,e&&e.message||e)
     }
   }
+  function stopPhonesPolling(){
+    if(phonesPollTimer!==null){clearInterval(phonesPollTimer);phonesPollTimer=null;}
+  }
+  async function refreshVisiblePhones(){
+    if(!authReady||document.hidden||document.body.dataset.screen!=='screenPhones')return;
+    try{
+      const rows=await refreshPhones();
+      if(!authReady||document.hidden||document.body.dataset.screen!=='screenPhones')return;
+      if(phonesRenderedSignature!==parentSig(rows))renderPhones(rows);
+      $('phonesError').classList.add('hidden');
+    }catch(_){/* Preserve the last confirmed list; the next tick retries. */}
+  }
+  function startPhonesPolling(){
+    stopPhonesPolling();
+    if(!staffPreview)phonesPollTimer=setInterval(refreshVisiblePhones,PHONES_REFRESH_MS);
+  }
+  if(!staffPreview){
+    document.addEventListener('visibilitychange',refreshVisiblePhones);
+    window.addEventListener('focus',refreshVisiblePhones);
+    window.addEventListener('pageshow',refreshVisiblePhones);
+    window.addEventListener('online',refreshVisiblePhones);
+  }
   async function openPhones(){
     setScreen('screenPhones','Телефоны родителей','Здесь можно быстро скопировать номер или позвонить.');
+    startPhonesPolling();
     refreshDeletionJobs();
     const box=$('phonesList');const err=$('phonesError');err.classList.add('hidden');
     if(parentsCache.length){
       renderPhones(parentsCache);
-      const shownSignature=parentsSignature||parentSig(parentsCache);
-      refreshPhones().then(rows=>{if(document.body.dataset.screen==='screenPhones'&&parentSig(rows)!==shownSignature)renderPhones(rows)}).catch(()=>{});
+      void refreshVisiblePhones();
       return;
     }
     box.innerHTML='<div class="phone-mini-loader" aria-label="Загрузка"></div>';

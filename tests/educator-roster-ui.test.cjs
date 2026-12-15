@@ -30,7 +30,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
   assert.match(html,/next-settings\.css\?v=20261209-group-pending-1/);
-  assert.match(html,/next-settings\.js\?v=20261213-registration-order-1/);
+  assert.match(html,/next-settings\.js\?v=20261215-roster-freshness-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -375,7 +375,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261213-registration-order-1/);
+  assert.match(html,/next-settings\.js\?v=20261215-roster-freshness-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -1213,4 +1213,34 @@ test('newest registration first across linked, grouped pending and review cards;
   ['Илья Тестов','Лиза Образцова','Павел Примеров','Ольга Условная','Алёна Тестовая','Коля Условный']);
  await pane.children.at(-1).onclick();
  assert.equal(copied[0],'Илья -\n\nЛиза -\n\nПавел -\n\nОльга -\n\nАлёна -\n\nКоля -');
+});
+
+
+test('roster reads renew a rejected session once without replaying writes',async()=>{
+ const source=read('tutors/next-settings.js');
+ const start=source.indexOf('  async function request('),end=source.indexOf('  // A raw morning',start);
+ const calls=[],renewed=[];let rejectNext=true;
+ const request=new Function('MedsiEducatorSession','fetch','beginOperation','endOperation',source.slice(start,end)+';return request;')(
+  {get:async()=>({token:'synthetic-old'}),renew:async token=>{renewed.push(token);return {token:'synthetic-new'};}},
+  async (_path,options)=>{calls.push(options);const status=rejectNext?401:200;rejectNext=false;return {status,ok:status===200,text:async()=>JSON.stringify({ok:status===200})};},()=>{},()=>{});
+ assert.deepEqual(await request('/lab/admin/roster','GET',undefined,{silent:true}),{ok:true});
+ assert.deepEqual(renewed,['synthetic-old']);assert.equal(calls.length,2);
+ assert.equal(calls[1].headers['X-Medsi-Chat-Session'],'synthetic-new');assert.equal(calls[1].cache,'no-store');
+ rejectNext=true;await assert.rejects(request('/lab/parent-delete','POST',{phone:'synthetic'}));
+ assert.equal(renewed.length,1);assert.equal(calls.length,3,'a rejected write is not replayed');
+});
+
+test('open parent phones reconcile remote deletions and keep the last snapshot on failure',async()=>{
+ const source=read('tutors/full-web.js');
+ const start=source.indexOf('  function stopPhonesPolling(){'),end=source.indexOf('  async function openPhones(){',start);
+ const rendered=[],listeners={};let calls=0,rows=[{phone:'synthetic-a'}],fail=false;
+ const doc={hidden:false,body:{dataset:{screen:'screenPhones'}},addEventListener:(n,fn)=>listeners[n]=fn};
+ const api=new Function('document','window','refreshPhones','$','rendered',
+  'let authReady=true,staffPreview=false,phonesPollTimer=null,phonesRenderedSignature=JSON.stringify([{phone:"synthetic-a"}]);const PHONES_REFRESH_MS=15000,parentSig=JSON.stringify;function renderPhones(rows){phonesRenderedSignature=parentSig(rows);rendered.push(rows);}\n'+source.slice(start,end)+';return {refreshVisiblePhones};')(
+  doc,{addEventListener:(n,fn)=>listeners[n]=fn},async()=>{calls++;if(fail)throw Error('synthetic offline');return rows;},()=>({classList:{add(){}}}),rendered);
+ await api.refreshVisiblePhones();assert.equal(rendered.length,0);
+ rows=[];await listeners.focus();assert.deepEqual(rendered,[[]]);
+ fail=true;await listeners.online();assert.equal(rendered.length,1);
+ doc.hidden=true;await listeners.visibilitychange();assert.equal(calls,3);
+ doc.hidden=false;doc.body.dataset.screen='screenChoose';await listeners.pageshow();assert.equal(calls,3);
 });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import {once} from 'node:events';
 import {createDoctorsRouter} from '../app/doctors-router.mjs';
-import {consultationService,parseConsultationRows,matchConsultations,createPsychologyConsultations} from '../app/psychology-consultations.mjs';
+import {consultationService,parseConsultationRows,matchConsultations,createPsychologyConsultations,decodeConsultationGviz} from '../app/psychology-consultations.mjs';
 const header=['ПАЦИЕНТ','АМБУЛАТОР','СТАЦИОНАР','УСЛУГА','СДЕЛАНО'];
 const doctor='Синтетический Психолог';
 const fixture=[
@@ -111,4 +111,44 @@ test('Tatarinova shows completed only, including explicitly numbered courses and
  const rows=parseConsultationRows([header,['ДЕКАБРЬ 2026'],['Условный Пациент','','09.12-25.12','СОПР-7','3','План: 6 занятий'],['Условный Пациент','','09.12-25.12','ИНДИВ ЗАНЯТИЕ','0'],['Условный Пациент','','09.12-25.12','ОСР','1']], 'Екатерина Татаринова');
  const items=matchConsultations([{id:'synthetic',childName:'Условный Пациент',episode:'2026-12-09'}],rows).get('synthetic').sessions[0].items;
  assert.deepEqual(items.map(i=>[i.label,i.planned,i.done,i.remaining,i.needsReview]),[['СОПР',null,3,null,false],['ИК',null,0,null,false],['ОСР',null,1,null,false]]);
+});
+
+function gvizFixture(columns,rows){
+ const labels=['ПАЦИЕНТ','АМБУЛАТОР','СТАЦИОНАР','УСЛУГА','СДЕЛАНО','ДОП.ИНФА'];
+ return '/*O_o*/\ngoogle.visualization.Query.setResponse('+JSON.stringify({status:'ok',table:{cols:columns.map((id,i)=>({id,label:labels[i]})),rows:rows.map(row=>({c:row.map(v=>v==null?null:typeof v==='object'?v:{v})}))}})+');';
+}
+test('GViz reads typed headers and dates without losing zero or month anchors',()=>{
+ const provider={name:'Елена Живило',dates:'B:D'};
+ const cols=['A','B','C','D','F','G'];
+ const body=gvizFixture(cols,[['НОЯБРЬ'],['Условный Пациент',{v:'Date(2026,10,17)',f:'17.11'},'26.11-17.12','ППИ',0],['ДЕКАБРЬ'],['Другой Пациент',null,'09.12-25.12','ППР-10',{v:3,f:'3,00'}],['Другой Пациент',null,'09.12-25.12','ПХИ',null]]);
+ const rows=decodeConsultationGviz(body,provider);
+ assert.deepEqual(rows.map(r=>[r.admission,r.label,r.planned,r.done]),[['2026-11-26','ППИ',1,0],['2026-12-09','ППР',10,3],['2026-12-09','ПХИ',1,null]]);
+ assert.throws(()=>decodeConsultationGviz(body,{...provider,dates:'C:E'}),/RESPONSE_INVALID/);
+ assert.throws(()=>decodeConsultationGviz('<html>Sign in</html>',provider),/RESPONSE_INVALID/);
+});
+test('sheet ID alone enables the Greenwood-style read-only transport for all four tabs',async()=>{
+ const requests=[];
+ const source=createPsychologyConsultations({PSYCHOLOGY_CONSULTATIONS_SHEET_ID:'synthetic-sheet-id'},{request:async(url,options)=>{
+  const u=new URL(url),sheet=u.searchParams.get('sheet'),cols=sheet==='ТАТАРИНОВА'||sheet==='ЖИВИЛО'?['A','B','C','D','F','G']:['A','C','D','E','G','H'];
+  requests.push(sheet);
+  assert.equal(u.origin,'https://docs.google.com');assert.match(u.pathname,/\/gviz\/tq$/);
+  assert.equal(u.searchParams.get('headers'),'1');assert.equal(u.searchParams.get('tq'),'select '+cols.join(',')+' where A is not null');
+  assert.equal(options.headers.Authorization,undefined);assert.equal(options.method,undefined);assert.equal(options.redirect,'error');
+  return {ok:true,text:async()=>gvizFixture(cols,[['ДЕКАБРЬ 2026'],['Условный Пациент',null,'09.12-25.12','ИК-8',3]])};
+ },logger:{warn(){}}});
+ assert.equal(source.configured,true);await source.refresh();const snapshot=source.snapshot();
+ assert.equal(snapshot.status,'ready');assert.equal(requests.length,4);assert.equal(snapshot.records.length,4);
+ assert.equal(snapshot.records.find(r=>r.psychologist==='Екатерина Татаринова').planned,null);
+ assert.equal(snapshot.records.find(r=>r.psychologist==='Полина Ахмерова').planned,8);
+});
+test('GViz permission or schema failure is isolated, no partial roster or OAuth fallback',async()=>{
+ let time=0,failed=false,calls=0;
+ const source=createPsychologyConsultations({PSYCHOLOGY_CONSULTATIONS_SHEET_ID:'synthetic-sheet-id'},{now:()=>time,request:async(url)=>{
+  calls++;const u=new URL(url),sheet=u.searchParams.get('sheet'),cols=sheet==='ТАТАРИНОВА'||sheet==='ЖИВИЛО'?['A','B','C','D','F','G']:['A','C','D','E','G','H'];
+  return {ok:!failed||sheet!=='ЖИВИЛО',text:async()=>gvizFixture(cols,[['ДЕКАБРЬ 2026'],['Условный Пациент',null,'09.12-25.12','ИК-8',3]])};
+ },logger:{warn(){}}});
+ await source.refresh();assert.equal(source.snapshot().status,'ready');
+ time=25001;failed=true;await source.refresh();assert.deepEqual(source.snapshot(),{status:'unavailable',records:[]});assert.equal(calls,8);
+ const bad=createPsychologyConsultations({PSYCHOLOGY_CONSULTATIONS_SHEET_ID:'synthetic-sheet-id',PSYCHOLOGY_CONSULTATIONS_SERVICE_ACCOUNT_B64:'invalid'},{request:async()=>{throw Error('must not fetch')},logger:{warn(){}}});
+ await bad.refresh();assert.equal(bad.snapshot().status,'unavailable');
 });

@@ -165,6 +165,50 @@ export function matchConsultations(patients,records){
   })}))
  }]));
 }
+// Same read-only Visualization API transport as Greenwood. Keep the configured
+// ID outside the public repository. Never log the URL or returned cell values.
+const gvizColumns=p=>p.dates==='B:D'?['A','B','C','D','F','G']:['A','C','D','E','G','H'];
+function gvizCell(cell,index){
+ if(cell?.v==null)return '';
+ if(index===4&&typeof cell.v==='number')return cell.v;
+ const raw=String(cell.v);
+ if(index===1||index===2){
+  const date=/^Date\((\d{4}),(\d{1,2}),(\d{1,2})(?:,\d+(?:,\d+){1,3})?\)$/u.exec(raw);
+  if(date){
+   if(!iso(Number(date[1]),Number(date[2])+1,Number(date[3])))return '';
+   return date[3]+'.'+(Number(date[2])+1)+'.'+date[1];
+  }
+ }
+ return typeof cell.v==='string'?cell.v:cell.f??cell.v;
+}
+export function decodeConsultationGviz(text,provider){
+ const payload=/^\s*(?:\/\*O_o\*\/\s*)?google\.visualization\.Query\.setResponse\(([\s\S]+)\);\s*$/u.exec(text)?.[1];
+ if(!payload)throw Error('CONSULTATIONS_RESPONSE_INVALID');
+ const data=JSON.parse(payload),{cols,rows}=data.table||{},expected=gvizColumns(provider);
+ if(data.status!=='ok'||!Array.isArray(cols)||cols.map(c=>c.id).join(',')!==expected.join(',')||!Array.isArray(rows))
+  throw Error('CONSULTATIONS_RESPONSE_INVALID');
+ if(rows.length>10000)throw Error('CONSULTATIONS_ROW_LIMIT');
+ // Header labels, not typed data rows: GViz otherwise drops header strings
+ // in predominantly numeric/date columns. Retain all month headings.
+ const values=[cols.map(c=>c.label),...rows.map(row=>expected.map((_,i)=>gvizCell(row.c?.[i],i)))];
+ return parseConsultationRows(values,provider.name,{completedOnly:Boolean(provider.completedOnly)});
+}
+function gvizReader(env,request){
+ return async()=>{
+  const id=env.PSYCHOLOGY_CONSULTATIONS_SHEET_ID;
+  if(!/^[\w-]{10,150}$/u.test(id))throw Error('CONSULTATIONS_CONFIG_INVALID');
+  const results=await Promise.all(PROVIDERS.map(async p=>{
+   const columns=gvizColumns(p);
+   const params=new URLSearchParams({sheet:p.sheet,range:'A1:'+columns.at(-1),headers:'1',tqx:'out:json',tq:'select '+columns.join(',')+' where A is not null'});
+   const r=await request('https://docs.google.com/spreadsheets/d/'+encodeURIComponent(id)+'/gviz/tq?'+params,{redirect:'error',signal:AbortSignal.timeout(8000),headers:{Accept:'text/plain'}});
+   if(!r.ok)throw Error('CONSULTATIONS_READ_UNAVAILABLE');
+   const body=await r.text();
+   if(body.length>MAX_BODY)throw Error('CONSULTATIONS_RESPONSE_LIMIT');
+   return decodeConsultationGviz(body,p);
+  }));
+  return results.flat();
+ };
+}
 const b64=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
 function privateReader(env,request,now){
  let token=null,expires=0;
@@ -205,8 +249,8 @@ function privateReader(env,request,now){
  };
 }
 export function createPsychologyConsultations(env={}, {request=fetch,now=Date.now,read=null,logger=console}={}){
- const configured=Boolean(read||env.PSYCHOLOGY_CONSULTATIONS_SHEET_ID&&env.PSYCHOLOGY_CONSULTATIONS_SERVICE_ACCOUNT_B64);
- const load=read||privateReader(env,request,now);
+ const configured=Boolean(read||env.PSYCHOLOGY_CONSULTATIONS_SHEET_ID);
+ const load=read||(env.PSYCHOLOGY_CONSULTATIONS_SERVICE_ACCOUNT_B64?privateReader(env,request,now):gvizReader(env,request));
  let records=[],status=configured?'loading':'disabled',until=0,pending=null;
  function refresh(){
   if(!configured||pending||now()<until)return pending||Promise.resolve();

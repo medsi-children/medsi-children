@@ -737,7 +737,7 @@ test('read-only scanner checks duplicate folders, plan identity and episode with
   await scanner.start();scanner.stop();
   assert.equal(scanner.get('a','2024-02-01').discharge,'2024-02-20');
   assert.equal(scanner.get('a','2024-03-01'),null);
-  assert.equal(scanner.diagnostics().issues.patientMismatch,1);
+  assert.equal(scanner.diagnostics().issues.unmatchedCandidate,1);
   assert.equal(scanner.diagnostics().issues.otherEpisode,1);
 });
 
@@ -1702,4 +1702,35 @@ test('group therapy timer retries failed reads in two minutes and resumes normal
  }finally{schedule.stop()}
  assert.equal(timers.size,0);
  assert.equal(await schedule.sync(),false);
+});
+
+test('plan warnings distinguish an excluded template, a weak match and a conflicting identity',async()=>{
+  const root='disk:/', own='Тестов Пациент', weak='Незнакомый Пациент';
+  const episode='2024-02-01', patient={id:'synthetic',childName:own,episode};
+  const foreign=book('01.02.2024-16.02.2024','Другой Ребёнок');
+  const readReason=async ownFile=>{
+    const disk={
+      async list(path){
+        if(path===root)return [own,weak].map(name=>({type:'dir',name,path:root+name}));
+        const name=path===root+weak?'План.xlsx':ownFile;
+        return name?[{type:'file',name,path:path+'/'+name,sha256:hash(foreign)}]:[];
+      },
+      async stat(){return {sha256:hash(foreign)};},
+      async download(path){assert.doesNotMatch(path,/шаблон/u);return foreign;}
+    };
+    const scanner=createDoctorsDiskRead({
+      env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},
+      disk,listPatients:async()=>[patient]
+    });
+    try{
+      await scanner.start();
+      const record=scanner.get(patient.id,episode);
+      assert.equal(record.discharge,null);
+      assert.deepEqual(record.targets,[]);
+      return record.reason;
+    }finally{scanner.stop();}
+  };
+  assert.equal(await readReason(null),'unmatchedCandidate');
+  assert.equal(await readReason('План шаблон.xlsx'),'templatePlan');
+  assert.equal(await readReason('План.xlsx'),'patientMismatch');
 });

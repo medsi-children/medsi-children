@@ -1821,3 +1821,27 @@ test('a filled sample can corroborate an exact registry period but never becomes
   bytes=book('04.05.2032 — 20.05.2032','Другой Ребёнок');
   assert.equal((await scan()).reason,'sampleIdentityUnverified');
 });
+
+test('one-letter surname difference needs exact folder, filename, and registry dates; match is read-only',async()=>{
+  const root='disk:/',folder=root+'Тестовый Пациент',patient={id:'synthetic',childName:'Тестовый Пациент Андреевич',episode:'2032-05-04',registryDischarge:'2032-05-20'};
+  let filename='План Тестовый Пациент.xlsx',bytes=book('04.05.2032 — 20.05.2032','Тестовы Пациент');
+  const run=async(patients=[patient])=>{
+    const stat=()=>({type:'file',name:filename,path:folder+'/'+filename,sha256:hash(bytes)});
+    const disk={list:async p=>p===root?[{type:'dir',name:'Тестовый Пациент',path:folder}]:[stat()],
+      stat:async()=>stat(),download:async()=>bytes,upload:async()=>assert.fail('mismatched names are read only')};
+    const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>patients});
+    try{await scanner.start();return scanner.get(patient.id,patient.episode);}
+    finally{scanner.stop();}
+  };
+  const yes=await run();
+  assert.equal(yes.kind,'surnameCorroborated');
+  assert.equal(yes.discharge,patient.registryDischarge);
+  assert.deepEqual(yes.targets,[]);
+  assert.equal(yes.writeReady,false);
+  assert.equal((await run([patient,{...patient,id:'another',childName:'Тестовы Пациент'}])).discharge,null);
+  filename='План.xlsx';
+  assert.equal((await run()).reason,'surnameLooksSimilar');
+  filename='План Тестовый Пациент.xlsx';
+  bytes=book('04.05.2032 — 21.05.2032','Тестовы Пациент');
+  assert.equal((await run()).discharge,null);
+});

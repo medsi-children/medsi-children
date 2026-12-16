@@ -30,7 +30,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
   assert.match(html,/next-settings\.css\?v=20261209-group-pending-1/);
-  assert.match(html,/next-settings\.js\?v=20261215-roster-freshness-1/);
+  assert.match(html,/next-settings\.js\?v=20261216-roster-prefix-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -375,7 +375,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261215-roster-freshness-1/);
+  assert.match(html,/next-settings\.js\?v=20261216-roster-prefix-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -494,7 +494,11 @@ test('report template copies all visible child names in display order, with init
   assert.equal(calls.length,0);
   await button.onclick();
   assert.deepEqual(calls,[expected]);assert.deepEqual(messages,['Список для отчёта скопирован.']);
-  assert.equal(controller.rosterReportTemplate([{firstName:'Саша',surname:'Петров'},{firstName:'Саша',surname:'Павлов'},{firstName:'Саша',surname:'Андреев'}],[],[]),'Саша П. (1) -\n\nСаша П. (2) -\n\nСаша А. -');
+  assert.equal(controller.rosterReportTemplate([{firstName:'Саша',surname:'Петров'},{firstName:'Саша',surname:'Павлов'},{firstName:'Саша',surname:'Андреев'}],[],[]),'Саша Пе -\n\nСаша Па -\n\nСаша А. -');
+  assert.equal(controller.rosterReportTemplate([{firstName:'Саша',surname:'Митин'},{firstName:'Саша',surname:'Малинов'}],[],[]),'Саша Ми -\n\nСаша Ма -');
+  assert.equal(controller.rosterReportTemplate([{firstName:'Саша',surname:'Миронов'},{firstName:'Саша',surname:'Милов'}],[],[]),'Саша Мир -\n\nСаша Мил -');
+  assert.equal(controller.rosterReportTemplate([{firstName:'Саша',surname:'Митин'}],[{childName:'Саша Малинов'}],[]),'Саша Ми -\n\nСаша Ма -');
+  assert.equal(controller.rosterReportTemplate([{firstName:'Саша',surname:'Митин'},{firstName:'Саша',surname:'Митин'}],[],[]),'Саша М. (1) -\n\nСаша М. (2) -');
   assert.equal(controller.rosterReportTemplate([{firstName:'Ёлка',surname:'Борисова'},{firstName:'Елка',surname:'Волкова'}],[],[]),'Ёлка Б. -\n\nЕлка В. -');
   controller.appendRosterCopy(pane,[],[],[]);assert.equal(pane.children[1].disabled,true);
   await pane.children[1].onclick();assert.equal(calls.length,1);

@@ -22,7 +22,7 @@ export function diskFailureReason(error){
 export function hospitalizationFolderMonth(path){
   const months=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
   for(const segment of String(path||'').split('/').slice(0,-1).reverse()){
-    const match=/^госпитализаци[яи]\s+([а-яё]+)\s+(\d{4})$/iu.exec(segment.trim());
+    const match=/^госпитализаци[яи]\s*[-–—:]?\s+([а-яё]+)\s+(\d{4})(?:\s*г\.?)?$/iu.exec(segment.trim());
     if(match){const month=months.indexOf(match[1].toLocaleLowerCase('ru'));if(month>=0)return match[2]+'-'+String(month+1).padStart(2,'0');}
   }
   return null;
@@ -80,8 +80,12 @@ export function candidateFolder(name,options,matcher){
 export function chooseReadOnlyPlan(plans){
   const dated=plans.filter(p=>validIsoDate(p.discharge)&&p.discharge>=p.admission);
   if(!dated.length)return {status:plans.length?'noDischarge':'noCurrentPlan',discharge:null};
-  const priority=Math.max(...dated.map(p=>p.rank));
-  let top=dated.filter(p=>p.rank===priority);
+  // Determine the current version before trusting a discharge. A newly
+  // cleared final plan must not silently resurrect an old preliminary date.
+  // Reversed ranges follow the separate confirmed month-repair path.
+  const candidates=plans.filter(p=>!p.discharge||validIsoDate(p.discharge)&&p.discharge>=p.admission);
+  const priority=Math.max(...candidates.map(p=>p.rank));
+  let top=candidates.filter(p=>p.rank===priority);
   // Compare creation times only when every candidate exposes one.
   for(const field of ['created','modified']){
     const times=top.map(p=>Date.parse(p[field]));
@@ -94,6 +98,7 @@ export function chooseReadOnlyPlan(plans){
     const latest=top.map(p=>p.nameDate).sort().at(-1);
     top=top.filter(p=>p.nameDate===latest);
   }
+  if(top.some(p=>!p.discharge))return {status:'conflict',discharge:null};
   const dates=new Set(top.map(p=>p.discharge));
   if(dates.size!==1)return {status:'conflict',discharge:null};
   return {status:'verified',discharge:[...dates][0],kind:priority===3?'final':priority===2?'ordinary':'preliminary'};

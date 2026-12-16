@@ -539,6 +539,16 @@ test('XLSX dates accept unpadded day and month without losing validation',()=>{
   assert.throws(()=>readPlanDates(book('30.2.2024')));
 });
 
+
+test('explicit plan fields accept typographic spaces and separators without guessing a year',()=>{
+  const bytes=book('с 2 . 3 . 2032 09:00 ‑ 15 / 03 / 2032 10:30');
+  assert.equal(readPlanDates(bytes).admission,'2032-03-02');
+  assert.equal(readPlanDates(bytes).discharge,'2032-03-15');
+  assert.equal(readPlanDates(updatePlanDischarge(bytes,'2032-03-16')).discharge,'2032-03-16');
+  assert.throws(()=>readPlanDates(book('2.3-15.3')));
+  assert.throws(()=>readPlanDates(book('02.03.2032 25:00')));
+});
+
 function modifySyntheticBook(bytes,change){
   const zip=new AdmZip(bytes);
   const path='xl/worksheets/sheet1.xml';
@@ -1476,6 +1486,16 @@ test('administrator confirms a month typo once; confirmed date repairs a newly r
  const reopened=await cycle();assert.equal((await view(reopened.local)).diskWriteStatus,'pending');assert.equal((await view(reopened.local)).syncIssue.suggestion,undefined);
  const repaired=await cycle();assert.equal((await view(repaired.local)).diskWriteStatus,'synced');assert.equal((await view(repaired.local)).syncIssue,undefined);
  assert.equal(readPlanDates(records.get(second)).discharge,'2026-12-06');assert.deepEqual(writes,[path,second]);assert.equal(backups.size,0);
+ // A later valid edit must stay intact even across repeated background scans.
+ records.set(second,book('26.11.2026-09.12.2026','Примерова Александра 11'));
+ for(let i=0;i<2;i++){
+  const drift=await view((await cycle()).local);
+  assert.equal(drift.syncIssue.reason,'dateChanged');
+  assert.equal(drift.diskWriteStatus,'needsReview');
+  assert.equal(drift.discharge,'2026-12-06');
+  assert.equal(readPlanDates(records.get(second)).discharge,'2026-12-09');
+  assert.deepEqual(writes,[path,second]);
+ }
 });
 
 test('surname in parentheses is a folder hint and initials must agree with the document identity',()=>{

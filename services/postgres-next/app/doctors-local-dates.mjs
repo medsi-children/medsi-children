@@ -50,15 +50,22 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
     const planDates=live?[...new Set((live.targets||[]).map(t=>t.discharge).filter(validIsoDate))].sort():savedScan?.planDates||[];
     const manual=result.dischargeSource==='doctor';
     const suggestion=!manual&&live?.monthSuggestion&&live.writeReady?live.monthSuggestion:null;
-    const observedIssue=['reversedDischarge','currentFolderAdmissionMismatch','admissionMismatch','patientMismatch','ambiguousIdentity'].includes(scan?.reason);
-    if(includeSyncDiagnostics&&((manual&&(status!=='synced'||scan?.reason==='reversedDischarge'))||(!manual&&observedIssue))){
-      const job=await writer?.detail?.(sql,row?.id),failure=diskRead?.failure?.();
+    const observedIssue=['reversedDischarge','currentFolderAdmissionMismatch','admissionMismatch','patientMismatch','ambiguousIdentity',
+      'planConflict','ambiguousPlanSheet','ambiguousPlanFields','missingPlanFields','formulaPlanDate','unsupportedDateFormat','invalidPlan',
+      'diskDenied','diskRateLimited','diskNetwork','diskResourceMissing','fileTooLarge','scanLimit','nestedFolderLimit','folderLimit','missingHash','fileRead','folderRead','diskReadFailed','nameUnrecognized','ambiguousFolder'].includes(scan?.reason);
+    const drift=manual&&status==='synced'&&scan?.writeResult==='dateChanged';
+    const different=!manual&&result.dischargeSource?.startsWith('disk')&&validIsoDate(patient.registryDischarge)&&result.discharge!==patient.registryDischarge;
+    const failure=diskRead?.failure?.();
+    const reasonForRead=failure?.reason||(observedIssue?scan.reason:different?'registryDiffers':null);
+    if(drift)result.diskWriteStatus='needsReview';
+    if(includeSyncDiagnostics&&(drift||reasonForRead||manual&&status!=='synced')){
+      const job=manual?await writer?.detail?.(sql,row?.id):null;
       const scanState=diskRead?.scanState?.(id,patient.episode,diskDisplay?.key);
-      const reason=!manual?scan.reason:!writer?.enabled?(diskRead?.disabledReason?.()||'writeDisabled'):job?.reason==='writeScopeChanged'?'writeScopeChanged':
+      const reason=drift?'dateChanged':!manual||status==='synced'?reasonForRead:!writer?.enabled?(diskRead?.disabledReason?.()||'writeDisabled'):job?.reason==='writeScopeChanged'?'writeScopeChanged':
         failure?.reason||scan?.writeError||scan?.reason||job?.reason||
         (scan?.writeResult!=='synced'?outcomes[scan?.writeResult]:null)||
         (!writer?.backfillEnabled&&!job?'backfillDisabled':!live&&scanState?scanState:status==='conflict'?'conflictUnknown':status==='needsReview'?'writeNeedsReview':status==='pending'?'writePending':targetCount?'writeNotQueued':scanState||'scanNotStarted');
-      result.syncIssue={reason,targetCount,planDates,...(validIsoDate(scan?.planAdmission)&&targetCount?{planAdmission:scan.planAdmission}:{}),...(suggestion?{suggestion}:{}),...(manual&&live?.monthSuggestion?{confirmedDate:result.discharge,originalDate:live.monthSuggestion.original}:{}),...(['currentFolderAdmissionMismatch','admissionMismatch'].includes(reason)&&validIsoDate(live?.foundAdmission)?{foundAdmission:live.foundAdmission,registryAdmission:patient.episode}:{}),checkedAt:failure?.checkedAt|| (scan?.checkedAt?new Date(scan.checkedAt).toISOString():null),checking:diskRead?.syncState?.(id)==='checking'||reason==='scanRunning',retryable:Boolean(diskRead?.diagnostics().enabled),canConfirm:Boolean(suggestion&&result.editable)};
+      result.syncIssue={reason,targetCount,planDates,...(different?{registryDischarge:patient.registryDischarge}:{}),...(validIsoDate(scan?.planAdmission)&&targetCount?{planAdmission:scan.planAdmission}:{}),...(suggestion?{suggestion}:{}),...(manual&&live?.monthSuggestion?{confirmedDate:result.discharge,originalDate:live.monthSuggestion.original}:{}),...(['currentFolderAdmissionMismatch','admissionMismatch'].includes(reason)&&validIsoDate(scan?.foundAdmission)?{foundAdmission:scan.foundAdmission,registryAdmission:patient.episode}:{}),checkedAt:failure?.checkedAt|| (scan?.checkedAt?new Date(scan.checkedAt).toISOString():null),checking:diskRead?.syncState?.(id)==='checking'||reason==='scanRunning',retryable:Boolean(diskRead?.diagnostics().enabled),canConfirm:Boolean(suggestion&&result.editable)};
     }
     return result;
   }
@@ -84,7 +91,7 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
         return {ok:false,status:409,message:'Данные изменились. Обновите карточку пациента.'};
       if(confirmSuggestion&&(current.dischargeSource==='doctor'||!livePlan?.writeReady||livePlan.monthSuggestion?.date!==date||!await diskRead.validateSuggestion(id,patient.episode,diskDisplay?.key,date)))
         return {ok:false,status:409,message:'Подсказка уже не актуальна. Обновите карточку пациента.'};
-      if(current.dischargeSource==='doctor'&&current.discharge===date&&(!writer?.enabled||['pending','synced'].includes(writeStatus)))return {ok:true};
+      if(current.dischargeSource==='doctor'&&current.discharge===date&&(!writer?.enabled||writeStatus==='pending'||writeStatus==='synced'&&livePlan?.writeResult!=='dateChanged'))return {ok:true};
       await tx`UPDATE doctor_discharge_changes SET status='superseded'
         WHERE patient_id=${id} AND status='pending'`;
       const operationId=randomUUID();

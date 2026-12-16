@@ -1,3 +1,4 @@
+import {sourceRead} from './source-read.mjs';
 import {createHash} from 'node:crypto';
 
 const API = 'https://cloud-api.yandex.net/v1/disk/resources';
@@ -93,9 +94,12 @@ export function allowedSmartPlanWritePath(root,path){
 export function createDoctorsDisk(token, request=fetch, {writeRoot=null,allowRootPlans=false}={}) {
   async function api(endpoint, params) {
     let response;
-    try{response=await request(API+endpoint+'?'+new URLSearchParams(params),{
+    try{
+      const send=()=>request(API+endpoint+'?'+new URLSearchParams(params),{
       headers:{Authorization:'OAuth '+token},redirect:'error',signal:AbortSignal.timeout(10000)
-    });}catch{throw transferError('apiNetwork');}
+      });
+      response=endpoint==='/upload'?await send():await sourceRead(send);
+    }catch{throw transferError('apiNetwork');}
     if(!response.ok)throw transferError('api_'+httpCode(response.status));
     try{return await response.json();}catch{throw transferError('apiInvalidJson');}
   }
@@ -121,7 +125,7 @@ export function createDoctorsDisk(token, request=fetch, {writeRoot=null,allowRoo
       const signal=AbortSignal.timeout(30000);
       for(let hop=0;hop<=3;hop++){
         let response;
-        try{response=await request(url,{redirect:'manual',signal});}
+        try{response=await sourceRead(()=>request(url,{redirect:'manual',signal}));}
         catch{throw transferError('downloadNetwork');}
         if([301,302,303,307,308].includes(response.status)){
           const location=response.headers.get('location');

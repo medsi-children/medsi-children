@@ -78,6 +78,11 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
       if(!['pending','needsReview','conflict','synced'].includes(job.status))return job.status;
       const conflict=async(reason)=>{await tx`UPDATE doctor_smart_write_jobs SET status='conflict',reason=${reason} WHERE id=${job.id}`;return 'conflict';};
       if(patient.episode!==job.admission||job.desired!==latest.desired||job.desired<(plan.planAdmission||job.admission))return conflict('episodeChanged');
+      // A closed job must not overwrite a later valid edit, even if different
+      // current copies now disagree. Require another explicit save.
+      if(job.status==='synced'&&plan.writeReady&&plan.targets?.some(t=>
+        t.discharge!==job.desired&&!repairableDischarge(t.admission||plan.planAdmission,t.discharge,job.desired)))
+        return 'dateChanged';
       // A previously missing plan can become writable without a second doctor edit.
       // Never replace an already established baseline merely because a retry was requested.
       if(!readyPlan(plan,job.desired))return job.status==='synced'&&plan.reason==='reversedDischarge'?'recheckNeeded':job.status;

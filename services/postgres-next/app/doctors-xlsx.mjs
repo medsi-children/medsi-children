@@ -5,9 +5,9 @@ import {posix} from 'node:path';
 const SHEET = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE = 'http://schemas.openxmlformats.org/package/2006/relationships';
-const DATE = '((?:\\d{1,2}\\.\\d{1,2}\\.\\d{4}|\\d{1,2}/\\d{1,2}/\\d{4}|\\d{4}-\\d{2}-\\d{2}))';
-const TIME = '(?:[ \\t]+\\d{1,2}:\\d{2}(?::\\d{2})?)?';
-const RANGE = new RegExp('^(\\s*)'+DATE+'('+TIME+')(?:(\\s*(?:[-–—−]|по)\\s*)(?:'+DATE+'('+TIME+'))?)?(\\s*)$', 'iu');
+const DATE = '((?:\\d{1,2}\\s*\\.\\s*\\d{1,2}\\s*\\.\\s*\\d{4}|\\d{1,2}\\s*/\\s*\\d{1,2}\\s*/\\s*\\d{4}|\\d{4}-\\d{2}-\\d{2}))';
+const TIME = '(?:\\s+(?:[01]?\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d)?)?';
+const RANGE = new RegExp('^(\\s*(?:с\\s+)?)'+DATE+'('+TIME+')(?:(\\s*(?:[-‐‑‒–—−]|по)\\s*)(?:'+DATE+'('+TIME+'))?)?(\\s*)$', 'iu');
 
 export function validIsoDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false;
@@ -26,7 +26,7 @@ export function suggestDischargeMonth(admission,discharge){
 function toIso(date) {
   if (!date) return null;
   if(validIsoDate(date))return date;
-  const [day,month,year] = date.split(/[./]/);
+  const [day,month,year] = date.replace(/\s/gu,'').split(/[./]/);
   const iso = [year,month.padStart(2,'0'),day.padStart(2,'0')].join('-');
   if (!validIsoDate(iso)) throw new Error('Invalid plan date');
   return iso;
@@ -85,8 +85,8 @@ function nativeDate(zip,workbook,cell,raw){
 const planError=(code,message)=>Object.assign(new Error(message),{planCode:code});
 const labelText=value=>String(value||'').normalize('NFC').replace(/\s+/gu,' ').trim().replace(/\s*[:：]\s*$/u,'');
 const identityLabel=/^(?:Ф\.?\s*И\.?\s*О\.?\s*(?:пациента|реб[её]нка)?|Фамилия,?\s*имя,?\s*отчество(?: пациента)?)(?:\s*[,;]\s*возраст)?$/iu;
-const rangeLabel=/^(?:Дата\s*,\s*время|Дата и время|Дата\s*\/\s*время|Дата\s+и\s+время\s+госпитализации|Период госпитализации|Срок госпитализации|Даты госпитализации|Дата поступления\s*[-–—/]\s*(?:дата\s*)?выписки)$/iu;
-const admissionLabel=/^Дата\s+(?:поступления|госпитализации)(?:\s*[,;]\s*время)?$/iu;
+const rangeLabel=/^(?:Период пребывания в стационаре|Сроки госпитализации|Дата\s*,\s*время|Дата и время|Дата\s*\/\s*время|Дата\s+и\s+время\s+госпитализации|Период госпитализации|Срок госпитализации|Даты госпитализации|Дата поступления\s*[-–—/]\s*(?:дата\s*)?выписки)$/iu;
+const admissionLabel=/^Дата\s+(?:поступления(?: в стационар)?|госпитализации)(?:\s*[,;]\s*время)?$/iu;
 const dischargeLabel=/^(?:Планируемая\s+дата\s+выписки|Дата\s+(?:планируемой\s+)?выписки|Предполагаемая\s+дата\s+выписки)$/iu;
 function inspect(bytes,{allowReversed=false}={}) {
   if (bytes.length > 16 * 1024 * 1024) throw new Error('Oversized XLSX');
@@ -147,6 +147,7 @@ function inspectSheet(zip,workbook,sheet,allowReversed){
   const combined=adjacent(rangeLabel);
   const admissionCell=adjacent(admissionLabel);
   const dischargeCell=adjacent(dischargeLabel);
+  if(patient&&list(patient,'f').length)throw planError('ambiguousPlanFields','Formula patient identity');
   if(!identity)throw planError('missingPlanFields','Missing patient field');
   const readDate=(cell,allowEmpty=false)=>{
     if(!cell)throw planError('missingPlanFields','Missing plan date cell');

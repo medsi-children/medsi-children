@@ -1,3 +1,4 @@
+import {sourceRead} from './source-read.mjs';
 import {fullName} from './doctors-roster.mjs';
 import {validIsoDate} from './doctors-xlsx.mjs';
 
@@ -14,17 +15,20 @@ const dischargeColumn=value=>{
 };
 function sheetDate(cell){
   if(cell==null || (cell.v==null && !cell.f))return null;
-  const formatted=String(cell.f||cell.v||'').trim();
-  const match=/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s+(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)?$/.exec(formatted);
+  // A typed calendar value takes precedence over a display mask (e.g. dd.mm).
+  const typed=String(cell.v??'').trim();
+  const formatted=String(cell.f||typed).trim().replace(/\s*([./])\s*/gu,'$1');
+  const match=/^(\d{1,2})[./](\d{1,2})[./](\d{4})(?:\s+(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)?$/.exec(formatted);
   const iso=match ? [match[3],match[2].padStart(2,'0'),match[1].padStart(2,'0')].join('-') : formatted;
-  if(validIsoDate(iso))return iso;
-  const raw=/^Date\((\d{4}),(\d{1,2}),(\d{1,2})(?:,(?:[01]?\d|2[0-3]),(?:[0-5]?\d)(?:,(?:[0-5]?\d)(?:,\d{1,3})?)?)?\)$/.exec(String(cell.v||''));
+  const raw=/^Date\((\d{4}),(\d{1,2}),(\d{1,2})(?:,(?:[01]?\d|2[0-3]),(?:[0-5]?\d)(?:,(?:[0-5]?\d)(?:,\d{1,3})?)?)?\)$/.exec(typed);
   if(raw){
     if(Number(raw[2])>11)return null;
     const value=[raw[1],String(Number(raw[2])+1).padStart(2,'0'),raw[3].padStart(2,'0')].join('-');
     if(validIsoDate(value))return value;
   }
-  return null;
+  if(/^Date\(/u.test(typed))return null;
+  if(validIsoDate(typed))return typed;
+  return validIsoDate(iso)?iso:null;
 }
 // Column C contains room labels as well as patient names. Reject only
 // identifiable non-patient entries, not incomplete names or missing dates.
@@ -63,9 +67,9 @@ export function createGreenwoodSource(env, request=fetch, now=Date.now) {
     const column=dischargeColumn(env.DOCTORS_GREENWOOD_DISCHARGE_COLUMN);
     const params=new URLSearchParams({sheet:SHEET,range:column?'A2:Z1007':RANGE,headers:'1',tqx:'out:json',
       tq:'select C,G'+(column?','+column:'')+' where C is not null'});
-    const response=await request('https://docs.google.com/spreadsheets/d/'+id+'/gviz/tq?'+params,{
+    const response=await sourceRead(()=>request('https://docs.google.com/spreadsheets/d/'+id+'/gviz/tq?'+params,{
       redirect:'error',signal:AbortSignal.timeout(8000),headers:{Accept:'text/plain'}
-    });
+    }));
     if(!response.ok)throw new Error('Greenwood unavailable');
     const body=await response.text();
     if(body.length>1024*1024)throw new Error('Oversized Greenwood response');

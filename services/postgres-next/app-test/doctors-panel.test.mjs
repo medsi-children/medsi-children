@@ -1683,3 +1683,12 @@ test('group therapy timer retries failed reads in two minutes and resumes normal
  assert.equal(timers.size,0);
  assert.equal(await schedule.sync(),false);
 });
+
+test('explicit plan fields accept typographic spaces and separators without guessing a year',()=>{
+  const bytes=book('с 2 . 3 . 2032 09:00 ‑ 15 / 03 / 2032 10:30');
+  assert.equal(readPlanDates(bytes).admission,'2032-03-02');
+  assert.equal(readPlanDates(bytes).discharge,'2032-03-15');
+  assert.equal(readPlanDates(updatePlanDischarge(bytes,'2032-03-16')).discharge,'2032-03-16');
+  assert.throws(()=>readPlanDates(book('2.3-15.3')));
+  assert.throws(()=>readPlanDates(book('02.03.2032 25:00')));
+});

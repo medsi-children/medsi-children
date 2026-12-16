@@ -76,7 +76,7 @@
     doctor:'Дата установлена врачом',
     disk:'Взято с Яндекс Диска',
     'disk-preliminary':'Взято с Яндекс Диска',
-    'disk-candidate':'Взято с Яндекс Диска',
+    'disk-candidate':'Дата из плана требует сверки поступления',
     google:'Взято из Google Таблицы'
   };
 
@@ -101,6 +101,7 @@
     patientMismatch:'Имя в найденном плане не совпадает с ребёнком из реестра.',
     nameUnrecognized:'Бот не смог распознать имя ребёнка из реестра.',
     missingAdmission:'В реестре не указана дата поступления.',
+    registryDiffers:'Дата выписки в реестре отличается от даты в плане. В карточке показана дата из плана.',
     planConflict:'Актуальные планы содержат разные даты выписки. Проверьте, какой план верен.',
     dateChanged:'Дата выписки в плане была изменена после сохранения в боте. Проверьте актуальную дату и при необходимости сохраните её заново.',
     targetSetChanged:'Набор актуальных планов изменился после сохранения даты. Проверьте документы и при необходимости сохраните дату заново.',
@@ -157,9 +158,10 @@
       toggle.title='Проверить синхронизацию';
       info.open=openIssues.has(patient.id);panel.classList.toggle('hidden',!info.open);
       const status=node('p','patient-sync-reason',(issue.checking?'Бот проверяет документы… ':'')+(issueMessages[issue.reason]||'Причина пока не подтверждена. Повторите проверку.'));
-      const title=node('strong','','Синхронизация с Яндекс Диском не завершена');
+      const title=node('strong','',issue.reason==='registryDiffers'?'Даты выписки различаются':'Синхронизация с Яндекс Диском не завершена');
       const copy=node('div','patient-sync-copy');copy.append(title,status);
       if(issue.targetCount>0){const evidence=['Найдено актуальных планов: '+issue.targetCount];if(issue.planAdmission)evidence.push('Поступление в плане: '+dateText(issue.planAdmission));if(issue.planDates?.length)evidence.push('Выписка в плане: '+issue.planDates.map(dateText).join(', '));if(patient.discharge)evidence.push('В боте: '+dateText(patient.discharge));copy.append(node('p','patient-sync-reason',evidence.join('. ')+'.'));}
+      if(issue.registryDischarge)copy.append(node('p','patient-sync-reason','В реестре: '+dateText(issue.registryDischarge)+'. В плане: '+dateText(patient.discharge)+'.'));
       if(issue.foundAdmission&&issue.registryAdmission)copy.append(node('p','patient-sync-reason','В реестре: '+dateText(issue.registryAdmission)+'. В плане: '+dateText(issue.foundAdmission)+'.'));
       if(issue.confirmedDate&&issue.originalDate)copy.append(node('p','patient-sync-reason','В плане: '+dateText(issue.originalDate)+'. В боте уже сохранено: '+dateText(issue.confirmedDate)+'. Повторное подтверждение не требуется.'));
       if(issue.suggestion){
@@ -225,10 +227,11 @@
       const items=groups.flatMap(g=>g.items).filter(item=>counts(item));
       // Do not mix completed-only courses with courses that have a confirmed plan.
       const known=items.filter(i=>!i.needsReview&&i.done!=null&&i.planned!=null);
-      const completedOnly=items.filter(i=>i.done!=null&&!known.includes(i));
+      const completedOnly=items.filter(i=>!i.needsReview&&i.done!=null&&!known.includes(i));
       if(known.length)chips.append(node('span','patient-psychology-chip','Всего '+known.reduce((n,i)=>n+i.done,0)+'/'+known.reduce((n,i)=>n+i.planned,0)));
       if(completedOnly.length)chips.append(node('span','patient-psychology-chip','Выполнено '+completedOnly.reduce((n,i)=>n+i.done,0)));
-      if(items.some(i=>i.done==null))chips.append(node('span','patient-psychology-chip','Подробнее'));
+      if(items.some(i=>i.needsReview))chips.append(node('span','patient-psychology-chip','Сверка'));
+      if(items.some(i=>i.done==null&&!i.needsReview))chips.append(node('span','patient-psychology-chip','Подробнее'));
     }
     if(chips.children.length)content.append(chips);
     const details=node('div','patient-psychology-details');
@@ -259,7 +262,7 @@
     const tools=node('div','patient-card-actions');
     heading.append(node('h3','medsi-roster-line-name',name),tools);
     identity.append(heading);
-    const source=dischargeSources[patient.dischargeSource];
+    const source=patient.yearAdjusted?'Год поступления уточнён по занятиям и дате выписки. Исходные данные не изменены.':dischargeSources[patient.dischargeSource];
     const issue=canDiagnose&&!patient.hidden?patient.syncIssue:null;
     const syncPanel=issue?node('div','patient-sync-panel hidden'):null;
     if(source||issue)tools.append(patientSource(source||'Источник даты пока не подтверждён',issue,patient,syncPanel));

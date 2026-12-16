@@ -1,5 +1,5 @@
 import {createHmac} from 'node:crypto';
-import {matchConsultations} from './psychology-consultations.mjs';
+import {matchConsultations,consultationYears} from './psychology-consultations.mjs';
 
 export function normalizePhone(value) {
   return /^(?:[78])?(\d{10})$/.exec(String(value || '').replace(/\D/g, ''))?.[1] || '';
@@ -80,7 +80,10 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
   async function list(options) {
     let patients=await current(options);
     const consultationSnapshot=consultations?.configured?consultations.snapshot():null;
-    const matched=consultationSnapshot?.status==='ready'?matchConsultations(patients,consultationSnapshot.records):new Map();
+    const records=consultationSnapshot?.status==='ready'?consultationSnapshot.records:[];
+    const years=consultationYears(patients,records);
+    const matched=matchConsultations(patients,records);
+    const adjusted=years.size?matchConsultations(patients.map(p=>years.has(p.id)?{...p,episode:years.get(p.id)}:p),records):null;
     const diskDisplay=await plans?.readDiskDisplay?.(patients);
     let hidden=new Set();
     if(greenwood?.configured&&patients.length){
@@ -91,14 +94,22 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
       if(!options?.includeHidden)patients=patients.filter(patient=>!hidden.has(patient.id));
     }
     return Promise.all(patients.map(async({childId,episode,registry,registryDischarge,...details})=>{
-      const match=matched.get(details.id);
-      const psychology=consultationSnapshot?{psychologyStatus:consultationSnapshot.status,psychologists:match?.psychologists||[],psychologySessions:match?.sessions||[]}:{};
+      const psychologyFor=match=>consultationSnapshot?{psychologyStatus:consultationSnapshot.status,psychologists:match?.psychologists||[],psychologySessions:match?.sessions||[]}:{};
+      const psychology=psychologyFor(matched.get(details.id));
       const patient={...details,...psychology,...(registry?{hideable:true,hidden:hidden.has(details.id)}:{})};
       // A row without a verified start date is visible but cannot be assigned
       // contacts or a plan from a possibly different stay.
       if(registry && !episode)return {...patient,admission:null,discharge:null,editable:false};
       const clinical=await plans?.dates(patient.id,{episode,registry,registryDischarge},diskDisplay,options?.includeSyncDiagnostics===true);
-      return {...patient,...clinical,admission:clinical?.admission || episode || null,discharge:clinical?.discharge || registryDischarge || null};
+      const result={...patient,...clinical,admission:clinical?.admission || episode || null,discharge:clinical?.discharge || registryDischarge || null};
+      const corrected=years.get(patient.id);
+      if(corrected&&result.admission===episode&&result.discharge===registryDischarge&&
+        (!result.dischargeSource||result.dischargeSource==='google')&&!greenwood.diagnostics?.().stale&&
+        !diskDisplay?.dates.get(patient.id)?.scan?.targetCount&&
+        !['verified','admissionMismatch','conflict'].includes(result.planStatus)){
+        return {...result,...psychologyFor(adjusted.get(patient.id)),admission:corrected,yearAdjusted:true,editable:false};
+      }
+      return result;
     }));
   }
   return {list,listBot,current,setHidden};

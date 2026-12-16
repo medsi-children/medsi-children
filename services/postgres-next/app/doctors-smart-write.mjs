@@ -106,7 +106,9 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
       const additions=plan.targets.filter(t=>!job.targets.some(c=>c.path===t.path));
       if(job.status==='synced'){
         const errors=plan.targets.filter(reversed);
-        if(!errors.length)return 'synced';
+        // A successful past write is not evidence that a later edit still agrees.
+        // Leave the completed job closed. Only a new explicit save may replace it.
+        if(!errors.length)return plan.targets.some(t=>t.discharge!==job.desired)?'dateChanged':'synced';
         if(!oldPresent||plan.targets.some(t=>!reversed(t)&&t.discharge!==job.desired))return conflict('targetSetChanged');
         if(errors.some(t=>job.targets.some(c=>c.path===t.path&&targetAdmission(c)!==targetAdmission(t))))return conflict('episodeChanged');
         if(!await stillCurrent())return 'registryChanged';

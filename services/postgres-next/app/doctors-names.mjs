@@ -3,7 +3,9 @@ import {fullName} from './doctors-roster.mjs';
 // Never use edit-distance surname guesses or first-name-only matching.
 const WORD=/^\p{L}{2,}(?:-\p{L}{2,})*$/u;
 function normalizeDoctorName(value){
-  return fullName(value).replace(/[\u2010\u2011\u2013]/gu,'-')
+  return fullName(value).replace(/[\u200B\uFEFF]/gu,'')
+    .replace(/[\u2010\u2011\u2012\u2013\u2014\u2212]/gu,'-')
+    .replace(/(?<=\p{L})\s*-\s*(?=\p{L})/gu,'-')
     .replace(/(?:\s*[,;]\s*|\s+|\s*\(\s*)\d{1,2}\s*(?:год(?:а)?|лет|л\.?)?\s*\)?$/u,'')
     .replace(/(?:\s*[,;]\s*|\s+|\s*\(\s*)\d{1,2}[./-]\d{1,2}[./-]\d{4}\s*\)?$/u,'')
     .replace(/\s+(?:январь|февраль|март|апрель|май|июнь|июль|август|сентябрь|октябрь|ноябрь|декабрь)(?:\s+\d{4})?$/u,'')

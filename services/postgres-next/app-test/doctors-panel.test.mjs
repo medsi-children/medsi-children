@@ -1796,3 +1796,24 @@ test('identity hints explain common variations without accepting a mismatched pa
   const mismatch='Вымышленая Полина Петровна';
   assert.equal(createDoctorNameMatcher().matchesOptions(mismatch,options,{literal:true}),false);
 });
+
+test('a filled sample can corroborate an exact registry period but never becomes writable',async()=>{
+  const root='disk:/',folder=root+'Тестов Пациент',path=folder+'/План образец.xlsx';
+  const patient={id:'synthetic',childName:'Тестов Пациент',episode:'2032-05-04',registryDischarge:'2032-05-20'};
+  let bytes=book('04.05.2032 — 20.05.2032');
+  const stat=()=>({type:'file',name:'План образец.xlsx',path,sha256:hash(bytes)});
+  const disk={list:async p=>p===root?[{type:'dir',name:'Тестов Пациент',path:folder}]:[stat()],
+    stat:async()=>stat(),download:async()=>bytes,upload:async()=>assert.fail('samples are read only')};
+  const scan=async()=>{
+    const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[patient]});
+    try{await scanner.start();return scanner.get(patient.id,patient.episode);}
+    finally{scanner.stop();}
+  };
+  const confirmed=await scan();
+  assert.equal(confirmed.discharge,patient.registryDischarge);
+  assert.deepEqual(confirmed.targets,[]);
+  bytes=book('04.05.2032 — 21.05.2032');
+  assert.equal((await scan()).discharge,null);
+  bytes=book('04.05.2032 — 20.05.2032','Другой Ребёнок');
+  assert.equal((await scan()).discharge,null);
+});

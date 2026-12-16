@@ -82,8 +82,10 @@ export function chooseReadOnlyPlan(plans){
   if(!dated.length)return {status:plans.length?'noDischarge':'noCurrentPlan',discharge:null};
   // Determine the current version before trusting a discharge. A newly
   // cleared final plan must not silently resurrect an old preliminary date.
-  const priority=Math.max(...plans.map(p=>p.rank));
-  let top=plans.filter(p=>p.rank===priority);
+  // Reversed ranges follow the separate confirmed month-repair path.
+  const candidates=plans.filter(p=>!p.discharge||validIsoDate(p.discharge)&&p.discharge>=p.admission);
+  const priority=Math.max(...candidates.map(p=>p.rank));
+  let top=candidates.filter(p=>p.rank===priority);
   // Compare creation times only when every candidate exposes one.
   for(const field of ['created','modified']){
     const times=top.map(p=>Date.parse(p[field]));
@@ -96,7 +98,7 @@ export function chooseReadOnlyPlan(plans){
     const latest=top.map(p=>p.nameDate).sort().at(-1);
     top=top.filter(p=>p.nameDate===latest);
   }
-  if(top.some(p=>!dated.includes(p)))return {status:'conflict',discharge:null};
+  if(top.some(p=>!p.discharge))return {status:'conflict',discharge:null};
   const dates=new Set(top.map(p=>p.discharge));
   if(dates.size!==1)return {status:'conflict',discharge:null};
   return {status:'verified',discharge:[...dates][0],kind:priority===3?'final':priority===2?'ordinary':'preliminary'};

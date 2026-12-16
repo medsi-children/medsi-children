@@ -36,7 +36,7 @@ function planReason(result,counts){
   if(result.targets?.length&&result.writeReady)return null;
   if(counts.currentFolderAdmissionMismatch)return 'currentFolderAdmissionMismatch';
   if(result.currentFolderParseReason)return result.currentFolderParseReason;
-  if(result.status==='noCurrentPlan'||result.status==='unverified'||result.status==='noDischarge')return ['ambiguousIdentity','patientMismatch',...parseReasons,'otherEpisode','unsupportedFile'].find(k=>counts[k])||'noPlan';
+  if(result.status==='noCurrentPlan'||result.status==='unverified'||result.status==='noDischarge')return ['ambiguousIdentity','patientMismatch',...parseReasons,'otherEpisode','unsupportedFile','templatePlan','unmatchedCandidate'].find(k=>counts[k])||'noPlan';
   return result.status;
 }
 const rank=name=>/итог/iu.test(name)?3:/предв/iu.test(name)?1:2;
@@ -131,7 +131,11 @@ export async function collectNestedPlans(folder,list,counts,stopped=()=>false){
     catch(error){increment(counts,'folderRead');increment(counts,diskFailureReason(error));incomplete=true;continue;}
     if(depth>0)increment(counts,'nestedFoldersRead');
     for(const item of items){
-      if(!directDiskChild(path,item)||excludedPlanSegment(item.name))continue;
+      if(!directDiskChild(path,item))continue;
+      if(excludedPlanSegment(item.name)){
+        if(isPlan(item))increment(counts,'templatePlan');
+        continue;
+      }
       if(item.type==='dir'){
         if(seen.has(item.path))continue;
         if(depth>=MAX_PLAN_SUBFOLDER_DEPTH||queue.length>=256){
@@ -258,12 +262,21 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           stats.matched++;
           let plans=[];const near=[],monthMismatch=[];
           let unverified=0,currentFolderParseReason=null;
+          const reportMismatch=(owners,matchedFolder)=>{
+            increment(patientCounts,owners.length>1?'ambiguousIdentity':matchedFolder?'patientMismatch':'unmatchedCandidate');
+          };
           for(const folder of [...candidates,...(rootCandidates.length?[{path:root,root:true}]:[])]){
+            const matchedFolder=!folder.root&&matcher.matchesOptions(folder.name,options);
             let items;
             try{
               if(folder.root)items=rootCandidates;
               else{
-                const found=await collectNestedPlans(folder.path,listFolder,patientCounts,()=>stopped);
+                const folderCounts={};
+                const found=await collectNestedPlans(folder.path,listFolder,folderCounts,()=>stopped);
+                for(const [key,value] of Object.entries(folderCounts)){
+                  if(key==='templatePlan'&&!matchedFolder)continue;
+                  patientCounts[key]=(patientCounts[key]||0)+value;
+                }
                 items=found.plans;
                 incomplete||=found.incomplete;
               }
@@ -295,20 +308,20 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
                 if(inCurrentFolder&&d.admission.slice(0,7)===folderMonth){
                   const owners=matchingOwners(d.patient,file.path,p.episode,true);
                   if(owners.length===1&&owners[0].p.id===p.id)monthMismatch.push(plan);
-                  else{increment(patientCounts,owners.length>1?'ambiguousIdentity':'patientMismatch');unverified++;}
+                  else{reportMismatch(owners,matchedFolder);unverified++;}
                 }else if(nearAdmission(d,p,options,identities,matcher)){
                   near.push(plan);increment(patientCounts,'admissionOffOneDay');
                 }else if(inCurrentFolder){
                   const owners=matchingOwners(d.patient,file.path,p.episode);
                   if(owners.length===1&&owners[0].p.id===p.id){increment(patientCounts,'currentFolderAdmissionMismatch');}
-                  else{increment(patientCounts,owners.length>1?'ambiguousIdentity':'patientMismatch');unverified++;}
+                  else{reportMismatch(owners,matchedFolder);unverified++;}
                 }else if(matcher.matchesOptions(d.patient,options))increment(patientCounts,'otherEpisode');
-                else increment(patientCounts,'patientMismatch');
+                else reportMismatch([],matchedFolder);
                 continue;
               }
               const owners=matchingOwners(d.patient,file.path,d.admission);
               if(owners.length!==1||owners[0].p.id!==p.id){
-                increment(patientCounts,owners.length>1?'ambiguousIdentity':'patientMismatch');unverified++;continue;
+                reportMismatch(owners,matchedFolder);unverified++;continue;
               }
               if(validIsoDate(d.discharge)&&d.discharge<d.admission)increment(patientCounts,'reversedDischarge');
               plans.push(plan);

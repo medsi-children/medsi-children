@@ -50,7 +50,7 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
     const planDates=live?[...new Set((live.targets||[]).map(t=>t.discharge).filter(validIsoDate))].sort():savedScan?.planDates||[];
     const manual=result.dischargeSource==='doctor';
     const suggestion=!manual&&live?.monthSuggestion&&live.writeReady?live.monthSuggestion:null;
-    const observedIssue=['reversedDischarge','currentFolderAdmissionMismatch','admissionMismatch','patientMismatch','ambiguousIdentity',
+    const observedIssue=['reversedDischarge','currentFolderAdmissionMismatch','admissionMismatch','patientMismatch','ambiguousIdentity','templatePlan','unmatchedCandidate',
       'planConflict','ambiguousPlanSheet','ambiguousPlanFields','missingPlanFields','formulaPlanDate','unsupportedDateFormat','invalidPlan',
       'diskDenied','diskRateLimited','diskNetwork','diskResourceMissing','fileTooLarge','scanLimit','nestedFolderLimit','folderLimit','missingHash','fileRead','folderRead','diskReadFailed','nameUnrecognized','ambiguousFolder'].includes(scan?.reason);
     const drift=manual&&status==='synced'&&scan?.writeResult==='dateChanged';

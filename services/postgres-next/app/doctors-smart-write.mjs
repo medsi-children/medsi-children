@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {allowedSmartPlanWritePath,diskVersion,verifyDiskBytes,diskWritePolicy} from './doctors-disk.mjs';
-import {readPlanDates,updatePlanDischarge,validIsoDate} from './doctors-xlsx.mjs';
+import {readPlanDates,repairPlanPeriod,updatePlanDischarge,validIsoDate} from './doctors-xlsx.mjs';
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const keyFor=(id,target)=>'doctor-plan-backups/'+hash(JSON.stringify([id,target.path,target.version]))+'.xlsx';
@@ -194,6 +194,46 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
       return 'synced';
     });
   }
+  async function repairPeriod(patient,target,evidence,owns,stillCurrent){
+    if(!policy||!patient.registry||!validIsoDate(patient.episode)||!validIsoDate(patient.registryDischarge)||
+      target.path===evidence.path||target.version===evidence.version||
+      ![target,evidence].every(file=>allowedSmartPlanWritePath(root,file.path)))return null;
+    await prepare();
+    return sql.begin({isolation:'serializableReadWrite'},async tx=>{
+      const [[lock]]=await tx`SELECT pg_try_advisory_xact_lock(hashtext(${patient.id})) AS owned`;
+      if(!lock?.owned)return 'busy';
+      const [[manual]]=await tx`SELECT id FROM doctor_discharge_changes WHERE patient_id=${patient.id} LIMIT 1`;
+      if(manual)return null;
+      const verified=async file=>{
+        const bytes=await source.download(file.path);
+        return diskVersion(await source.stat(file.path))===file.version&&verifyDiskBytes(bytes,file.version)?bytes:null;
+      };
+      const currentEvidence=await verified(evidence),currentTarget=await verified(target);
+      if(!currentEvidence||!currentTarget)return 'fileChanged';
+      const corroboration=readPlanDates(currentEvidence);
+      const {episode,registryDischarge}=patient;
+      if(corroboration.admission!==episode||corroboration.discharge!==registryDischarge||
+        !owns(corroboration.patient,evidence.path))return null;
+      const replacement=repairPlanPeriod(currentTarget,episode,registryDischarge);
+      if(!replacement||!owns(replacement.patient,target.path))return null;
+      const key='doctor-plan-repairs/'+hash(JSON.stringify([policy.scope,target.path,target.version]))+'.xlsx';
+      if(!await storage.hasObject(key))await storage.putBuffer(key,currentTarget,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',{ifAbsent:true});
+      if(await storage.sha256Object(key)!==hash(currentTarget))throw Error('Temporary backup verification failed');
+      const manifest=Buffer.from(JSON.stringify({
+        path:target.path,backupKey:key,sourceVersion:target.version,
+        originalSha256:hash(currentTarget),replacementSha256:hash(replacement.bytes)
+      }));
+      if(!await storage.hasObject(key+'.json'))await storage.putBuffer(key+'.json',manifest,'application/json',{ifAbsent:true});
+      if(await storage.sha256Object(key+'.json')!==hash(manifest))throw Error('Temporary manifest verification failed');
+      if(!await stillCurrent())return 'registryChanged';
+      if(diskVersion(await source.stat(evidence.path))!==evidence.version||
+        diskVersion(await source.stat(target.path))!==target.version)return 'fileChanged';
+      await source.upload(target.path,replacement.bytes);
+      if(hash(await source.download(target.path))!==hash(replacement.bytes))
+        throw Object.assign(new Error('Upload verification failed'),{doctorDiskCode:'verificationMismatch'});
+      return 'periodRepaired';
+    });
+  }
   async function cleanup(){
     if(!policy)return;
     await prepare();
@@ -209,5 +249,5 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
       await sql`UPDATE doctor_smart_write_jobs SET cleanup_done=true WHERE id=${job.id}`;
     }
   }
-  return {prepare,enqueue,status,detail,run,cleanup,enabled:Boolean(policy),backfillEnabled:Boolean(policy&&backfill)};
+  return {prepare,enqueue,status,detail,run,repairPeriod,cleanup,enabled:Boolean(policy),backfillEnabled:Boolean(policy&&backfill)};
 }

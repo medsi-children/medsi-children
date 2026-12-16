@@ -23,6 +23,29 @@ export function suggestDischargeMonth(admission,discharge){
   const next=String(year+(month===12?1:0)).padStart(4,'0')+'-'+String(month===12?1:month+1).padStart(2,'0')+'-'+String(day).padStart(2,'0');
   return validIsoDate(next)&&next>=admission?next:null;
 }
+function calendarParts(value){
+  const digits=value.match(/\d+/g);
+  if(!digits||digits.length!==3)return null;
+  const [a,b,c]=digits;
+  return a.length===4?{year:+a,month:+b,day:+c}:{year:+c,month:+b,day:+a};
+}
+function repairDateToken(token,expected,other,field){
+  const actual=calendarParts(token),wanted=calendarParts(expected);
+  if(!actual||actual.day!==wanted.day)return null;
+  const order=token.includes('-')?['year','month','day']:['day','month','year'];
+  let component=null;
+  if(actual.month===13&&actual.year===wanted.year)component='month';
+  if(actual.month===wanted.month&&actual.year!==wanted.year){
+    const asIso=[String(actual.year).padStart(4,'0'),String(actual.month).padStart(2,'0'),String(actual.day).padStart(2,'0')].join('-');
+    const orderDays=(Date.parse(asIso)-Date.parse(other))/86400000;
+    const duration=field==='admission'?-orderDays:orderDays;
+    if(actual.year===0||validIsoDate(asIso)&&(duration<=-365||duration>=365))component='year';
+  }
+  if(!component)return null;
+  let index=0;
+  return token.replace(/\d+/g,part=>order[index++]===component?String(wanted[component]).padStart(part.length,'0'):part);
+}
+
 function toIso(date) {
   if (!date) return null;
   if(validIsoDate(date))return date;
@@ -88,25 +111,26 @@ const identityLabel=/^(?:Ф\.?\s*И\.?\s*О\.?\s*(?:пациента|реб[её
 const rangeLabel=/^(?:Период пребывания в стационаре|Сроки госпитализации|Дата\s*,\s*время|Дата и время|Дата\s*\/\s*время|Дата\s+и\s+время\s+госпитализации|Период госпитализации|Срок госпитализации|Даты госпитализации|Дата поступления\s*[-–—/]\s*(?:дата\s*)?выписки)$/iu;
 const admissionLabel=/^Дата\s+(?:поступления(?: в стационар)?|госпитализации)(?:\s*[,;]\s*время)?$/iu;
 const dischargeLabel=/^(?:Планируемая\s+дата\s+выписки|Дата\s+(?:планируемой\s+)?выписки|Предполагаемая\s+дата\s+выписки)$/iu;
-function inspect(bytes,{allowReversed=false}={}) {
+function inspect(bytes,{allowReversed=false,repair=null}={}) {
   if (bytes.length > 16 * 1024 * 1024) throw new Error('Oversized XLSX');
   const zip = new AdmZip(bytes);
   const workbook = readXml(zip, 'xl/workbook.xml');
   const allSheets=list(workbook,'sheet');
   const sheets=allSheets.filter(s=>labelText(s.getAttribute('name')).toLocaleUpperCase('ru')==='ДЕТСКИЙ СТАЦИОНАР');
   if(sheets.length>1)throw planError('ambiguousPlanSheet','Ambiguous plan sheet');
-  if(sheets.length===1)return inspectSheet(zip,workbook,sheets[0],allowReversed);
+  if(sheets.length===1)return inspectSheet(zip,workbook,sheets[0],allowReversed,repair);
+  if(repair)return {patient:''};
   // Alternate sheet names: require exactly one sheet with explicit patient and date fields.
   const candidates=[],errors=[];
   for(const sheet of allSheets.slice(0,32)){
-    try{const parsed=inspectSheet(zip,workbook,sheet,allowReversed);if(parsed.patient)candidates.push(parsed);}
+    try{const parsed=inspectSheet(zip,workbook,sheet,allowReversed,repair);if(parsed.patient)candidates.push(parsed);}
     catch(error){errors.push(error);}
   }
   if(candidates.length===1&&allSheets.length<=32)return candidates[0];
   if(candidates.length>1||allSheets.length>32)throw planError('ambiguousPlanSheet','Ambiguous plan sheet');
   throw errors.find(e=>e.planCode&&e.planCode!=='missingPlanFields')||planError('missingPlanFields','Missing plan sheet or fields');
 }
-function inspectSheet(zip,workbook,sheet,allowReversed){
+function inspectSheet(zip,workbook,sheet,allowReversed,repair){
   const id = sheet.getAttributeNS(REL, 'id');
   const relationships = readXml(zip, 'xl/_rels/workbook.xml.rels');
   const link = list(relationships, 'Relationship', PACKAGE).find(r => r.getAttribute('Id') === id);
@@ -149,6 +173,28 @@ function inspectSheet(zip,workbook,sheet,allowReversed){
   const dischargeCell=adjacent(dischargeLabel);
   if(patient&&list(patient,'f').length)throw planError('ambiguousPlanFields','Formula patient identity');
   if(!identity)throw planError('missingPlanFields','Missing patient field');
+  // Automatic repair is limited to the explicit text range or two labelled cells.
+  // Both dates must be visible and one must already match the corroborated period.
+  if(repair){
+    if(combined&&(admissionCell||dischargeCell))throw planError('ambiguousPlanFields','Ambiguous date fields');
+    const textMatch=cell=>cell&&!list(cell,'f').length&&['s','inlineStr','str'].includes(cell.getAttribute('t'))?RANGE.exec(value(cell)):null;
+    const cell=combined||admissionCell, first=textMatch(cell), last=textMatch(dischargeCell);
+    const separate=Boolean(dischargeCell);
+    if(!first||separate&&(!last||first[4]||last[4])||!separate&&!first[5])return {patient:''};
+    const start=first[2],end=separate?last[2]:first[5];
+    const valid=(token,date)=>{try{return toIso(token)===date;}catch{return false;}};
+    const startCorrect=valid(start,repair.admission),endCorrect=valid(end,repair.discharge);
+    if(startCorrect===endCorrect)return {patient:''};
+    const field=startCorrect?'discharge':'admission';
+    const original=startCorrect?end:start;
+    const corrected=repairDateToken(original,repair[field],repair[startCorrect?'admission':'discharge'],field);
+    if(!corrected)return {patient:''};
+    const [,prefix,a,time,separator,b,endTime,suffix]=startCorrect&&separate?last:first;
+    const replacement=separate?prefix+corrected+time+suffix:
+      prefix+(startCorrect?a:corrected)+time+separator+(startCorrect?corrected:b)+endTime+suffix;
+    return {zip,workbook,document,path,dates:startCorrect&&separate?dischargeCell:cell,
+      admission:repair.admission,discharge:repair.discharge,patient:identity,replacement};
+  }
   const readDate=(cell,allowEmpty=false)=>{
     if(!cell)throw planError('missingPlanFields','Missing plan date cell');
     if(list(cell,'f').length)throw planError('formulaPlanDate','Formula plan date cell');
@@ -182,6 +228,17 @@ function inspectSheet(zip,workbook,sheet,allowReversed){
 export function readPlanDates(bytes,options) {
   const {admission, discharge, patient} = inspect(bytes,options);
   return {admission, discharge, patient};
+}
+
+export function repairPlanPeriod(bytes,admission,discharge){
+  if(!validIsoDate(admission)||!validIsoDate(discharge))return null;
+  const days=(Date.parse(discharge)-Date.parse(admission))/86400000;
+  if(days<0||days>90)return null;
+  const repair={admission,discharge};
+  let plan;
+  try{plan=inspect(bytes,{repair});}catch{return null;}
+  if(!plan.replacement)return null;
+  try{return {patient:plan.patient,bytes:writePlanText(plan,plan.replacement,discharge)};}catch{return null;}
 }
 
 export function updatePlanDischarge(bytes, date, {allowNative=false,allowReversed=false}={}) {

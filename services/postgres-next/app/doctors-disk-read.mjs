@@ -447,7 +447,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
                 if(!exactOwner(row.patient,file.path)){reviews.add('sampleIdentityUnverified');continue;}
                 if(row.admission===p.episode&&row.discharge===p.registryDischarge)agreeing++;
                 else{
-                  reviews.add('samplePeriodDiffers');
+                  reviews.add(row.admission===p.episode&&!row.discharge?'sampleDischargeMissing':'samplePeriodDiffers');
                   if(row.admission===p.episode)conflict=true;
                 }
               }catch{conflict=true;reviews.add('sampleUnreadable');}

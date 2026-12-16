@@ -56,7 +56,7 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
     const drift=manual&&status==='synced'&&scan?.writeResult==='dateChanged';
     const different=!manual&&result.dischargeSource?.startsWith('disk')&&validIsoDate(patient.registryDischarge)&&result.discharge!==patient.registryDischarge;
     const failure=diskRead?.failure?.();
-    const reasonForRead=failure?.reason||(observedIssue?scan.reason:different?'registryDiffers':null);
+    const reasonForRead=failure?.reason||scan?.writeError||(observedIssue?scan.reason:different?'registryDiffers':null);
     if(drift)result.diskWriteStatus='needsReview';
     if(includeSyncDiagnostics&&(drift||reasonForRead||manual&&status!=='synced')){
       const job=manual?await writer?.detail?.(sql,row?.id):null;

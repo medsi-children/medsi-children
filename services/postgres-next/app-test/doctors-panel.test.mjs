@@ -1781,8 +1781,12 @@ test('automatic Disk write requires a matching registry and a second verified pl
   assert.equal((await cycle()).writeResult,'periodRepaired');
   assert.deepEqual(writes,[bad]);
   assert.equal(readPlanDates(files.get(bad)).discharge,patient.registryDischarge);
-  assert.equal(backups.size,1);
-  assert.deepEqual([...backups.values()][0],original);
+  assert.equal(backups.size,2);
+  const [backupKey]=[...backups.keys()].filter(key=>key.endsWith('.xlsx'));
+  assert.deepEqual(backups.get(backupKey),original);
+  const manifest=JSON.parse(backups.get(backupKey+'.json'));
+  assert.equal(manifest.path,bad);
+  assert.equal(manifest.originalSha256,hash(original));
   assert.equal((await cycle()).reason,null);
   assert.deepEqual(writes,[bad]);
 });

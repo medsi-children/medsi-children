@@ -1817,7 +1817,7 @@ test('a filled sample can corroborate an exact registry period but never becomes
   assert.equal(confirmed.discharge,patient.registryDischarge);
   assert.deepEqual(confirmed.targets,[]);
   bytes=book('04.05.2032 — 21.05.2032');
-  assert.equal((await scan()).discharge,null);
+  assert.equal((await scan()).reason,'samplePeriodDiffers');
   bytes=book('04.05.2032 — 20.05.2032','Другой Ребёнок');
-  assert.equal((await scan()).discharge,null);
+  assert.equal((await scan()).reason,'sampleIdentityUnverified');
 });

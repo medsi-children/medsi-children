@@ -168,7 +168,10 @@ body[data-screen="screenPatients"] {overflow:hidden}
 details.patient-psychology>summary {cursor:pointer}
 details.patient-psychology>summary::-webkit-details-marker {display:none}
 .patient-psychology-overview {flex:1;min-width:0;display:grid;gap:4px}
-.patient-psychology-heading,.patient-psychology-chips {display:flex;align-items:baseline;gap:4px 6px;flex-wrap:wrap;min-width:0}
+.patient-psychology-group {display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap;min-width:0}
+.patient-psychology-group+.patient-psychology-group {padding-top:4px;border-top:1px solid color-mix(in srgb,currentColor 9%,transparent)}
+.patient-psychology-provider {font-size:11px;font-weight:650;line-height:1.35;overflow-wrap:anywhere;min-width:0}
+.patient-psychology-chips {display:flex;align-items:baseline;gap:4px 5px;flex-wrap:wrap;min-width:0}
 .patient-psychology-caption {font-size:11px;opacity:.76;line-height:1.3}
 .patient-psychology-name {font-size:13px;font-weight:720;line-height:1.3;overflow-wrap:anywhere;min-width:0}
 .patient-psychology-chip {font-size:11px;line-height:1.3;padding:2px 6px;border-radius:999px;background:color-mix(in srgb,currentColor 7%,transparent);font-weight:650;font-variant-numeric:tabular-nums;max-width:100%;overflow-wrap:anywhere}

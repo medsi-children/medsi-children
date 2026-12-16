@@ -1261,3 +1261,17 @@ test('psychologist strip shows compact actual counts and only authorized data',(
  assert.match(flatten(render({psychologyStatus:'unavailable'})),/временно недоступны/);
  assert.equal(render({}),null);
 });
+
+test('corner controls honor hidden and account position before deferred styles load',()=>{
+ const html=read('tutors.html'),critical=html.match(/<style>\s*#tutorAuthGate[\s\S]*?<\/style>/)?.[0];
+ assert.ok(critical,'critical inline style must exist before body');
+ assert.ok(html.indexOf(critical)<html.indexOf('<body'));
+ assert.match(critical,/\.tutor-settings-open\[hidden\]\{display:none!important\}/);
+ assert.match(critical,/#staffAccountsOpen\{left:64px;color:#8ebbc0\}/);
+ assert.match(critical,/#staffAccountsOpen svg\{width:28px;height:28px\}/);
+ assert.match(critical,/@media\(max-width:560px\)\{#staffAccountsOpen\{left:57px\}\}/);
+ assert.match(html,/<button id="staffAccountsOpen"[^>]*\shidden>/);
+ assert.match(html,/<button id="staffViewOpen"[^>]*\shidden>/);
+ assert.match(html,/<button id="staffThemeOpen"[^>]*\shidden>/);
+ assert.match(html,/<link[^>]*team-accounts\.css[^>]*media="print"/);
+});

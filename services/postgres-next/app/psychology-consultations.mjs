@@ -133,16 +133,44 @@ export function explicitNotePlan(value){
 export function parseConsultationRows(rows,psychologist,{completedOnly=PROVIDERS.some(p=>p.name===psychologist&&p.completedOnly)}={}){
  if(!Array.isArray(rows)||!rows.length||norm(rows[0][2])!=='стационар'||norm(rows[0][3])!=='услуга'||norm(rows[0][4])!=='сделано')
   throw Error('CONSULTATIONS_HEADER_MISMATCH');
- const periods=sections(rows),out=[];let s=null,next=0;
+ const periods=sections(rows),out=[],pending=[],confirmed=new Map();let s=null,next=0;
+ // An invalid month in the end date cannot identify a stay. A second service
+ // in the same section must independently establish one and only one end.
+ const courseKey=(parts,dates)=>JSON.stringify([s?.index,parts,dates.admission]);
  for(let i=1;i<rows.length;i++){
   if(periods[next]?.index===i){s=periods[next++];continue;}
   const row=rows[i],options=doctorNameOptions(row[0]),parts=options[0];
   if(!parts||parts.length>3)continue;
-  const dates=period(row[2],s),service=consultationService(row[3]);
-  if(!dates||!service)continue;
+  const service=consultationService(row[3]);
+  if(!service)continue;
+  let dates=period(row[2],s),badEnd=null;
+  if(!dates){
+   const range=span.exec(clean(row[2]));
+   const end=dateParts(range?.[2]);
+   if(!end||end.y||end.m<=12||end.d<1||end.d>31||!s?.year)continue;
+   dates=period(range[1]+'-',s);
+   if(!dates)continue;
+   badEnd=end;
+  }
   const notePlan=completedOnly?null:explicitNotePlan(row[5]);
   const planConflict=!completedOnly&&notePlan!==null&&service.planned!==null&&notePlan!==service.planned;
-  out.push({parts,options,psychologist,...dates,...service,planned:completedOnly||planConflict?null:service.planned??notePlan,done:int(row[4]),planConflict});
+  const record={parts,options,psychologist,...dates,...service,planned:completedOnly||planConflict?null:service.planned??notePlan,done:int(row[4]),planConflict};
+  const key=courseKey(options,dates);
+  if(badEnd){
+   pending.push({key,record,day:badEnd.d});
+   continue;
+  }
+  if(dates.discharge){
+   if(!confirmed.has(key))confirmed.set(key,new Set());
+   confirmed.get(key).add(dates.discharge);
+  }
+  out.push(record);
+ }
+ for(const {key,record,day} of pending){
+  const ends=confirmed.get(key);
+  if(ends?.size!==1)continue;
+  const [discharge]=ends;
+  if(Number(discharge.slice(-2))===day)out.push({...record,discharge,requiresRegistryEnd:true});
  }
  return out;
 }
@@ -160,7 +188,7 @@ export function consultationYears(patients,records){
   const end=p.registryDischarge;
   if(!p.episode||!end||!names.length||Date.parse(end)-Date.parse(p.episode)<365*86400000)continue;
   if(people.some(other=>other.p.id!==p.id&&matchOptions(names,other.names)))continue;
-  const relevant=records.filter(r=>matchOptions(names,r.options||[r.parts]));
+  const relevant=records.filter(r=>!r.requiresRegistryEnd&&matchOptions(names,r.options||[r.parts]));
   if(relevant.some(r=>r.admission===p.episode))continue;
   const candidates=relevant.filter(r=>r.discharge===end||r.admission.slice(5)===p.episode.slice(5));
   const starts=new Set(candidates.map(r=>r.admission));
@@ -178,6 +206,7 @@ export function matchConsultations(patients,records){
  for(const record of records){
   const found=candidates.filter(({p,options})=>p.episode===record.admission&&matchOptions(options,record.options||[record.parts]));
   if(found.length!==1)continue;
+  if(record.requiresRegistryEnd&&found[0].p.registryDischarge!==record.discharge)continue;
   const id=found[0].p.id;
   if(!result.has(id))result.set(id,new Map());
   const byPsych=result.get(id);

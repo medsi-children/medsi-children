@@ -103,3 +103,17 @@ test('later source edits surface for review even if an earlier operation succeed
  const auto=createDoctorsLocalDates({sql,diskRead});
  assert.equal((await auto.dates(p.id,{...p,registry:true},undefined,true)).syncIssue.reason,'registryDiffers');
 });
+
+test('invalid end month requires both another service in the section and the registry discharge',()=>{
+ const person={...p,episode:'2035-09-04',registryDischarge:'2035-09-20'};
+ const bad=[name,'','04.09-20.19','ОСР','1'];
+ const other=[name,'','04.09-20.09','ИК-5','2'];
+ const parse=(...items)=>parseConsultationRows([header,['СЕНТЯБРЬ 2035'],...items],'Тестовый специалист');
+ const count=(person,items)=>matchConsultations([person],items).get(person.id)?.sessions[0].items.length;
+ assert.equal(parse(bad).length,0);
+ assert.equal(count(person,parse(bad,other)),2);
+ assert.equal(count({...person,registryDischarge:'2035-09-21'},parse(bad,other)),1);
+ assert.equal(count(person,parse(other,[name,'','04.09-21.19','ППИ',1])),1);
+ assert.equal(parse(bad,other,[name,'','04.09-21.09','ИК-5','2']).length,2);
+ assert.equal(parse(bad,['Октябрь 2035'],other).length,1);
+});

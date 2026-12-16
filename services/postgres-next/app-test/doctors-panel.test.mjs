@@ -20,7 +20,7 @@ import {doctorNameParts,doctorNameOptions,createDoctorNameMatcher,resolveDoctorF
 import {createDoctorsDisk,DOCTORS_TEST_ROOT,directDiskChild,validDiskRoot,diskVersion,verifyDiskBytes,testDiskWriteEnabled,diskWritePolicy,allowedPlanWritePath,allowedSmartPlanWritePath,MAX_PLAN_SUBFOLDER_DEPTH} from '../app/doctors-disk.mjs';
 import {createGreenwoodSource,decodeGreenwood} from '../app/doctors-greenwood.mjs';
 import {createDoctorsRoster} from '../app/doctors-roster.mjs';
-import {readPlanDates,updatePlanDischarge,suggestDischargeMonth} from '../app/doctors-xlsx.mjs';
+import {readPlanDates,repairPlanPeriod,updatePlanDischarge,suggestDischargeMonth} from '../app/doctors-xlsx.mjs';
 import {probeDoctorsDisk} from '../../../scripts/probe-doctors-disk.mjs';
 
 const MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -1733,4 +1733,56 @@ test('plan warnings distinguish an excluded template, a weak match and a conflic
   assert.equal(await readReason(null),'unmatchedCandidate');
   assert.equal(await readReason('План шаблон.xlsx'),'templatePlan');
   assert.equal(await readReason('План.xlsx'),'patientMismatch');
+});
+
+test('period repair changes only an impossible month or year with a matching other endpoint',()=>{
+  const period=['2032-05-04','2032-05-20'];
+  for(const raw of ['04.05.2032 08:10 — 20.13.2032 17:15','04.05.2032 — 20.05.2092','04.05.2002 — 20.05.2032']){
+    const result=repairPlanPeriod(book(raw),...period);
+    assert.deepEqual(readPlanDates(result.bytes),{admission:period[0],discharge:period[1],patient:'Тестов Пациент 15 лет'});
+    const xml=new AdmZip(result.bytes).readAsText('xl/worksheets/sheet1.xml');
+    if(raw.includes('17:15'))assert.match(xml,/04\.05\.2032 08:10 — 20\.05\.2032 17:15/);
+  }
+  for(const raw of ['04.05.2032 — 21.05.2032','04.05.2032 — 20.06.2032','04.05.2032 — 21.13.2032',
+    '04.05.2092 — 20.05.2092','04.05.2032 — 20.13.2092','04.05.2032']){
+    assert.equal(repairPlanPeriod(book(raw),...period),null);
+  }
+});
+
+test('automatic Disk write requires a matching registry and a second verified plan, retains a backup and is idempotent',{
+  skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT
+},async t=>{
+  const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),database:process.env.PGDATABASE||'postgres',max:2});
+  t.after(()=>pool.end());
+  const sql=createPostgresSql(pool),root='disk:/',folder=root+'Тестов Пациент',bad=folder+'/План.xlsx',good=folder+'/План итог.xlsx';
+  const patient={id:randomUUID(),childName:'Тестов Пациент',episode:'2032-05-04',registryDischarge:'2032-05-20',registry:true};
+  const original=book('04.05.2032 — 20.13.2032'),correct=book('04.05.2032 — 20.05.2032');
+  const files=new Map([[bad,original]]),backups=new Map(),writes=[];
+  const stat=path=>({type:'file',path,name:path.split('/').at(-1),sha256:hash(files.get(path))});
+  const disk={list:async path=>path===root?[{type:'dir',path:folder,name:'Тестов Пациент'}]:[...files.keys()].map(stat),
+    stat:async path=>stat(path),download:async path=>files.get(path),upload:async(path,bytes)=>{writes.push(path);files.set(path,bytes);}};
+  const storage={configured:true,hasObject:async key=>backups.has(key),putBuffer:async(key,bytes)=>backups.set(key,bytes),
+    sha256Object:async key=>hash(backups.get(key)),removeObject:async key=>{backups.delete(key);return true;}};
+  const env={DOCTORS_DISK_ROOT:root,DOCTORS_DISK_TOKEN:'synthetic',DOCTORS_GREENWOOD_SHEET_ID:'synthetic-'+randomUUID(),
+    DOCTORS_DISK_SMART_WRITE_ENABLED:'1',DOCTORS_DISK_CONCURRENT_EDIT_ACK:'1',DOCTORS_DISK_WRITE_EPOCH:'smart-synthetic-'+randomUUID()};
+  const cycle=async (rows=[patient])=>{
+    const scan=createDoctorsDiskRead({env,sql,storage,disk,listPatients:async()=>rows});
+    try{await scan.start();return scan.get(patient.id,patient.episode);}
+    finally{scan.stop();}
+  };
+  assert.equal((await cycle()).reason,'periodNeedsReview');
+  assert.deepEqual(writes,[]);
+  files.set(good,book('04.05.2032 — 21.05.2032'));
+  assert.equal((await cycle()).reason,'periodNeedsReview');
+  assert.deepEqual(writes,[]);
+  files.set(good,correct);
+  await cycle([patient,{...patient,id:randomUUID(),episode:'2032-05-10'}]);
+  assert.deepEqual(writes,[]);
+  assert.equal((await cycle()).writeResult,'periodRepaired');
+  assert.deepEqual(writes,[bad]);
+  assert.equal(readPlanDates(files.get(bad)).discharge,patient.registryDischarge);
+  assert.equal(backups.size,1);
+  assert.deepEqual([...backups.values()][0],original);
+  assert.equal((await cycle()).reason,null);
+  assert.deepEqual(writes,[bad]);
 });

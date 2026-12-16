@@ -1260,7 +1260,7 @@ test('consultations are grouped by provider without assigning a primary psycholo
   {psychologist:'Без занятий',items:[]}
  ]});
  assert.equal(element.tag,'details');assert.equal(element.open,false);
- const summary=flatten(element.children[0]);assert.match(summary,/Первый специалист ИК 3\/8 КПТ 2 ОСР 0\/1 \+1/);assert.match(summary,/Второй специалист ИК 1\/4/);assert.doesNotMatch(summary,/Без занятий|Психолог:|Психологи:|Всего|Осталось|Вып\./);
+ const summary=flatten(element.children[0]).replace(/\s+/gu,' ').trim();assert.match(summary,/Первый специалист ИК 3\/8 КПТ 2 ОСР 0\/1 \+1/);assert.match(summary,/Второй специалист ИК 1\/4/);assert.doesNotMatch(summary,/Без занятий|Психолог:|Психологи:|Всего|Осталось|Вып\./);
  element.open=true;element.ontoggle();assert.ok(openPsychology.has(person.id));
  const expanded=flatten(element.children[1]);assert.match(expanded,/Осталось 5/);assert.match(expanded,/Выполнено 3 из 8/);assert.match(expanded,/Выполнено 2/);assert.match(expanded,/Запланировано 1/);assert.doesNotMatch(expanded,/План не указан|Выполнено —/);
  const only=render({...person,psychologySessions:[{psychologist:'Тестовый специалист',items:[{label:'ИК',done:0,planned:null,remaining:null}]}]});assert.match(flatten(only),/ИК 0/);assert.doesNotMatch(flatten(only),/Осталось|Запланировано|Вып\./);

@@ -1232,13 +1232,13 @@ test('daily staff shifts persist across staff roles and reject stale revisions',
 
 test('educator weekly template uses exact weekdays and independent returned objects',()=>{
   const expected=[
-    [['Денис','double'],['Катя','double']],
-    [['Инна','morning'],['Катя','midday'],['Лиза','evening'],['Денис','evening']],
+    [['Денис','double'],['Катя','double'],['Влада','midday']],
+    [['Инна','morning'],['Влада','morning'],['Катя','midday'],['Лиза','evening'],['Денис','evening']],
     [['Инна','morning'],['Лиза','morning'],['Катя','evening'],['Денис','evening']],
     [['Инна','morning'],['Катя','morning'],['Лиза','evening'],['Денис','evening']],
-    [['Лиза','morning'],['Таня','midday'],['Инна','evening']],
-    [['Инна','morning'],['Лиза','midday'],['Таня','evening']],
-    [['Таня','morning'],['Катя','midday'],['Денис','evening']]
+    [['Лиза','morning'],['Таня','midday'],['Инна','evening'],['Влада','evening']],
+    [['Инна','morning'],['Лиза','midday'],['Таня','evening'],['Влада','evening']],
+    [['Таня','morning'],['Влада','morning'],['Катя','midday'],['Денис','evening']]
   ];
   for(let i=0;i<7;i++){
     const monday=new Date('2026-11-30T00:00:00Z');monday.setUTCDate(monday.getUTCDate()+i);

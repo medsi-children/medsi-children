@@ -68,13 +68,13 @@ const staffKey=value=>String(value||'').normalize('NFC').toLocaleLowerCase('ru')
 const EDUCATOR_SHIFT_TYPES=new Set(['morning','midday','evening','double','']);
 // Recurring weekly educator roster, indexed by UTC weekday of the Moscow calendar date.
 const EDUCATOR_WEEK=[
-  [['Таня','morning'],['Катя','midday'],['Денис','evening']],
-  [['Денис','double'],['Катя','double']],
-  [['Инна','morning'],['Катя','midday'],['Лиза','evening'],['Денис','evening']],
+  [['Таня','morning'],['Влада','morning'],['Катя','midday'],['Денис','evening']],
+  [['Денис','double'],['Катя','double'],['Влада','midday']],
+  [['Инна','morning'],['Влада','morning'],['Катя','midday'],['Лиза','evening'],['Денис','evening']],
   [['Инна','morning'],['Лиза','morning'],['Катя','evening'],['Денис','evening']],
   [['Инна','morning'],['Катя','morning'],['Лиза','evening'],['Денис','evening']],
-  [['Лиза','morning'],['Таня','midday'],['Инна','evening']],
-  [['Инна','morning'],['Лиза','midday'],['Таня','evening']]
+  [['Лиза','morning'],['Таня','midday'],['Инна','evening'],['Влада','evening']],
+  [['Инна','morning'],['Лиза','midday'],['Таня','evening'],['Влада','evening']]
 ];
 export function defaultEducatorShifts(day){
   if(!calendarDate(day))throw Error('INVALID_SHIFT');

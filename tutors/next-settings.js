@@ -745,9 +745,9 @@
     function add(firstName,surname,registrationAt){
       const first=clean(firstName);
       if(!first||/^(?:без имени|реб[её]нок не указан|не указан|неизвестно|[-—])$/iu.test(first))return;
-      const initial=Array.from(clean(surname).replace(/^[^\p{L}]+/u,''))[0]||'';
+      const family=clean(surname).replace(/^[^\p{L}]+/u,'').replace(/\.$/u,'');
       const preferred=Object.prototype.hasOwnProperty.call(reportNames,key(first))?clean(reportNames[key(first)]):'';
-      rows.push({first:preferred||first,initial:initial.toLocaleUpperCase('ru'),registrationAt});
+      rows.push({first:preferred||first,surname:family,registrationAt});
     }
     for(const child of children){
       if(child.childId&&seen.has(child.childId))continue;
@@ -764,21 +764,33 @@
     }
     // Keep template order identical to the visible cards before numbering namesakes.
     rows.sort((a,b)=>{const time=value=>{const n=Number(value);return Number.isSafeInteger(n)&&n>0?n:0};return time(b.registrationAt)-time(a.registrationAt)});
-    const counts=new Map(),initialCounts=new Map(),indices=new Map();
+    const groups=new Map(),indices=new Map();
     for(const row of rows){
-      const k=key(row.first),ik=k+'|'+key(row.initial);
-      counts.set(k,(counts.get(k)||0)+1);
-      initialCounts.set(ik,(initialCounts.get(ik)||0)+1);
+      const k=key(row.first);
+      if(!groups.has(k))groups.set(k,[]);
+      groups.get(k).push(row);
     }
+    const upper=value=>value.replace(/^\p{L}/u,c=>c.toLocaleUpperCase('ru'));
     return rows.map(row=>{
-      const k=key(row.first),ik=k+'|'+key(row.initial);
-      // Display capitalization only; preserve dictionary keys and name matching.
-      let label=row.first.replace(/^\p{L}/u,letter=>letter.toLocaleUpperCase('ru'));
-      if(counts.get(k)>1){
-        if(row.initial)label+=' '+row.initial+'.';
-        if(!row.initial||initialCounts.get(ik)>1){
-          const index=(indices.get(ik)||0)+1;indices.set(ik,index);
-          label+=' ('+index+')';
+      const k=key(row.first),group=groups.get(k);
+      let label=upper(row.first);
+      if(group.length>1){
+        // Same shortest-distinctive-prefix rule as shortestCurrentSurnamePrefixes
+        // in the report engine. Include visible unlinked rows in collisions.
+        const own=key(row.surname),others=group.filter(other=>other!==row).map(other=>key(other.surname));
+        let prefix='';
+        for(let n=1;n<=own.length;n++)if(others.every(other=>!other.startsWith(own.slice(0,n)))){
+          prefix=upper(row.surname.slice(0,n).toLocaleLowerCase('ru'))+(n===1?'.':'');
+          break;
+        }
+        if(prefix)label+=' '+prefix;
+        else{
+          // Missing or genuinely indistinguishable surnames cannot be
+          // resolved by guessing; retain a numbered fallback only here.
+          const fallback=upper(row.surname.slice(0,1).toLocaleLowerCase('ru'));
+          if(fallback)label+=' '+fallback+'.';
+          const ik=k+'|'+key(fallback),index=(indices.get(ik)||0)+1;
+          indices.set(ik,index);label+=' ('+index+')';
         }
       }
       return label+' -';

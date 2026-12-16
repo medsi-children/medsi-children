@@ -71,11 +71,10 @@ export function createDoctorsRouter(services, env) {
   router.get('/educator-session',educatorRead(()=>({ok:true})));
   router.get('/educator-patients',educatorRead(async req=>({
     ok:true,
-    patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:false}))
+    patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:false,includeConsultations:false}))
       .filter(patient=>!patient.hidden)
-      .map(({id,childName,parents,admission,discharge,dischargeSource,psychologists,psychologyStatus})=>({
+      .map(({id,childName,parents,admission,discharge,dischargeSource})=>({
         id,childName,parents:parents||[],admission,discharge,dischargeSource,
-        ...(psychologyStatus?{psychologyStatus,psychologists:psychologists||[]}:{}),
         editable:false,hideable:false
       }))
   })));
@@ -118,8 +117,8 @@ export function createDoctorsRouter(services, env) {
         if(!isSpecialist(auth?.role)||auth.preview)return fail(res,401,'Войдите в панель сотрудника.');
         req.staffRole=auth.role;
         // Legacy doctor cookies may use the historical shared educator login.
-        // Counts require an explicitly verified doctor/psychologist worker role.
-        req.canReadPsychologyCounts=['doctor','psychologist'].includes(auth.role);
+        // Consultation details require an explicitly verified specialist role.
+        req.canReadPsychologyCounts=['doctor','psychologist','administrator'].includes(auth.role);
         return next();
       }catch{return fail(res,503,'Сервис временно недоступен.');}
     }
@@ -139,11 +138,11 @@ export function createDoctorsRouter(services, env) {
   router.post('/calendar/shift',(req,res)=>calendarRun(req.staffRole,'shift-save')(req,res));
   router.get('/diagnostics',run(()=>({ok:true,sync:services.doctorsPlans?.diagnostics()||null})));
   router.get('/patients',run(async(req)=>({ok:true,
-    patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:req.query.includeHidden==='1',includeSyncDiagnostics:req.staffRole==='administrator'})).map(patient=>{
-      const {psychologySessions,...base}=patient;
-      if(req.staffRole==='administrator')return base;
+    patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:req.query.includeHidden==='1',includeSyncDiagnostics:req.staffRole==='administrator',includeConsultations:req.canReadPsychologyCounts===true})).map(patient=>{
+      const {psychologySessions,psychologists,psychologyStatus,...base}=patient;
       const {syncIssue,diskWriteStatus,...visible}=base;
-      return req.canReadPsychologyCounts===true&&Array.isArray(psychologySessions)?{...visible,psychologySessions}:visible;
+      const row=req.staffRole==='administrator'?base:visible;
+      return req.canReadPsychologyCounts===true&&Array.isArray(psychologySessions)?{...row,psychologySessions,...(psychologyStatus?{psychologyStatus}:{})}:row;
     })
   })));
   router.post('/discharge-suggestion',run(async(req,res)=>{

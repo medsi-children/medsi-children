@@ -79,7 +79,7 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
 
   async function list(options) {
     let patients=await current(options);
-    const consultationSnapshot=consultations?.configured?consultations.snapshot():null;
+    const consultationSnapshot=options?.includeConsultations!==false&&consultations?.configured?consultations.snapshot():null;
     const matched=consultationSnapshot?.status==='ready'?matchConsultations(patients,consultationSnapshot.records):new Map();
     const diskDisplay=await plans?.readDiskDisplay?.(patients);
     let hidden=new Set();
@@ -92,7 +92,7 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
     }
     return Promise.all(patients.map(async({childId,episode,registry,registryDischarge,...details})=>{
       const match=matched.get(details.id);
-      const psychology=consultationSnapshot?{psychologyStatus:consultationSnapshot.status,psychologists:match?.psychologists||[],psychologySessions:match?.sessions||[]}:{};
+      const psychology=consultationSnapshot?{psychologyStatus:consultationSnapshot.status,psychologySessions:match?.sessions||[]}:{};
       const patient={...details,...psychology,...(registry?{hideable:true,hidden:hidden.has(details.id)}:{})};
       // A row without a verified start date is visible but cannot be assigned
       // contacts or a plan from a possibly different stay.

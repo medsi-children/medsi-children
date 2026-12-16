@@ -214,7 +214,7 @@ function inspectSheet(zip,workbook,sheet,allowReversed,repair){
   if(admissionCell&&dischargeCell){
     const first=readDate(admissionCell),last=readDate(dischargeCell,true);
     if(first.discharge||last.discharge||!allowReversed&&last.admission&&last.admission<first.admission)throw planError('unsupportedDateFormat','Invalid separate plan dates');
-    return {zip,workbook,document,path,dates:dischargeCell,match:last.match,admission:first.admission,discharge:last.admission,patient:identity,separate:true};
+    return {zip,workbook,document,path,dates:dischargeCell,match:last.match,admission:first.admission,discharge:last.admission,patient:identity,identityCell:patient,separate:true};
   }
   // An admission-only label can contain a date range in existing templates.
   const dates=combined||admissionCell;
@@ -222,7 +222,7 @@ function inspectSheet(zip,workbook,sheet,allowReversed,repair){
   const parsed=readDate(dates);
   // An explicitly admission-only value must never be expanded into a discharge range.
   const admissionOnly=!combined&&!parsed.discharge&&!parsed.match?.[4];
-  return {zip,workbook,document,path,dates,...parsed,patient:identity,admissionOnly};
+  return {zip,workbook,document,path,dates,...parsed,patient:identity,identityCell:patient,admissionOnly};
 }
 
 export function readPlanDates(bytes,options) {
@@ -239,6 +239,27 @@ export function repairPlanPeriod(bytes,admission,discharge){
   try{plan=inspect(bytes,{repair});}catch{return null;}
   if(!plan.replacement)return null;
   try{return {patient:plan.patient,bytes:writePlanText(plan,plan.replacement,discharge)};}catch{return null;}
+}
+
+export function repairPlanSurname(bytes,{expectedPatient,surname,admission,discharge}){
+  if(!/^\p{L}{5,}(?:-\p{L}{2,})*$/u.test(surname))return null;
+  let plan;
+  try{plan=inspect(bytes);}catch{return null;}
+  if(plan.patient!==expectedPatient||plan.admission!==admission||plan.discharge!==discharge)return null;
+  const original=/^\p{L}{5,}(?:-\p{L}{2,})*/u.exec(plan.patient)?.[0];
+  if(!original||original.length===plan.patient.length)return null;
+  const left=original.toLocaleLowerCase('ru').replace(/ё/g,'е');
+  const right=surname.toLocaleLowerCase('ru').replace(/ё/g,'е');
+  let i=0;
+  while(i<left.length&&i<right.length&&left[i]===right[i])i++;
+  const sameLength=left.length===right.length;
+  const oneChange=left!==right&&(sameLength?left.slice(i+1)===right.slice(i+1):
+    left.length===right.length+1?left.slice(i+1)===right.slice(i):
+    right.length===left.length+1&&left.slice(i)===right.slice(i+1));
+  if(!oneChange)return null;
+  const patient=(original===original.toLocaleUpperCase('ru')?surname.toLocaleUpperCase('ru'):surname)+plan.patient.slice(original.length);
+  const updated=writePlanText({...plan,dates:plan.identityCell,patient,separate:false},patient,discharge);
+  return {bytes:updated,patient};
 }
 
 export function updatePlanDischarge(bytes, date, {allowNative=false,allowReversed=false}={}) {

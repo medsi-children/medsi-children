@@ -302,7 +302,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           const owners=matchingOwners(name,path,p.episode);
           return owners.length===1&&owners[0].p.id===p.id;
         };
-        let autoRepair=null;
+        let autoRepair=null,surnameRepair=null;
         const candidates=options.length&&p.episode?folders.filter(f=>candidateFolder(f.name,options,matcher)):[];
         const rootCandidates=rootPlans.filter(f=>candidateRootPlan(f.name,options));
         const unsupported=unsupportedRootPlans.filter(f=>candidateRootPlan(f.name,options));
@@ -457,6 +457,10 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           }
           const confirmedSurname=surnamePlans.length===1&&!plans.length&&!periodTypos.length&&!near.length&&
             !datedAdmissions.size&&!incomplete&&!strongUnverified&&!patientCounts.patientMismatch&&!patientCounts.ambiguousIdentity;
+          if(confirmedSurname){
+            const surname=/^\p{L}+(?:-\p{L}+)*/u.exec(p.childName.trim())?.[0];
+            if(surname)surnameRepair={...surnamePlans[0],surname};
+          }
           result=confirmedSurname?{status:'verified',discharge:p.registryDischarge,kind:'surnameCorroborated'}:
             confirmedSample?{status:'verified',discharge:p.registryDischarge,kind:'sample'}:chooseReadOnlyPlan(plans);
           if(episodeConflict)result={status:'conflict',discharge:null};
@@ -494,6 +498,11 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
               repaired=await writer.repairPeriod(p,autoRepair.target,autoRepair.evidence,autoRepair.owns,stillCurrent);
               if(repaired==='periodRepaired')followUp=true;
               if(!repaired)result.reason='periodNeedsReview';
+            }
+
+            if(surnameRepair&&!autoRepair){
+              repaired=await writer.repairSurname(p,surnameRepair,stillCurrent);
+              if(repaired==='surnameRepaired')followUp=true;
             }
             const status=repaired||await writer.run(p,result,owns,stillCurrent);
             if(status){increment(counts,'write'+status[0].toUpperCase()+status.slice(1));result.writeResult=status;if(['queuedAgain','backfillQueued','rebased','busy','registryChanged','fileChanged'].includes(status))followUp=true;if(status==='synced'&&result.reason==='reversedDischarge'){result.monthSuggestion=null;result.reason=null;}}

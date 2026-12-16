@@ -20,7 +20,7 @@ import {doctorNameParts,doctorNameOptions,createDoctorNameMatcher,resolveDoctorF
 import {createDoctorsDisk,DOCTORS_TEST_ROOT,directDiskChild,validDiskRoot,diskVersion,verifyDiskBytes,testDiskWriteEnabled,diskWritePolicy,allowedPlanWritePath,allowedSmartPlanWritePath,MAX_PLAN_SUBFOLDER_DEPTH} from '../app/doctors-disk.mjs';
 import {createGreenwoodSource,decodeGreenwood} from '../app/doctors-greenwood.mjs';
 import {createDoctorsRoster} from '../app/doctors-roster.mjs';
-import {readPlanDates,repairPlanPeriod,updatePlanDischarge,suggestDischargeMonth} from '../app/doctors-xlsx.mjs';
+import {readPlanDates,repairPlanPeriod,repairPlanSurname,updatePlanDischarge,suggestDischargeMonth} from '../app/doctors-xlsx.mjs';
 import {probeDoctorsDisk} from '../../../scripts/probe-doctors-disk.mjs';
 
 const MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -1789,6 +1789,15 @@ test('automatic Disk write requires a matching registry and a second verified pl
   assert.equal(manifest.originalSha256,hash(original));
   assert.equal((await cycle()).reason,null);
   assert.deepEqual(writes,[bad]);
+
+  const surnamePath=folder+'/План Тестов Пациент.xlsx';
+  files.clear();
+  files.set(surnamePath,book('04.05.2032 — 20.05.2032','Тесто Пациент 15 лет'));
+  assert.equal((await cycle()).writeResult,'surnameRepaired');
+  assert.equal(readPlanDates(files.get(surnamePath)).patient,'Тестов Пациент 15 лет');
+  const standard=await cycle();
+  assert.equal(standard.targets[0].path,surnamePath);
+  assert.deepEqual(writes,[bad,surnamePath]);
 });
 
 test('identity hints explain common variations without accepting a mismatched patient',()=>{
@@ -1846,4 +1855,14 @@ test('one-letter surname difference needs exact folder, filename, and registry d
   filename='План Тестовый Пациент.xlsx';
   bytes=book('04.05.2032 — 21.05.2032','Тестовы Пациент');
   assert.equal((await run()).discharge,null);
+});
+
+test('surname repair changes only the leading surname in the explicit patient field',()=>{
+  const bytes=book('04.05.2032 — 20.05.2032','Тестовы Пациент 15 лет');
+  const args={expectedPatient:'Тестовы Пациент 15 лет',surname:'Тестовый',admission:'2032-05-04',discharge:'2032-05-20'};
+  const updated=repairPlanSurname(bytes,args);
+  assert.deepEqual(readPlanDates(updated.bytes),{admission:args.admission,discharge:args.discharge,patient:'Тестовый Пациент 15 лет'});
+  assert.equal(repairPlanSurname(bytes,{...args,expectedPatient:'Другая Запись'}),null);
+  assert.equal(repairPlanSurname(bytes,{...args,surname:'Вымышленный'}),null);
+  assert.equal(repairPlanSurname(bytes,{...args,discharge:'2032-05-21'}),null);
 });

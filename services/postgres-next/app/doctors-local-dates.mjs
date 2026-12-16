@@ -51,7 +51,7 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
     const manual=result.dischargeSource==='doctor';
     const suggestion=!manual&&live?.monthSuggestion&&live.writeReady?live.monthSuggestion:null;
     const observedIssue=['reversedDischarge','currentFolderAdmissionMismatch','admissionMismatch','patientMismatch','ambiguousIdentity','templatePlan','unmatchedCandidate',
-      'periodRepairPending','periodNeedsReview','planConflict','ambiguousPlanSheet','ambiguousPlanFields','missingPlanFields','formulaPlanDate','unsupportedDateFormat','invalidPlan',
+      'givenNameDiffers','surnameLooksSimilar','patronymicDiffers','periodRepairPending','periodNeedsReview','planConflict','ambiguousPlanSheet','ambiguousPlanFields','missingPlanFields','formulaPlanDate','unsupportedDateFormat','invalidPlan',
       'diskDenied','diskRateLimited','diskNetwork','diskResourceMissing','fileTooLarge','scanLimit','nestedFolderLimit','folderLimit','missingHash','fileRead','folderRead','diskReadFailed','nameUnrecognized','ambiguousFolder'].includes(scan?.reason);
     const drift=manual&&status==='synced'&&scan?.writeResult==='dateChanged';
     const different=!manual&&result.dischargeSource?.startsWith('disk')&&validIsoDate(patient.registryDischarge)&&result.discharge!==patient.registryDischarge;

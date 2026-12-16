@@ -13,7 +13,7 @@ import {calendarDate,validateWardEvent,wardEventOccurrence,createWardCalendar,va
 import {createSessionService,signCompatibleWorkerSession} from '../app/session-auth.mjs';
 import {createDoctorsPlans,selectCurrentPlans} from '../app/doctors-plans.mjs';
 import {createDoctorsLocalDates} from '../app/doctors-local-dates.mjs';
-import {createDoctorsDiskRead,candidateFolder,candidateRootPlan,chooseReadOnlyPlan,nearAdmission,collectNestedPlans} from '../app/doctors-disk-read.mjs';
+import {createDoctorsDiskRead,candidateFolder,planIdentityHint,candidateRootPlan,chooseReadOnlyPlan,nearAdmission,collectNestedPlans} from '../app/doctors-disk-read.mjs';
 import {smartWritePolicy,repairableDischarge} from '../app/doctors-smart-write.mjs';
 import {prepareDoctorWriteGeneration} from '../app/doctors-write-generation.mjs';
 import {doctorNameParts,doctorNameOptions,createDoctorNameMatcher,resolveDoctorFolder,folderSurnameOptions} from '../app/doctors-names.mjs';
@@ -1785,4 +1785,14 @@ test('automatic Disk write requires a matching registry and a second verified pl
   assert.deepEqual([...backups.values()][0],original);
   assert.equal((await cycle()).reason,null);
   assert.deepEqual(writes,[bad]);
+});
+
+test('identity hints explain common variations without accepting a mismatched patient',()=>{
+  const options=doctorNameOptions('Вымышленная Полина Петровна');
+  assert.equal(planIdentityHint('Вымышленная Поля Петровна',options),'givenNameDiffers');
+  assert.equal(planIdentityHint('Вымышленая Полина Петровна',options),'surnameLooksSimilar');
+  assert.equal(planIdentityHint('Вымышленная Полина Павловна',options),'patronymicDiffers');
+  assert.equal(planIdentityHint('Условная Полина Павловна',options),null);
+  const mismatch='Вымышленая Полина Петровна';
+  assert.equal(createDoctorNameMatcher().matchesOptions(mismatch,options,{literal:true}),false);
 });

@@ -27,6 +27,7 @@ export function hospitalizationFolderMonth(path){
   }
   return null;
 }
+const identityHints=['givenNameDiffers','surnameLooksSimilar','patronymicDiffers'];
 const parseReasons=['ambiguousPlanSheet','ambiguousPlanFields','missingPlanFields','formulaPlanDate','unsupportedDateFormat','invalidPlan'];
 function periodTyposReason(result,counts,autoRepair){
   if(counts.periodTypo&&result.status!=='incomplete'&&result.status!=='conflict'){
@@ -42,7 +43,11 @@ function planReason(result,counts){
   if(result.targets?.length&&result.writeReady)return null;
   if(counts.currentFolderAdmissionMismatch)return 'currentFolderAdmissionMismatch';
   if(result.currentFolderParseReason)return result.currentFolderParseReason;
-  if(result.status==='noCurrentPlan'||result.status==='unverified'||result.status==='noDischarge')return ['ambiguousIdentity','patientMismatch',...parseReasons,'otherEpisode','unsupportedFile','templatePlan','unmatchedCandidate'].find(k=>counts[k])||'noPlan';
+  if(result.status==='noCurrentPlan'||result.status==='unverified'||result.status==='noDischarge'){
+    const hints=identityHints.filter(reason=>counts[reason]);
+    return ['ambiguousIdentity',...(hints.length===1?hints:[]),'patientMismatch',...parseReasons,
+      'otherEpisode','unsupportedFile','templatePlan','unmatchedCandidate'].find(reason=>counts[reason])||'noPlan';
+  }
   return result.status;
 }
 const rank=name=>/итог/iu.test(name)?3:/предв/iu.test(name)?1:2;
@@ -65,6 +70,20 @@ function oneEdit(a,b){
     j++;
   }
   return edits+(b.length-j)===1;
+}
+export function planIdentityHint(documentName,options){
+  const hints=new Set();
+  for(const inside of doctorNameOptions(documentName)){
+    if(inside.length>3)continue;
+    for(const registry of options){
+      if(registry.length>3)continue;
+      if(inside[0]===registry[0]&&inside[1]!==registry[1])hints.add('givenNameDiffers');
+      if(inside[1]===registry[1]&&oneEdit(inside[0],registry[0]))hints.add('surnameLooksSimilar');
+      if(inside[0]===registry[0]&&inside[1]===registry[1]&&inside[2]&&registry[2]&&inside[2]!==registry[2])
+        hints.add('patronymicDiffers');
+    }
+  }
+  return hints.size===1?[...hints][0]:null;
 }
 export function candidateFolder(name,options,matcher){
   if(matcher.matchesOptions(name,options))return true;
@@ -347,7 +366,12 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
               }
               const owners=matchingOwners(d.patient,file.path,d.admission);
               if(owners.length!==1||owners[0].p.id!==p.id){
-                reportMismatch(owners,matchedFolder);unverified++;continue;
+                reportMismatch(owners,matchedFolder);
+                if(!owners.length&&matchedFolder){
+                  const hint=planIdentityHint(d.patient,options);
+                  if(hint)increment(patientCounts,hint);
+                }
+                unverified++;continue;
               }
               if(validIsoDate(d.discharge)&&d.discharge<d.admission)increment(patientCounts,'reversedDischarge');
               plans.push(plan);

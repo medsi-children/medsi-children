@@ -68,7 +68,7 @@ test('consultations cache coalesces, refreshes independently and clears unconfir
  assert.equal(calls,2);assert.equal(createPsychologyConsultations({}).configured,false);
 });
 test('staff API provides attributed consultations to specialists and administrator only, denies parents',async(t)=>{
- const patient={id:'synthetic',childName:'Условный Пациент',parents:[],psychologyStatus:'ready',psychologists:[doctor],psychologySessions:[{psychologist:doctor,items:[{label:'ИК',planned:8,done:3,remaining:5}]}]};
+ const patient={id:'synthetic',childName:'Условный Пациент',parents:[],eegPlanned:true,psychologyStatus:'ready',psychologists:[doctor],psychologySessions:[{psychologist:doctor,items:[{label:'ИК',planned:8,done:3,remaining:5}]}]};
  const services={sessions:{verifyWorker:async token=>['educator','doctor','psychologist','administrator','parent'].includes(token)?{role:token}:null,legacyAllowed:()=>false},doctorsRoster:{list:async()=>[patient]}};
  const app=express();app.use('/doctors/api',createDoctorsRouter(services,{NEXT_TUTOR_LOGIN:'synthetic',NEXT_TUTOR_PASSWORD:'synthetic',NEXT_SESSION_SECRET:'s'.repeat(64)}));
  const server=app.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>server.close(r)));
@@ -78,6 +78,8 @@ test('staff API provides attributed consultations to specialists and administrat
   const response=await fetch(base+endpoint,{headers:{'X-Medsi-Chat-Session':role}});
   assert.equal(response.status,200,role);const row=(await response.json()).patients[0];
   assert.equal(Object.hasOwn(row,'psychologists'),false);
+  assert.equal(Object.hasOwn(row,'eegPlanned'),role!=='psychologist');
+  if(role!=='psychologist')assert.equal(row.eegPlanned,true);
   assert.equal(Object.hasOwn(row,'psychologySessions'),role!=='educator');
   assert.equal(Object.hasOwn(row,'psychologyStatus'),role!=='educator');
   if(role!=='educator')assert.deepEqual(row.psychologySessions,patient.psychologySessions);

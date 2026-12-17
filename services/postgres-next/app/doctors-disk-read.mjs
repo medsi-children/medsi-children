@@ -2,7 +2,7 @@ import {createDoctorsDisk,validDiskRoot,directDiskChild,diskVersion,verifyDiskBy
 import {readPlanClinicalSummary,repairPlanPeriod,validIsoDate,suggestDischargeMonth} from './doctors-xlsx.mjs';
 import {doctorNameOptions,createDoctorNameMatcher,folderSurnameOptions} from './doctors-names.mjs';
 import {fullName} from './doctors-roster.mjs';
-import {createDoctorsDiskSnapshot,doctorRosterKey} from './doctors-disk-snapshot.mjs';
+import {createDoctorsDiskSnapshot,doctorRosterKey,doctorPatientKey} from './doctors-disk-snapshot.mjs';
 import {smartWritePolicy,createDoctorsSmartWrite} from './doctors-smart-write.mjs';
 
 const increment=(counts,key)=>{counts[key]=(counts[key]||0)+1;};
@@ -463,7 +463,8 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
             if(evidence)autoRepair={target:periodTypos[0],evidence,owns:exactOwner};
           }
           let confirmedSample=false,sampleReview=null;
-          const agreeingSamples=[];
+          const eligibleSampleEeg=[];
+          let sampleEegConflict=false;
           if(!plans.length&&!periodTypos.length&&!near.length&&!datedAdmissions.size&&!incomplete&&
             !patientCounts.patientMismatch&&!patientCounts.ambiguousIdentity&&!strongUnverified&&
             samplePlans.length>0&&samplePlans.length<=8&&validIsoDate(p.registryDischarge)&&p.registryDischarge>=p.episode){
@@ -472,17 +473,21 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
             for(const file of samplePlans){
               try{
                 const version=diskVersion(file);
-                if(!version){conflict=true;reviews.add('sampleUnreadable');break;}
+                if(!version){conflict=true;sampleEegConflict=true;reviews.add('sampleUnreadable');break;}
                 const bytes=await source.download(file.path);
-                if(!verifyDiskBytes(bytes,version)||diskVersion(await source.stat(file.path))!==version){conflict=true;reviews.add('sampleUnreadable');break;}
+                if(!verifyDiskBytes(bytes,version)||diskVersion(await source.stat(file.path))!==version){conflict=true;sampleEegConflict=true;reviews.add('sampleUnreadable');break;}
                 const row=readPlanClinicalSummary(bytes);
                 if(!exactOwner(row.patient,file.path)){reviews.add('sampleIdentityUnverified');continue;}
-                if(row.admission===p.episode&&row.discharge===p.registryDischarge){agreeing++;agreeingSamples.push(row);}
+                if(row.admission===p.episode&&(!row.discharge||row.discharge===p.registryDischarge)){
+                  eligibleSampleEeg.push(row);
+                  if(row.discharge)agreeing++;
+                  else{reviews.add('sampleDischargeMissing');conflict=true;}
+                }
                 else{
                   reviews.add(row.admission===p.episode&&!row.discharge?'sampleDischargeMissing':'samplePeriodDiffers');
-                  if(row.admission===p.episode)conflict=true;
+                  if(row.admission===p.episode){conflict=true;sampleEegConflict=true;}
                 }
-              }catch{conflict=true;reviews.add('sampleUnreadable');}
+              }catch{conflict=true;sampleEegConflict=true;reviews.add('sampleUnreadable');}
             }
             confirmedSample=agreeing>0&&!conflict;
             if(!confirmedSample&&reviews.size===1)[sampleReview]=reviews;
@@ -511,7 +516,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           if(periodTypos.length)increment(patientCounts,'periodTypo');
           const eegPlanned=incomplete||strongUnverified||periodTypos.length||episodeConflict||result.status==='conflict'?null:
             confirmedSurname?planEegConsensus(surnamePlans):
-            confirmedSample?planEegConsensus(agreeingSamples):choosePlanEeg(plans,p.episode);
+            eligibleSampleEeg.length&&!sampleEegConflict?planEegConsensus(eligibleSampleEeg):choosePlanEeg(plans,p.episode);
           result={...result,eegPlanned,sampleReview,episodeForCheck:planAdmission,planAdmission,monthSuggestion,targets:plans.map(({path,version,discharge,admission})=>({path,version,discharge,...(admission!==p.episode?{admission}:{})})).sort((a,b)=>a.path.localeCompare(b.path)),
             writeReady:!incomplete&&!near.length&&!episodeConflict&&!periodTypos.length&&!confirmedSample&&!confirmedSurname,unverified,currentFolderParseReason,
             ...(monthMismatch.length&&!plans.length?{foundAdmission:monthMismatch.sort((a,b)=>(Date.parse(b.created)||0)-(Date.parse(a.created)||0)||(Date.parse(b.modified)||0)-(Date.parse(a.modified)||0))[0].admission}:{}),
@@ -557,7 +562,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
         // Persist only non-path diagnostic evidence, including a failed/no-plan scan.
         // Presentation fallback never becomes a source of write authorization.
         const scan={checkedAt,reason:result.reason,writeResult:result.writeResult,writeError:result.writeError,targetCount:result.targets?.length||0,foundAdmission:result.foundAdmission,planAdmission:result.targets?.length&&result.writeReady?result.planAdmission:null,planDates:[...new Set((result.targets||[]).map(t=>t.discharge).filter(validIsoDate))].sort()};
-        display[p.id]={...(display[p.id]||{}),scan};
+        display[p.id]={...(display[p.id]||{}),patientKey:doctorPatientKey(p),scan};
       }
       try{await writer?.cleanup();}catch{increment(counts,'cleanupFailed');}
       try{await snapshot.publish(rosterKey,scanStarted,display);}catch{increment(counts,'snapshotFailed');}

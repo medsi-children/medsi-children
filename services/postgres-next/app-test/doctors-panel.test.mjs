@@ -234,7 +234,7 @@ test('doctor routes require authorization; doctor cookie cannot publish psychoth
   const adminHeaders={'X-Medsi-Chat-Session':'synthetic-admin','content-type':'application/json'};
   const [administratorCard]=(await (await fetch(base+'/patients',{headers:adminHeaders})).json()).patients;
   assert.equal(administratorCard.syncIssue.reason,'noPlan');
-  assert.equal(Object.hasOwn(administratorCard,'eegPlanned'),false);
+  assert.equal(administratorCard.eegPlanned,false);
   for(const [token,expected] of [['synthetic-doctor',{id:'synthetic',eegPlanned:false}],['synthetic-psychologist',{id:'synthetic'}]]){
     const response=await fetch(base+'/patients',{headers:{'X-Medsi-Chat-Session':token}});
     assert.deepEqual((await response.json()).patients,[expected]);
@@ -1105,7 +1105,7 @@ test('educator shortcut is authenticated separately and exposes only read-only v
     doctorsRoster:{list:async options=>{
       listCalls.push(options);
       return [
-        {id:'fixture-a',childName:'Test Patient',parents:[],admission:'2026-11-01',discharge:'2026-11-30',dischargeSource:'doctor',editable:true,hideable:true,revision:'private',diskWriteStatus:'pending'},
+        {id:'fixture-a',childName:'Test Patient',parents:[],admission:'2026-11-01',discharge:'2026-11-30',dischargeSource:'doctor',editable:true,hideable:true,revision:'private',diskWriteStatus:'pending',eegPlanned:true},
         {id:'fixture-b',childName:'Hidden Patient',parents:[],hidden:true}
       ];
     }}
@@ -1132,7 +1132,7 @@ test('educator shortcut is authenticated separately and exposes only read-only v
   assert.deepEqual(listCalls,[{refresh:true,includeHidden:false}]);
   assert.deepEqual((await response.json()).patients,[{
     id:'fixture-a',childName:'Test Patient',parents:[],admission:'2026-11-01',discharge:'2026-11-30',
-    dischargeSource:'doctor',editable:false,hideable:false
+    dischargeSource:'doctor',eegPlanned:true,editable:false,hideable:false
   }]);
   for(const endpoint of ['/session','/patients','/reports','/diagnostics','/parent-directory','/phones'])
     assert.equal((await fetch(base+endpoint,{headers})).status,401);

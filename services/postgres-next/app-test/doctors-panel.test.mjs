@@ -2039,3 +2039,20 @@ test('local display name persists without changing episode ID',async()=>{
  assert.equal((await roster.setPatientName(before.id,before.childName,'administrator')).ok,true);
  assert.equal((await roster.current())[0].childName,before.childName);
 });
+
+test('undated registry row allows local name correction without creating an admission',async()=>{
+ const names=new Map();
+ const sql=async(strings,...values)=>{
+  const q=strings.join('?');
+  if(q.includes('CREATE TABLE')||q.includes('doctor_hidden_patients'))return [[]];
+  if(q.includes('SELECT patient_id,display_name'))return [[...names].map(([patient_id,display_name])=>({patient_id,display_name}))];
+  if(q.includes('INSERT INTO doctor_patient_names')){names.set(values[0],values[1]);return [[]];}
+  throw Error('Unexpected query');
+ };
+ const greenwood={configured:true,read:async()=>[{key:'fixture|undated',childName:'Примиров Тест',episode:null}]};
+ const roster=createDoctorsRoster(sql,{NEXT_SESSION_SECRET:'synthetic-secret'},{greenwood});
+ const [before]=await roster.list();
+ assert.equal((await roster.setPatientName(before.id,'Примеров Тест','doctor')).ok,true);
+ const [after]=await roster.list();
+ assert.equal(after.id,before.id);assert.equal(after.childName,'Примеров Тест');assert.equal(after.admission,null);assert.equal(after.editable,false);
+});

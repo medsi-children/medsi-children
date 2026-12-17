@@ -1047,7 +1047,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=eeg-plan-5/);
+  assert.match(html,/shared-patients\.css\?v=eeg-plan-6/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1291,7 +1291,9 @@ test('EEG plan and completion distinguish unknown from no and sit above consulta
   assert.match(js,/planned\?'ЭЭГ: есть':'ЭЭГ: нет'/);
   assert.match(js,/ЭЭГ: нет данных/);
   assert.match(js,/if\(planned\)/);
-  assert.match(js,/completed===true\?'Выполнено: да':completed===false\?'Выполнено: нет':'Выполнено: нет данных'/);
+  assert.match(js,/completed===true\?'Выполнено: да':'Выполнено: нет'/);
+  assert.match(js,/patient-eeg-status patient-meter-/);
+  assert.doesNotMatch(js,/Выполнено: нет данных/);
   assert.match(js,/patient\.eegPlanned==null[\s\S]*?badge\.title=explanation/);
   assert.ok(js.indexOf('row.append(eeg)')<js.indexOf('const psychology=psychologyStrip(patient)'));
 });

@@ -1047,7 +1047,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=eeg-plan-6/);
+  assert.match(html,/shared-patients\.css\?v=eeg-plan-7/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1297,3 +1297,11 @@ test('EEG plan and completion distinguish unknown from no and sit above consulta
   assert.match(js,/patient\.eegPlanned==null[\s\S]*?badge\.title=explanation/);
   assert.ok(js.indexOf('row.append(eeg)')<js.indexOf('const psychology=psychologyStrip(patient)'));
 });
+
+ test('EEG acknowledgement updates locally and protects against stale list responses',()=>{
+ const js=read('tutors/shared-patients.js'),css=read('tutors/shared-patients.css');
+ assert.match(js,/patient-eeg-saving/);
+ assert.match(js,/saved\.eegCompleted!==next/);
+ assert.match(js,/if\(revision!==eegRevision\)return/);
+ assert.match(css,/patient-eeg-saving::after/);
+ });

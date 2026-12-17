@@ -126,7 +126,7 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
   async function setEegCompleted(id,completed,actor){
     if(typeof id!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(id)||typeof completed!=='boolean'||!['doctor','administrator','educator'].includes(actor))
       return {ok:false,status:400,message:'Некорректная отметка ЭЭГ.'};
-    const patient=(await list({refresh:true,includeHidden:false})).find(p=>p.id===id);
+    const patient=(await list({includeHidden:false})).find(p=>p.id===id);
     if(!patient||patient.eegPlanned!==true||!patient.admission)
       return {ok:false,status:409,message:'ЭЭГ не подтверждена в актуальном плане.'};
     await prepareEeg();

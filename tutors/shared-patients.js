@@ -26,6 +26,7 @@
   const openPsychology=new Set();
   let eegConfirmed=false;
   const eegPending=new Set();
+  let eegRevision=0;
   const parentLabel=parent=>[parent.parentName,parent.relationship].filter(Boolean).join(' · ')||'Родитель';
 
   function patientDate(label,value){
@@ -315,10 +316,12 @@
         const completion=node('span','patient-eeg-status patient-meter-'+state,completed===true?'Выполнено: да':'Выполнено: нет');
         head.append(completion);
         if(patient.eegEditable){
-          const check=node('button','patient-eeg-check'+(completed===true?' patient-eeg-checked':''),completed===true?'✓':'');
+          const pending=eegPending.has(patient.id);
+          const check=node('button','patient-eeg-check'+(completed===true?' patient-eeg-checked':'')+(pending?' patient-eeg-saving':''),pending?'':completed===true?'✓':'');
           check.type='button';check.setAttribute('aria-label',completed===true?'Снять отметку выполнения ЭЭГ':'Отметить ЭЭГ выполненной');
           check.setAttribute('aria-pressed',String(completed===true));
-          check.disabled=eegPending.has(patient.id);
+          check.disabled=pending;
+          check.setAttribute('aria-busy',String(pending));
           check.onclick=async()=>{
             if(eegPending.has(patient.id))return;
             const next=completed!==true;
@@ -327,12 +330,20 @@
               eegConfirmed=true;
             }
             if(!next&&!window.confirm('Снять отметку выполнения ЭЭГ?'))return;
-            eegPending.add(patient.id);check.disabled=true;
+            eegPending.add(patient.id);
+            renderPatients();
+            let failure='';
             try{
-              await request('/eeg-completion',{body:{patientId:patient.id,completed:next}});
-              await loadPatients(true);
-            }catch(error){setStatus('patientError',error.message||'Не удалось сохранить отметку ЭЭГ.');}
-            finally{eegPending.delete(patient.id);check.disabled=false;const currentCheck=document.querySelector('[data-eeg-id="'+patient.id+'"]');if(currentCheck)currentCheck.disabled=false;}
+              const saved=await request('/eeg-completion',{body:{patientId:patient.id,completed:next}});
+              if(saved?.ok!==true||saved.eegCompleted!==next)throw Error('Сервер не подтвердил отметку ЭЭГ.');
+              eegRevision++;
+              patients=patients.map(p=>p.id===patient.id?{...p,eegCompleted:saved.eegCompleted}:p);
+            }catch(error){failure=error.message||'Не удалось сохранить отметку ЭЭГ.';}
+            finally{
+              eegPending.delete(patient.id);
+              renderPatients();
+              setStatus('patientError',failure);
+            }
           };
           check.dataset.eegId=patient.id;
           head.append(check);
@@ -458,7 +469,9 @@
   async function fetchPatients(silent,refresh){
     if(!silent&&!loaded)id('patientCount').textContent='';
     try{
+      const revision=eegRevision;
       const next=(await request('/patients?includeHidden=1'+(refresh?'&refresh=1':''))).patients;
+      if(revision!==eegRevision)return;
       next.sort((a,b)=>(a.discharge||'9999').localeCompare(b.discharge||'9999') ||
         String(a.childName||'').localeCompare(String(b.childName||''),'ru'));
       const changed=patientPresentation(next)!==patientPresentation(patients);

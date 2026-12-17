@@ -85,7 +85,7 @@ export async function purgeUnreferencedChild(tx,childId,timestamp,{guardOldSourc
   return true;
 }
 
-export function createParentDeletionService({sql,removeMedia,enabled=false,now=()=>Date.now(),currentChildMode=false}) {
+export function createParentDeletionService({sql,removeMedia,enabled=false,now=()=>Date.now(),currentChildMode=false,doctorsRoster}) {
   if(!sql?.begin)throw new Error('Deletion requires a PostgreSQL query client.');
   const read=fn=>sql.begin({isolation:'snapshotReadOnly',idempotent:true},fn);
   const write=fn=>sql.begin({isolation:'serializableReadWrite',idempotent:true},fn);
@@ -96,6 +96,7 @@ export function createParentDeletionService({sql,removeMedia,enabled=false,now=(
     ensureEnabled();
     const phone10=phoneOf(phone),id=String(operationId||'');
     if(!PHONE.test(phone10)||!OP.test(id))throw new Error('Invalid parent deletion request.');
+    const snapshot=currentChildMode&&doctorsRoster?await doctorsRoster.deletionSnapshot():[];
     return write(async tx=>{
       const [[existing]]=await tx`SELECT operation_id,phone10,status FROM parent_deletion_queue WHERE operation_id=${id}`;
       if(existing){
@@ -133,7 +134,14 @@ export function createParentDeletionService({sql,removeMedia,enabled=false,now=(
       // clinical roster identity too, instead of leaving an invisible active stay.
       await tx`DELETE FROM parent_profiles WHERE phone10=${phone10}`;
       if(profile.child_id){
-        if(currentChildMode)await purgeCurrentRegisteredChild(tx,profile.child_id,timestamp);
+        if(currentChildMode){
+          const [[child]]=doctorsRoster&&snapshot.length?await tx`SELECT registered_first_name,surname FROM children WHERE child_id=${profile.child_id}`:[[]];
+          const removed=await purgeCurrentRegisteredChild(tx,profile.child_id,timestamp);
+          if(removed&&child){
+            const [others]=await tx`SELECT registered_first_name,surname FROM children`;
+            await doctorsRoster.hideDeletedChild(tx,child,others,snapshot,timestamp);
+          }
+        }
         else await purgeUnreferencedChild(tx,profile.child_id,timestamp);
       }
       await tx`UPDATE parent_access_requests SET status=${'DENIED'},decision=${'REVOKED'},

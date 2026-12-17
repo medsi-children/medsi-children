@@ -19,7 +19,7 @@ import {prepareDoctorWriteGeneration} from '../app/doctors-write-generation.mjs'
 import {doctorNameParts,doctorNameOptions,createDoctorNameMatcher,resolveDoctorFolder,folderSurnameOptions} from '../app/doctors-names.mjs';
 import {createDoctorsDisk,DOCTORS_TEST_ROOT,directDiskChild,validDiskRoot,diskVersion,verifyDiskBytes,testDiskWriteEnabled,diskWritePolicy,allowedPlanWritePath,allowedSmartPlanWritePath,MAX_PLAN_SUBFOLDER_DEPTH} from '../app/doctors-disk.mjs';
 import {createGreenwoodSource,decodeGreenwood} from '../app/doctors-greenwood.mjs';
-import {createDoctorsRoster} from '../app/doctors-roster.mjs';
+import {createDoctorsRoster,deletionNameMatch,uniqueDeletedPatient} from '../app/doctors-roster.mjs';
 import {readPlanDates,readPlanClinicalSummary,repairPlanPeriod,repairPlanSurname,updatePlanDischarge,suggestDischargeMonth} from '../app/doctors-xlsx.mjs';
 import {probeDoctorsDisk} from '../../../scripts/probe-doctors-disk.mjs';
 
@@ -1989,4 +1989,19 @@ test('manual EEG completion accepts verified clinical staff and educators only',
   assert.equal((await mark('/educator-eeg-completion','doctor')).status,401);
   assert.equal((await mark('/educator-eeg-completion','parent')).status,401);
   assert.deepEqual(writes.map(x=>[x.role,x.completed]),[['doctor',true],['administrator',true],['educator',true],['educator',false]]);
+});
+
+test('deleting a child hides only a unique matching registry episode',()=>{
+  const child={registered_first_name:'Тест',surname:'Примеров'};
+  const row={id:'fixture',childName:'Примеров Тест',episode:'2026-12-01'};
+  const resolve=(patients,others=[])=>uniqueDeletedPatient(child,patients,others,'2026-12-18');
+  assert.equal(resolve([row]),'fixture');
+  assert.equal(resolve([{...row,childName:'Тест Примиров'}]),'fixture');
+  assert.equal(resolve([{...row,childName:'Примреов Тест'}]),'fixture');
+  assert.equal(deletionNameMatch('Тест','Примеров','Тест Пример'),false);
+  assert.equal(resolve([{...row,childName:'Другой Примеров'}]),null);
+  assert.equal(resolve([row,{...row,id:'second',episode:'2026-12-02'}]),null);
+  assert.equal(resolve([row],[{registered_first_name:'Тест',surname:'Примиров'}]),null);
+  assert.equal(resolve([{...row,episode:'2026-12-19'}]),null);
+  assert.equal(resolve([{...row,episode:null}]),null);
 });

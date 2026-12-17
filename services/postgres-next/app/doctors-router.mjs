@@ -153,7 +153,7 @@ export function createDoctorsRouter(services, env) {
       const {eegPlanned,eegCompleted,psychologySessions,psychologists,psychologyStatus,...base}=patient;
       const {syncIssue,diskWriteStatus,...visible}=base;
       const row=req.staffRole==='administrator'?{...base,eegPlanned:eegPlanned??null,eegCompleted:eegCompleted??null,eegEditable:eegPlanned===true&&!!patient.admission&&!patient.hidden}:
-        req.staffRole==='doctor'&&req.canReadPsychologyCounts===true?{...visible,eegPlanned:eegPlanned??null}:visible;
+        req.staffRole==='doctor'&&req.canReadPsychologyCounts===true?{...visible,eegPlanned:eegPlanned??null,eegCompleted:eegCompleted??null,eegEditable:eegPlanned===true&&!!patient.admission&&!patient.hidden}:visible;
       return req.canReadPsychologyCounts===true&&Array.isArray(psychologySessions)?{...row,psychologySessions,...(psychologyStatus?{psychologyStatus}:{})}:row;
     })
   })));

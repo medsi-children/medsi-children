@@ -216,6 +216,18 @@
       if(item.planned!=null)return 'План '+item.planned;
       return '';
     }
+    function serviceProgress(item){
+      const valid=!item.needsReview&&Number.isFinite(item.done)&&Number.isFinite(item.planned)&&item.planned>0&&item.done>=0;
+      const state=valid?(item.done>=item.planned?'yes':'no'):'unknown';
+      const box=node('div','patient-service-meter patient-meter-'+state);
+      const head=node('div','patient-meter-head');
+      head.append(node('span','patient-meter-label',item.label),node('span','patient-meter-value',counts(item)));
+      const track=node('div','patient-meter-track');
+      const fill=node('span','patient-meter-fill');
+      fill.style.width=(valid?Math.min(100,100*item.done/item.planned):0)+'%';
+      track.append(fill);box.append(head,track);
+      return box;
+    }
     const details=node('div','patient-psychology-details');
     for(const group of groups){
       const compact=node('div','patient-psychology-group');
@@ -223,7 +235,7 @@
       const chips=node('div','patient-psychology-chips');
       for(const item of group.items.slice(0,3)){
         const value=counts(item);
-        const chip=node('span','patient-psychology-chip',item.label+(value?' '+value:''));
+        const chip=serviceProgress(item);
         chip.title=group.psychologist+' · '+item.label+(item.needsReview?' · требуется сверка':item.remaining!=null?' · осталось '+item.remaining:item.done!=null?' · выполнено '+item.done:item.planned!=null?' · запланировано '+item.planned:'');
         chips.append(chip);
       }
@@ -238,6 +250,7 @@
         if(detail)line.append(node('span','patient-psychology-remaining',detail));
         const progress=item.done!=null?'Выполнено '+item.done+(item.planned!=null?' из '+item.planned:''):item.planned!=null?'Запланировано '+item.planned:'';
         if(progress)line.append(node('small','patient-psychology-progress',progress));
+        line.append(serviceProgress(item));
         person.append(line);
       }
       details.append(person);
@@ -285,15 +298,25 @@
     if(Object.hasOwn(patient,'eegPlanned')){
       const planned=patient.eegPlanned===true;
       const eeg=node('div','patient-eeg');
-      const badge=node('span','patient-eeg-badge patient-eeg-'+(patient.eegPlanned==null?'unknown':planned?'yes':'no'),patient.eegPlanned==null?'ЭЭГ в плане: нет данных':planned?'ЭЭГ в плане: есть':'ЭЭГ в плане: нет');
+      const head=node('div','patient-meter-head');
+      const badge=node('span','patient-meter-label',patient.eegPlanned==null?'ЭЭГ: нет данных':planned?'ЭЭГ: есть':'ЭЭГ: нет');
+      head.append(badge);
       if(patient.eegPlanned==null){
         const explanation='Назначение ЭЭГ не подтверждено доступным планом.';
         badge.title=explanation;
         badge.setAttribute('aria-description',explanation);
       }
-      const completed=patient.eegCompleted;
-      const completion=node('span','patient-eeg-badge patient-eeg-'+(completed===true?'yes':completed===false?'no':'unknown'),completed===true?'Выполнено: да':completed===false?'Выполнено: нет':'Выполнено: нет данных');
-      eeg.append(badge,completion);
+      eeg.append(head);
+      if(planned){
+        const completed=patient.eegCompleted;
+        const state=completed===true?'yes':completed===false?'no':'unknown';
+        const completion=node('span','patient-meter-value patient-meter-'+state,completed===true?'Выполнено: да':completed===false?'Выполнено: нет':'Выполнено: нет данных');
+        head.append(completion);
+        const track=node('div','patient-meter-track patient-meter-'+state);
+        const fill=node('span','patient-meter-fill');
+        fill.style.width=completed===true?'100%':'0%';
+        track.append(fill);eeg.append(track);
+      }
       row.append(eeg);
     }
     const psychology=psychologyStrip(patient);if(psychology)row.append(psychology);

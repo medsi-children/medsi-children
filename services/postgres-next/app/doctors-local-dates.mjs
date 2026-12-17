@@ -46,6 +46,8 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
     const row=await latest(sql,id);
     const live=diskRead?.get(id,patient.episode,diskDisplay?.key),status=await writer?.status(sql,row?.id);
     const result=view({...patient,id},row,status,diskDisplay,live);
+    const plan=diskDisplay?diskDisplay.dates.get(id):live;
+    result.eegPlanned=!diskRead?.failure?.()&&typeof plan?.eegPlanned==='boolean'?plan.eegPlanned:null;
     const savedScan=diskDisplay?.dates.get(id)?.scan;
     const scan=live||savedScan;
     const targetCount=live?.targets?.length??savedScan?.targetCount??0;

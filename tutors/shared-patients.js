@@ -282,6 +282,13 @@
     }
     dates.append(patientDate('Госпитализация',patient.admission),discharge);
     row.append(identity,dates);
+    if(Object.hasOwn(patient,'eegPlanned')){
+      const state=patient.eegPlanned===true?'yes':patient.eegPlanned===false?'no':'unknown';
+      const eeg=node('div','patient-eeg');
+      eeg.append(node('span','patient-eeg-badge patient-eeg-'+state,
+        state==='yes'?'ЭЭГ: есть':state==='no'?'ЭЭГ: нет':'ЭЭГ: нет данных'));
+      row.append(eeg);
+    }
     const psychology=psychologyStrip(patient);if(psychology)row.append(psychology);
     row.append(patientDeadline(patient,day,scale));
     if(syncPanel)row.append(syncPanel);

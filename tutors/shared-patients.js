@@ -283,10 +283,15 @@
     dates.append(patientDate('Госпитализация',patient.admission),discharge);
     row.append(identity,dates);
     if(Object.hasOwn(patient,'eegPlanned')){
-      const state=patient.eegPlanned===true?'yes':patient.eegPlanned===false?'no':'unknown';
+      const planned=patient.eegPlanned===true;
       const eeg=node('div','patient-eeg');
-      eeg.append(node('span','patient-eeg-badge patient-eeg-'+state,
-        state==='yes'?'ЭЭГ: есть':state==='no'?'ЭЭГ: нет':'ЭЭГ: нет данных'));
+      const badge=node('span','patient-eeg-badge patient-eeg-'+(planned?'yes':'no'),planned?'ЭЭГ: есть':'ЭЭГ: нет');
+      if(patient.eegPlanned==null){
+        const explanation='Назначение ЭЭГ не подтверждено доступным планом.';
+        badge.title=explanation;
+        badge.setAttribute('aria-description',explanation);
+      }
+      eeg.append(badge);
       row.append(eeg);
     }
     const psychology=psychologyStrip(patient);if(psychology)row.append(psychology);

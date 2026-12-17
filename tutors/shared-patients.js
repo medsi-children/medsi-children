@@ -398,12 +398,13 @@
     label.append(input);
     const original=patient.registryName||patient.childName;
     const source=node('p','patient-name-source','Исходное имя в Google: '+original);
-    const hint=node('p','patient-name-source','Оба варианта используются для поиска документов. Google и Яндекс Диск не изменяются.');
+    source.hidden=original===patient.childName;
+    input.oninput=()=>{source.hidden=input.value.trim()===original;};
     const feedback=node('p','patient-name-source');feedback.setAttribute('role','alert');
     const actions=node('div','doctor-tools');
     const cancel=node('button','','Отмена');cancel.type='button';cancel.onclick=()=>dialog.close();
     const save=node('button','','Сохранить');save.type='submit';
-    actions.append(cancel,save);form.append(label,source,hint,feedback,actions);dialog.append(form);document.body.append(dialog);
+    actions.append(cancel,save);form.append(label,source,feedback,actions);dialog.append(form);document.body.append(dialog);
     dialog.onclose=()=>dialog.remove();
     form.onsubmit=async event=>{
       event.preventDefault();if(save.disabled||!input.reportValidity())return;

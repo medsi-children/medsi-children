@@ -73,12 +73,23 @@ export function createDoctorsRouter(services, env) {
     ok:true,
     patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:false}))
       .filter(patient=>!patient.hidden)
-      .map(({id,childName,parents,admission,discharge,dischargeSource,eegPlanned})=>({
+      .map(({id,childName,parents,admission,discharge,dischargeSource,eegPlanned,eegCompleted})=>({
         id,childName,parents:parents||[],admission,discharge,dischargeSource,eegPlanned:eegPlanned??null,
-        editable:false,hideable:false
+        eegCompleted:eegCompleted??null,eegEditable:eegPlanned===true&&!!admission,editable:false,hideable:false
       }))
   })));
 
+  const saveEeg=async(req,res,role)=>{
+    if(!['doctor','administrator','educator'].includes(role))return fail(res,403,'Недостаточно прав.');
+    const result=await roster.setEegCompleted(req.body?.patientId,req.body?.completed,role);
+    return result.ok?res.json(result):fail(res,result.status,result.message);
+  };
+  router.post('/educator-eeg-completion',run(async(req,res)=>{
+    const token=String(req.get('X-Medsi-Chat-Session')||'');
+    const auth=token&&token.length<=8192?await services.sessions?.verifyWorker?.(token):null;
+    if(auth?.role!=='educator'||auth.preview)return fail(res,401,'Войдите в панель воспитателей.');
+    return saveEeg(req,res,'educator');
+  }));
   const calendarRun=(actor,action)=>async(req,res)=>{
     if(!calendar)return fail(res,503,'Календарь временно недоступен.');
     try{
@@ -139,13 +150,17 @@ export function createDoctorsRouter(services, env) {
   router.get('/diagnostics',run(()=>({ok:true,sync:services.doctorsPlans?.diagnostics()||null})));
   router.get('/patients',run(async(req)=>({ok:true,
     patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:req.query.includeHidden==='1',includeSyncDiagnostics:req.staffRole==='administrator'})).map(patient=>{
-      const {eegPlanned,psychologySessions,psychologists,psychologyStatus,...base}=patient;
+      const {eegPlanned,eegCompleted,psychologySessions,psychologists,psychologyStatus,...base}=patient;
       const {syncIssue,diskWriteStatus,...visible}=base;
-      const row=req.staffRole==='administrator'?{...base,eegPlanned:eegPlanned??null}:
+      const row=req.staffRole==='administrator'?{...base,eegPlanned:eegPlanned??null,eegCompleted:eegCompleted??null,eegEditable:eegPlanned===true&&!!patient.admission&&!patient.hidden}:
         req.staffRole==='doctor'&&req.canReadPsychologyCounts===true?{...visible,eegPlanned:eegPlanned??null}:visible;
       return req.canReadPsychologyCounts===true&&Array.isArray(psychologySessions)?{...row,psychologySessions,...(psychologyStatus?{psychologyStatus}:{})}:row;
     })
   })));
+  router.post('/eeg-completion',run(async(req,res)=>{
+    if(!req.canReadPsychologyCounts)return fail(res,403,'Недостаточно прав.');
+    return saveEeg(req,res,req.staffRole);
+  }));
   router.post('/discharge-suggestion',run(async(req,res)=>{
     if(req.staffRole!=='administrator')return fail(res,403,'Недостаточно прав.');
     if(!services.doctorsPlans?.confirmSuggestion)return fail(res,503,'Подсказки временно недоступны.');

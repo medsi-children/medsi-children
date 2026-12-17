@@ -109,7 +109,7 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
     if(typeof id!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(id)||!['doctor','administrator'].includes(actor)||
       name.length>160||!/^\p{L}{2,}(?:-\p{L}{2,})*(?: \p{L}{2,}(?:-\p{L}{2,})*){1,2}$/u.test(name))
       return {ok:false,status:400,message:'Укажите имя и фамилию пациента.'};
-    const patient=(await current({fresh:true})).find(p=>p.id===id&&p.registry&&p.episode);
+    const patient=(await current({fresh:true})).find(p=>p.id===id&&p.registry);
     if(!patient)return {ok:false,status:404,message:'Пациент больше не в реестре.'};
     await prepareVisibility();
     const [hidden]=await sql`SELECT patient_id FROM doctor_hidden_patients WHERE patient_id=${id}`;

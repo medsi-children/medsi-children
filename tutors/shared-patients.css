@@ -204,3 +204,8 @@ details.patient-psychology[open] .patient-psychology-chevron {transform:rotate(2
 .patient-eeg-check:focus-visible {outline:2px solid #16834b;outline-offset:3px}
 .patient-eeg-check:disabled {opacity:.5;cursor:wait}
 .patient-eeg .patient-meter-label {margin-right:auto}
+
+.patient-eeg .patient-meter-head {align-items:center}
+.patient-eeg-status {display:inline-flex;align-items:center;gap:6px;color:inherit;font-weight:650}
+.patient-eeg-status::before {content:"";width:8px;height:8px;flex:none;border-radius:50%;background:var(--patient-meter-color,currentColor)}
+.patient-eeg-status.patient-meter-unknown::before {background:#94a3b8}

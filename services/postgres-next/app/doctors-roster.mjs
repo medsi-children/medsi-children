@@ -77,6 +77,21 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
     return {ok:true};
   }
 
+  let eegSchema;
+  const prepareEeg=()=>eegSchema||=(sql`CREATE TABLE IF NOT EXISTS doctor_eeg_completion (
+    patient_id text PRIMARY KEY, completed boolean NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), actor_role text NOT NULL)`
+    .catch(error=>{eegSchema=null;throw error;}));
+  async function setEegCompleted(id,completed,actor){
+    if(typeof id!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(id)||typeof completed!=='boolean'||!['doctor','administrator','educator'].includes(actor))
+      return {ok:false,status:400,message:'Некорректная отметка ЭЭГ.'};
+    const patient=(await list({refresh:true,includeHidden:false})).find(p=>p.id===id);
+    if(!patient||patient.eegPlanned!==true||!patient.admission)
+      return {ok:false,status:409,message:'ЭЭГ не подтверждена в актуальном плане.'};
+    await prepareEeg();
+    await sql`INSERT INTO doctor_eeg_completion(patient_id,completed,actor_role) VALUES(${id},${completed},${actor})
+      ON CONFLICT(patient_id) DO UPDATE SET completed=EXCLUDED.completed,actor_role=EXCLUDED.actor_role,updated_at=now()`;
+    return {ok:true,eegCompleted:completed};
+  }
   async function list(options) {
     let patients=await current(options);
     const consultationSnapshot=consultations?.configured?consultations.snapshot():null;
@@ -93,7 +108,7 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
       hidden=new Set(rows.map(row=>row.patient_id));
       if(!options?.includeHidden)patients=patients.filter(patient=>!hidden.has(patient.id));
     }
-    return Promise.all(patients.map(async({childId,episode,registry,registryDischarge,...details})=>{
+    const resultRows=await Promise.all(patients.map(async({childId,episode,registry,registryDischarge,...details})=>{
       const clinical=registry&&!episode?null:await plans?.dates(details.id,{episode,registry,registryDischarge},diskDisplay,options?.includeSyncDiagnostics===true);
       // Keep the actual registry key for visibility, saved edits and Disk scans.
       const corrected=years.get(details.id);
@@ -111,6 +126,14 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
       const result={...patient,...clinical,admission:clinical?.admission || episode || null,discharge:clinical?.discharge || registryDischarge || null};
       return useCorrection?{...result,admission:corrected,yearAdjusted:true,editable:false}:result;
     }));
+    const planned=resultRows.filter(p=>p.eegPlanned===true&&p.admission);
+    if(greenwood?.configured&&planned.length){
+      await prepareEeg();
+      const [rows]=await sql`SELECT patient_id,completed FROM doctor_eeg_completion WHERE patient_id=ANY(${planned.map(p=>p.id)}::text[])`;
+      const marks=new Map(rows.map(r=>[r.patient_id,r.completed]));
+      for(const p of planned)p.eegCompleted=marks.get(p.id)??null;
+    }
+    return resultRows;
   }
-  return {list,listBot,current,setHidden};
+  return {list,listBot,current,setHidden,setEegCompleted};
 }

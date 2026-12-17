@@ -190,4 +190,3 @@ details.patient-psychology[open] .patient-psychology-chevron {transform:rotate(2
 .patient-eeg-badge::before {content:"";width:6px;height:6px;flex:none;border-radius:50%;background:currentColor}
 .patient-eeg-yes {color:#12603b;background:#dcfce8;border-color:#a6dfbc}
 .patient-eeg-no {color:#972d37;background:#ffe9eb;border-color:#f5b9bf}
-.patient-eeg-unknown {color:inherit;background:color-mix(in srgb,currentColor 6%,transparent);border-color:color-mix(in srgb,currentColor 20%,transparent)}

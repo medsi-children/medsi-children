@@ -73,8 +73,8 @@ export function createDoctorsRouter(services, env) {
     ok:true,
     patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:false}))
       .filter(patient=>!patient.hidden)
-      .map(({id,childName,parents,admission,discharge,dischargeSource})=>({
-        id,childName,parents:parents||[],admission,discharge,dischargeSource,
+      .map(({id,childName,parents,admission,discharge,dischargeSource,eegPlanned})=>({
+        id,childName,parents:parents||[],admission,discharge,dischargeSource,eegPlanned:eegPlanned??null,
         editable:false,hideable:false
       }))
   })));
@@ -141,8 +141,8 @@ export function createDoctorsRouter(services, env) {
     patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:req.query.includeHidden==='1',includeSyncDiagnostics:req.staffRole==='administrator'})).map(patient=>{
       const {eegPlanned,psychologySessions,psychologists,psychologyStatus,...base}=patient;
       const {syncIssue,diskWriteStatus,...visible}=base;
-      const row=req.staffRole==='doctor'&&req.canReadPsychologyCounts===true?
-        {...visible,eegPlanned:eegPlanned??null}:req.staffRole==='administrator'?base:visible;
+      const row=req.staffRole==='administrator'?{...base,eegPlanned:eegPlanned??null}:
+        req.staffRole==='doctor'&&req.canReadPsychologyCounts===true?{...visible,eegPlanned:eegPlanned??null}:visible;
       return req.canReadPsychologyCounts===true&&Array.isArray(psychologySessions)?{...row,psychologySessions,...(psychologyStatus?{psychologyStatus}:{})}:row;
     })
   })));

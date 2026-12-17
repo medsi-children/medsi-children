@@ -2,6 +2,8 @@ import {createHash} from 'node:crypto';
 
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const MAX_AGE_MS=24*60*60*1000;
+const EEG_ROSTER_FALLBACK_MS=30*60*1000;
+export const doctorPatientKey=patient=>digest([patient.id,patient.childName,patient.episode]);
 
 export function doctorRosterKey(patients){
   return digest(patients.map(p=>[p.id,p.childName,p.episode]).sort((a,b)=>a[0].localeCompare(b[0])));
@@ -16,16 +18,20 @@ export function createDoctorsDiskSnapshot({sql,env,now}){
     scope text PRIMARY KEY, roster_key text NOT NULL, scan_started bigint NOT NULL, dates jsonb NOT NULL)`
     .catch(error=>{prepared=null;throw error;}));
 
-  async function read(rosterKey){
+  async function loadSnapshot(){
     if(sql){
       try{
         await prepare();
         const [[row]]=await sql`SELECT roster_key,scan_started,dates FROM doctor_disk_read_snapshots WHERE scope=${scope}`;
         if(row&&(!local||Number(row.scan_started)>=local.scanStarted))
           local={rosterKey:row.roster_key,scanStarted:Number(row.scan_started),dates:row.dates};
-      }catch{return local?.rosterKey===rosterKey?local.dates:{};}
+      }catch{/* Keep the last in-process snapshot. */}
     }
-    return local?.rosterKey===rosterKey?local.dates:{};
+    return local;
+  }
+  async function read(rosterKey){
+    const snapshot=await loadSnapshot();
+    return snapshot?.rosterKey===rosterKey?snapshot.dates:{};
   }
 
   async function publish(rosterKey,scanStarted,dates){
@@ -41,8 +47,22 @@ export function createDoctorsDiskSnapshot({sql,env,now}){
 
   async function forRoster(patients){
     const key=doctorRosterKey(patients);
-    const dates=await read(key);
-    const cutoff=now()-MAX_AGE_MS;
+    const snapshot=await loadSnapshot();
+    const at=now();
+    if(snapshot?.rosterKey!==key){
+      // A roster update must not erase a recently verified EEG from the
+      // unchanged patient and admission while the next scan is pending.
+      // Keep other date and write decisions on the exact-roster path.
+      const dates=new Map();
+      for(const patient of patients){
+        const value=snapshot?.dates?.[patient.id];
+        if(value?.patientKey===doctorPatientKey(patient)&&typeof value.eegPlanned==='boolean'&&
+          value.checkedAt>=at-EEG_ROSTER_FALLBACK_MS)dates.set(patient.id,{eegPlanned:value.eegPlanned});
+      }
+      return {key,dates};
+    }
+    const dates=snapshot.dates;
+    const cutoff=at-MAX_AGE_MS;
     return {key,dates:new Map(Object.entries(dates).flatMap(([id,value])=>{
       const fresh=value.checkedAt>=cutoff,scanFresh=value.scan?.checkedAt>=cutoff;
       if(fresh)return [[id,{...value,...(!scanFresh?{scan:undefined}:{})}]];

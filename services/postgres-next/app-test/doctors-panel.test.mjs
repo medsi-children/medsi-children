@@ -1941,9 +1941,36 @@ test('EEG from a matched Disk plan without a discharge persists in the display s
     await scanner.start();
     assert.equal(scanner.get(patient.id,episode).eegPlanned,true);
     assert.equal((await scanner.readDisplay([patient])).dates.get(patient.id).eegPlanned,true);
+    const newcomer={id:'new',childName:'Новый Пациент',episode};
+    const changedRoster=await scanner.readDisplay([patient,newcomer]);
+    assert.deepEqual(changedRoster.dates.get(patient.id),{eegPlanned:true});
+    assert.equal(changedRoster.dates.has(newcomer.id),false);
+    assert.equal((await scanner.readDisplay([{...patient,episode:'2032-05-05'},newcomer])).dates.has(patient.id),false);
+    assert.equal((await scanner.readDisplay([{...patient,childName:'Другой Пациент'},newcomer])).dates.has(patient.id),false);
+    now+=31*60*1000;
+    assert.equal((await scanner.readDisplay([patient,newcomer])).dates.has(patient.id),false);
     unavailable=true;
     now++;
     await scanner.start();
     assert.equal((await scanner.readDisplay([patient])).dates.get(patient.id).eegPlanned,null);
   }finally{scanner.stop();}
+});
+
+test('a personalized example with the current admission can supply EEG without a discharge',async()=>{
+  const root='disk:/',folder=root+'Тестов Пациент',exam=folder+'/План образец.xlsx',episode='2032-05-04';
+  const patient={id:'synthetic',childName:'Тестов Пациент',episode,registry:true,registryDischarge:'2032-05-20'};
+  let bytes=eegBook('<c r="D15"><v>1</v></c>',{discharge:null});
+  const file=()=>({type:'file',path:exam,name:'План образец.xlsx',sha256:hash(bytes)});
+  const disk={list:async path=>path===root?[{type:'dir',name:'Тестов Пациент',path:folder}]:[file()],
+    stat:async()=>file(),download:async()=>bytes,upload:async()=>assert.fail('never write to examples')};
+  const scan=async()=>{const scanner=createDoctorsDiskRead({
+    env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[patient]
+  });try{await scanner.start();return scanner.get(patient.id,episode);}finally{scanner.stop();}};
+  const matched=await scan();
+  assert.equal(matched.eegPlanned,true);
+  assert.equal(matched.discharge,null);
+  assert.deepEqual(matched.targets,[]);
+  assert.equal(matched.reason,'sampleDischargeMissing');
+  bytes=eegBook('<c r="D15"><v>1</v></c>',{discharge:'2032-05-21'});
+  assert.equal((await scan()).eegPlanned,null);
 });

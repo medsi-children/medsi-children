@@ -150,13 +150,19 @@ export function createDoctorsRouter(services, env) {
   router.get('/diagnostics',run(()=>({ok:true,sync:services.doctorsPlans?.diagnostics()||null})));
   router.get('/patients',run(async(req)=>({ok:true,
     patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:req.query.includeHidden==='1',includeSyncDiagnostics:req.staffRole==='administrator'})).map(patient=>{
-      const {eegPlanned,eegCompleted,psychologySessions,psychologists,psychologyStatus,...base}=patient;
+      const {eegPlanned,eegCompleted,psychologySessions,psychologists,psychologyStatus,registryName,...base}=patient;
       const {syncIssue,diskWriteStatus,...visible}=base;
       const row=req.staffRole==='administrator'?{...base,eegPlanned:eegPlanned??null,eegCompleted:eegCompleted??null,eegEditable:eegPlanned===true&&!!patient.admission&&!patient.hidden}:
         req.staffRole==='doctor'&&req.canReadPsychologyCounts===true?{...visible,eegPlanned:eegPlanned??null,eegCompleted:eegCompleted??null,eegEditable:eegPlanned===true&&!!patient.admission&&!patient.hidden}:visible;
+      if(req.canReadPsychologyCounts===true&&['doctor','administrator'].includes(req.staffRole)&&patient.hideable&&patient.admission&&!patient.hidden){row.nameEditable=true;if(registryName)row.registryName=registryName;}
       return req.canReadPsychologyCounts===true&&Array.isArray(psychologySessions)?{...row,psychologySessions,...(psychologyStatus?{psychologyStatus}:{})}:row;
     })
   })));
+  router.post('/patient-name',run(async(req,res)=>{
+    if(req.canReadPsychologyCounts!==true||!['doctor','administrator'].includes(req.staffRole))return fail(res,403,'Недостаточно прав.');
+    const result=await roster.setPatientName(req.body?.patientId,req.body?.childName,req.staffRole);
+    return result.ok?res.json(result):fail(res,result.status,result.message);
+  }));
   router.post('/eeg-completion',run(async(req,res)=>{
     if(!req.canReadPsychologyCounts)return fail(res,403,'Недостаточно прав.');
     return saveEeg(req,res,req.staffRole);

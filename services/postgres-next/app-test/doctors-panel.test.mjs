@@ -16,7 +16,7 @@ import {createDoctorsLocalDates} from '../app/doctors-local-dates.mjs';
 import {createDoctorsDiskRead,candidateFolder,planIdentityHint,candidateRootPlan,choosePlanEeg,chooseReadOnlyPlan,nearAdmission,collectNestedPlans} from '../app/doctors-disk-read.mjs';
 import {smartWritePolicy,repairableDischarge} from '../app/doctors-smart-write.mjs';
 import {prepareDoctorWriteGeneration} from '../app/doctors-write-generation.mjs';
-import {doctorNameParts,doctorNameOptions,createDoctorNameMatcher,resolveDoctorFolder,folderSurnameOptions} from '../app/doctors-names.mjs';
+import {patientNameOptions,doctorNameParts,doctorNameOptions,createDoctorNameMatcher,resolveDoctorFolder,folderSurnameOptions} from '../app/doctors-names.mjs';
 import {createDoctorsDisk,DOCTORS_TEST_ROOT,directDiskChild,validDiskRoot,diskVersion,verifyDiskBytes,testDiskWriteEnabled,diskWritePolicy,allowedPlanWritePath,allowedSmartPlanWritePath,MAX_PLAN_SUBFOLDER_DEPTH} from '../app/doctors-disk.mjs';
 import {createGreenwoodSource,decodeGreenwood} from '../app/doctors-greenwood.mjs';
 import {createDoctorsRoster,deletionNameMatch,uniqueDeletedPatient} from '../app/doctors-roster.mjs';
@@ -141,7 +141,7 @@ test('Greenwood accepts only the projected columns and detects ambiguous rows',(
   assert.throws(()=>decodeGreenwood('<html>Sign in</html>'));
 });
 async function emptyDoctorVisibility([query]){
-  assert.match(query,/\bdoctor_hidden_patients\b/u,'The roster must not query registered children or contacts');
+  assert.match(query,/\b(?:doctor_hidden_patients|doctor_patient_names)\b/u,'The roster must not query registered children or contacts');
   return [[]];
 }
 test('a removed Greenwood row disappears from the roster after a refresh',async()=>{
@@ -194,7 +194,7 @@ test('Greenwood contacts require explicit episode-specific verified links',async
   const row={key:'тестов пациент|2024-02-29',childName:'Тестов Пациент',episode:'2024-02-29'};
   let rows=[row];
   const greenwood={configured:true,read:async()=>rows};
-  const sql=async strings=>strings[0].includes('doctor_hidden_patients')?emptyDoctorVisibility(strings):
+  const sql=async strings=>/doctor_hidden_patients|doctor_patient_names/.test(strings[0])?emptyDoctorVisibility(strings):
     [[{phone10:'9000000001',parent_name:'Тестовый родитель',
       child_id:'child_synthetic',registered_first_name:'Пациент',surname:'Тестов'}]];
   const roster=createDoctorsRoster(sql,env,{greenwood});
@@ -2004,4 +2004,38 @@ test('deleting a child hides only a unique matching registry episode',()=>{
   assert.equal(resolve([row],[{registered_first_name:'Тест',surname:'Примиров'}]),null);
   assert.equal(resolve([{...row,episode:'2026-12-19'}]),null);
   assert.equal(resolve([{...row,episode:null}]),null);
+});
+
+test('corrected patient names preserve both literal source spellings',()=>{
+ const p={id:'fixture',childName:'Примеров Тест',registryName:'Примиров Тест',episode:'2026-12-01'};
+ const options=patientNameOptions(p),matcher=createDoctorNameMatcher([]);
+ assert.equal(options.length,2);
+ assert.equal(matcher.matchesOptions('Примеров Тест',options),true);
+ assert.equal(matcher.matchesOptions('Примиров Тест',options),true);
+ assert.equal(matcher.matchesOptions('Приморов Тест',options),false);
+ assert.equal(uniqueDeletedPatient({registered_first_name:'Тест',surname:'Примеров'},[p],[],'2026-12-18'),'fixture');
+});
+
+test('local display name persists without changing episode ID',async()=>{
+ const names=new Map();
+ const sql=async (strings,...values)=>{
+   const q=strings.join('?');
+   if(q.includes('CREATE TABLE'))return [[]];
+   if(q.includes('SELECT patient_id,display_name'))return [[...names].map(([patient_id,display_name])=>({patient_id,display_name}))];
+   if(q.includes('INSERT INTO doctor_patient_names')){names.set(values[0],values[1]);return [[]];}
+   if(q.includes('DELETE FROM doctor_patient_names')){names.delete(values[0]);return [[]];}
+   if(q.includes('doctor_hidden_patients'))return [[]];
+   throw Error('Unexpected query');
+ };
+ const greenwood={configured:true,read:async()=>[{key:'fixture|2026-12-01',childName:'Примиров Тест',episode:'2026-12-01'}]};
+ const roster=createDoctorsRoster(sql,{NEXT_SESSION_SECRET:'synthetic-secret'},{greenwood});
+ const [before]=await roster.current();
+ assert.equal((await roster.setPatientName(before.id,'Примеров Тест','educator')).ok,false);
+ assert.equal((await roster.setPatientName(before.id,'Примеров Тест','doctor')).ok,true);
+ const [after]=await roster.current();
+ assert.equal(after.id,before.id);
+ assert.equal(after.childName,'Примеров Тест');
+ assert.equal(after.registryName,'Примиров Тест');
+ assert.equal((await roster.setPatientName(before.id,before.childName,'administrator')).ok,true);
+ assert.equal((await roster.current())[0].childName,before.childName);
 });

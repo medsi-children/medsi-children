@@ -30,11 +30,11 @@ export function deletionNameMatch(first,surname,name){
   return (parts[0]===first&&close(surname,parts[1]))||(parts[1]===first&&close(surname,parts[0]));
 }
 export function uniqueDeletedPatient(child,patients,others,cutoff){
-  const matches=patients.filter(p=>deletionNameMatch(child.registered_first_name,child.surname,p.childName));
+  const matches=patients.filter(p=>[p.childName,p.registryName].some(name=>deletionNameMatch(child.registered_first_name,child.surname,name)));
   if(matches.length!==1)return null;
   const p=matches[0];
   if(!p.episode||p.episode>cutoff)return null;
-  if(others.some(other=>deletionNameMatch(other.registered_first_name,other.surname,p.childName)))return null;
+  if(others.some(other=>[p.childName,p.registryName].some(name=>deletionNameMatch(other.registered_first_name,other.surname,name))))return null;
   return p.id;
 }
 
@@ -80,16 +80,45 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
     // bot's phone directory and avoid assigning them to a possible namesake.
     const patients=rows.map(row=>({id:ref('greenwood:'+row.key),
       childName:row.childName,episode:row.episode,registry:true,registryDischarge:row.discharge||null,parents:[]}));
+    await applyNames(patients);
     if(!verifiedLinks.size)return patients;
     const botPatients=new Map((await listBot()).filter(p=>p.childId).map(p=>[p.id,p]));
     const namePair=value=>fullName(value).split(' ').slice(0,2).sort().join(' ');
     for(const patient of patients){
       const bot=botPatients.get(verifiedLinks.get(patient.id));
-      if(patient.episode && bot && namePair(bot.childName)===namePair(patient.childName))patient.parents=bot.parents;
+      if(patient.episode && bot && [patient.childName,patient.registryName].some(name=>namePair(bot.childName)===namePair(name)))patient.parents=bot.parents;
     }
     return patients;
   }
 
+  let nameSchema;
+  const prepareNames=()=>nameSchema||=(sql`CREATE TABLE IF NOT EXISTS doctor_patient_names (patient_id text PRIMARY KEY, display_name text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), actor_role text NOT NULL)`
+    .catch(error=>{nameSchema=null;throw error;}));
+  async function applyNames(patients){
+    if(!patients.length)return;
+    await prepareNames();
+    const [rows]=await sql`SELECT patient_id,display_name FROM doctor_patient_names WHERE patient_id=ANY(${patients.map(p=>p.id)}::text[])`;
+    const names=new Map(rows.map(r=>[r.patient_id,r.display_name]));
+    for(const p of patients){
+      const name=names.get(p.id);
+      if(name){p.registryName=p.childName;p.childName=name;}
+    }
+  }
+  async function setPatientName(id,value,actor){
+    const name=typeof value==='string'?value.normalize('NFC').trim().replace(/\s+/gu,' '):'';
+    if(typeof id!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(id)||!['doctor','administrator'].includes(actor)||
+      name.length>160||!/^\p{L}{2,}(?:-\p{L}{2,})*(?: \p{L}{2,}(?:-\p{L}{2,})*){1,2}$/u.test(name))
+      return {ok:false,status:400,message:'Укажите имя и фамилию пациента.'};
+    const patient=(await current({fresh:true})).find(p=>p.id===id&&p.registry&&p.episode);
+    if(!patient)return {ok:false,status:404,message:'Пациент больше не в реестре.'};
+    await prepareVisibility();
+    const [hidden]=await sql`SELECT patient_id FROM doctor_hidden_patients WHERE patient_id=${id}`;
+    if(hidden.length)return {ok:false,status:409,message:'Пациент убран из списка.'};
+    const original=patient.registryName||patient.childName;
+    if(name===original)await sql`DELETE FROM doctor_patient_names WHERE patient_id=${id}`;
+    else await sql`INSERT INTO doctor_patient_names(patient_id,display_name,actor_role) VALUES(${id},${name},${actor}) ON CONFLICT(patient_id) DO UPDATE SET display_name=EXCLUDED.display_name,actor_role=EXCLUDED.actor_role,updated_at=now()`;
+    return {ok:true,childName:name,registryName:original};
+  }
   let visibilitySchema;
   const prepareVisibility=()=>visibilitySchema||=(sql`CREATE TABLE IF NOT EXISTS doctor_hidden_patients (
     patient_id text PRIMARY KEY, hidden_at timestamptz NOT NULL DEFAULT now())`
@@ -177,5 +206,5 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
     }
     return resultRows;
   }
-  return {list,listBot,current,setHidden,setEegCompleted,deletionSnapshot,hideDeletedChild};
+  return {list,listBot,current,setHidden,setEegCompleted,setPatientName,deletionSnapshot,hideDeletedChild};
 }

@@ -1,6 +1,6 @@
 import {createDoctorsDisk,validDiskRoot,directDiskChild,diskVersion,verifyDiskBytes,isPlan,MAX_PLAN_SUBFOLDER_DEPTH,excludedPlanSegment} from './doctors-disk.mjs';
 import {readPlanClinicalSummary,repairPlanPeriod,validIsoDate,suggestDischargeMonth} from './doctors-xlsx.mjs';
-import {doctorNameOptions,createDoctorNameMatcher,folderSurnameOptions} from './doctors-names.mjs';
+import {doctorNameOptions,patientNameOptions,createDoctorNameMatcher,folderSurnameOptions} from './doctors-names.mjs';
 import {fullName} from './doctors-roster.mjs';
 import {createDoctorsDiskSnapshot,doctorRosterKey,doctorPatientKey} from './doctors-disk-snapshot.mjs';
 import {smartWritePolicy,createDoctorsSmartWrite} from './doctors-smart-write.mjs';
@@ -85,7 +85,7 @@ function similarSurname(original,expected){
 function corroboratedSurnameTypo({documentName,patient,patients,folder,file,companions}){
   const original=singleName(documentName),expected=singleName(patient.childName);
   if(!similarSurname(original,expected)||original[0]===expected[0])return null;
-  if(patients.some(other=>other.id!==patient.id&&doctorNameOptions(other.childName).some(
+  if(patients.some(other=>other.id!==patient.id&&patientNameOptions(other).some(
     words=>similarSurname(original,words)||similarSurname(expected,words))))return null;
   const folderParts=singleName(folder.name);
   if(!folderParts||folderParts[1]!==expected[1]||
@@ -293,7 +293,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
       const display=Object.create(null);
       const variants=await nameVariants?.list()||{items:[],revision:''};
       const matcher=createDoctorNameMatcher(variants.items);
-      const identities=patients.map(p=>({p,options:doctorNameOptions(p.childName)}));
+      const identities=patients.map(p=>({p,options:patientNameOptions(p)}));
       const rootItems=await source.list(root);
       const folders=rootItems.filter(x=>x.type==='dir'&&directDiskChild(root,x)&&
         !excludedPlanSegment(x.name)&&!excluded(x.name));
@@ -540,7 +540,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
               if(!repaired)result.reason='periodNeedsReview';
             }
 
-            if(surnameRepair&&!autoRepair){
+            if(surnameRepair&&!autoRepair&&!p.registryName){
               repaired=await writer.repairSurname(p,surnameRepair,stillCurrent);
               if(repaired==='surnameRepaired')followUp=true;
             }

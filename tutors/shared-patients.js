@@ -270,6 +270,12 @@
     const heading=node('div','patient-card-heading');
     const tools=node('div','patient-card-actions');
     heading.append(node('h3','medsi-roster-line-name',name),tools);
+    if(patient.nameEditable&&!patient.hidden){
+      const edit=node('button','patient-icon patient-name-edit');
+      edit.type='button';edit.title='Редактировать имя пациента';edit.setAttribute('aria-label',edit.title);
+      edit.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7l-4-4L4 15z"/></svg>';
+      edit.onclick=()=>openNameEditor(patient);tools.append(edit);
+    }
     identity.append(heading);
     const source=patient.yearAdjusted?'Год поступления уточнён по занятиям и дате выписки. Исходные данные не изменены.':
       patient.dischargeOnlyInRegistry?'Взято из Google Таблицы. В проверенном файле указана только дата поступления.':
@@ -384,6 +390,35 @@
     }
     return row;
   }
+  function openNameEditor(patient){
+    const dialog=node('dialog','doctor-date-editor patient-name-editor');
+    const form=node('form');
+    const label=node('label','','Имя в приложении');
+    const input=node('input');input.type='text';input.required=true;input.maxLength=160;input.value=patient.childName;
+    label.append(input);
+    const original=patient.registryName||patient.childName;
+    const source=node('p','patient-name-source','Исходное имя в Google: '+original);
+    const hint=node('p','patient-name-source','Оба варианта используются для поиска документов. Google и Яндекс Диск не изменяются.');
+    const feedback=node('p','patient-name-source');feedback.setAttribute('role','alert');
+    const actions=node('div','doctor-tools');
+    const cancel=node('button','','Отмена');cancel.type='button';cancel.onclick=()=>dialog.close();
+    const save=node('button','','Сохранить');save.type='submit';
+    actions.append(cancel,save);form.append(label,source,hint,feedback,actions);dialog.append(form);document.body.append(dialog);
+    dialog.onclose=()=>dialog.remove();
+    form.onsubmit=async event=>{
+      event.preventDefault();if(save.disabled||!input.reportValidity())return;
+      save.disabled=true;cancel.disabled=true;input.disabled=true;
+      try{
+        const result=await request('/patient-name',{body:{patientId:patient.id,childName:input.value}});
+        if(result?.ok!==true)throw Error('Не удалось сохранить имя.');
+        eegRevision++;
+        patients=patients.map(p=>p.id===patient.id?{...p,childName:result.childName,registryName:result.registryName}:p);
+        renderPatients();dialog.close();
+      }catch(error){feedback.textContent=error.message||'Не удалось сохранить имя.';}
+      finally{save.disabled=false;cancel.disabled=false;input.disabled=false;}
+    };
+    dialog.showModal();
+  }
   function openDateEditor(patient){
     const dialog=node('dialog','doctor-date-editor');
     const form=node('form');
@@ -447,7 +482,7 @@
     const toggle=id('patientHiddenToggle');
     toggle.textContent=showHidden?'К списку пациентов':'Убранные · '+hiddenCount;
     toggle.classList.toggle('hidden',!showHidden&&!hiddenCount);
-    const rows=visible.filter(patient=>normalize(patient.childName).includes(value));
+    const rows=visible.filter(patient=>[patient.childName,patient.registryName].some(name=>normalize(name).includes(value)));
     const count=rows.length;
     id('patientCount').textContent=value?'Найдено: '+count+' из '+visible.length:
       (showHidden?'Убрано из списка: ':'Пациентов в отделении: ')+count;

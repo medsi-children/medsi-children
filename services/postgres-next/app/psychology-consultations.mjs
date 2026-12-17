@@ -1,6 +1,6 @@
 import {sourceRead} from './source-read.mjs';
 import {createSign} from 'node:crypto';
-import {doctorNameOptions} from './doctors-names.mjs';
+import {patientNameOptions,doctorNameOptions} from './doctors-names.mjs';
 
 // Never read payment/bonus columns, persist clinical data, or log source rows.
 // Supplemental notes are parsed only for unambiguous explicit planned counts.
@@ -183,7 +183,7 @@ const matchOptions=(a,b)=>a.some(x=>b.some(y=>matchesName(x,y)));
 // carry over a saved date or identify a second stay of the same child.
 export function consultationYears(patients,records){
  const corrections=new Map();
- const people=patients.map(p=>({p,names:doctorNameOptions(p.childName)}));
+ const people=patients.map(p=>({p,names:patientNameOptions(p)}));
  for(const {p,names} of people){
   const end=p.registryDischarge;
   if(!p.episode||!end||!names.length||Date.parse(end)-Date.parse(p.episode)<365*86400000)continue;
@@ -202,7 +202,7 @@ export function consultationYears(patients,records){
  return corrections;
 }
 export function matchConsultations(patients,records){
- const result=new Map(),candidates=patients.map(p=>({p,options:doctorNameOptions(p.childName)}));
+ const result=new Map(),candidates=patients.map(p=>({p,options:patientNameOptions(p)}));
  for(const record of records){
   const found=candidates.filter(({p,options})=>p.episode===record.admission&&matchOptions(options,record.options||[record.parts]));
   if(found.length!==1)continue;

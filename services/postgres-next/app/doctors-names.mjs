@@ -114,3 +114,8 @@ export function resolveDoctorFolder(patient,patients,folders,matcher){
   const ambiguous=duplicate||shared||candidates.length>1;
   return {folder:!ambiguous&&candidates.length===1?candidates[0]:null,ambiguous};
 }
+
+// Staff-confirmed spelling is local to this episode, not a global surname alias.
+export function patientNameOptions(patient){
+  return [...new Map([patient.childName,patient.registryName].flatMap(doctorNameOptions).map(parts=>[parts.join(' '),parts])).values()];
+}

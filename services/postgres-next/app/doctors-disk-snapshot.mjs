@@ -3,10 +3,10 @@ import {createHash} from 'node:crypto';
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const MAX_AGE_MS=24*60*60*1000;
 const EEG_ROSTER_FALLBACK_MS=30*60*1000;
-export const doctorPatientKey=patient=>digest([patient.id,patient.childName,patient.episode]);
+export const doctorPatientKey=patient=>digest([patient.id,patient.childName,patient.episode,...(patient.registryName?[patient.registryName]:[])]);
 
 export function doctorRosterKey(patients){
-  return digest(patients.map(p=>[p.id,p.childName,p.episode]).sort((a,b)=>a[0].localeCompare(b[0])));
+  return digest(patients.map(p=>[p.id,p.childName,p.episode,...(p.registryName?[p.registryName]:[])]).sort((a,b)=>a[0].localeCompare(b[0])));
 }
 
 // Presentation only. Keep file paths and versions in the live scanner, where

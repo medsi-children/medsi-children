@@ -234,7 +234,6 @@
       compact.append(node('span','patient-psychology-provider',group.psychologist));
       const chips=node('div','patient-psychology-chips');
       for(const item of group.items.slice(0,3)){
-        const value=counts(item);
         const chip=serviceProgress(item);
         chip.title=group.psychologist+' · '+item.label+(item.needsReview?' · требуется сверка':item.remaining!=null?' · осталось '+item.remaining:item.done!=null?' · выполнено '+item.done:item.planned!=null?' · запланировано '+item.planned:'');
         chips.append(chip);
@@ -250,7 +249,8 @@
         if(detail)line.append(node('span','patient-psychology-remaining',detail));
         const progress=item.done!=null?'Выполнено '+item.done+(item.planned!=null?' из '+item.planned:''):item.planned!=null?'Запланировано '+item.planned:'';
         if(progress)line.append(node('small','patient-psychology-progress',progress));
-        line.append(serviceProgress(item));
+        const meter=serviceProgress(item);
+        line.append(meter.children[1]);
         person.append(line);
       }
       details.append(person);

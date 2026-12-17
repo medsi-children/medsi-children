@@ -16,7 +16,7 @@ import {createDoctorsLocalDates} from '../app/doctors-local-dates.mjs';
 import {createDoctorsDiskRead,candidateFolder,planIdentityHint,candidateRootPlan,choosePlanEeg,chooseReadOnlyPlan,nearAdmission,collectNestedPlans} from '../app/doctors-disk-read.mjs';
 import {smartWritePolicy,repairableDischarge} from '../app/doctors-smart-write.mjs';
 import {prepareDoctorWriteGeneration} from '../app/doctors-write-generation.mjs';
-import {doctorNameParts,doctorNameOptions,createDoctorNameMatcher,resolveDoctorFolder,folderSurnameOptions} from '../app/doctors-names.mjs';
+import {patientNameOptions,doctorNameParts,doctorNameOptions,createDoctorNameMatcher,resolveDoctorFolder,folderSurnameOptions} from '../app/doctors-names.mjs';
 import {createDoctorsDisk,DOCTORS_TEST_ROOT,directDiskChild,validDiskRoot,diskVersion,verifyDiskBytes,testDiskWriteEnabled,diskWritePolicy,allowedPlanWritePath,allowedSmartPlanWritePath,MAX_PLAN_SUBFOLDER_DEPTH} from '../app/doctors-disk.mjs';
 import {createGreenwoodSource,decodeGreenwood} from '../app/doctors-greenwood.mjs';
 import {createDoctorsRoster,deletionNameMatch,uniqueDeletedPatient} from '../app/doctors-roster.mjs';
@@ -2004,4 +2004,14 @@ test('deleting a child hides only a unique matching registry episode',()=>{
   assert.equal(resolve([row],[{registered_first_name:'Тест',surname:'Примиров'}]),null);
   assert.equal(resolve([{...row,episode:'2026-12-19'}]),null);
   assert.equal(resolve([{...row,episode:null}]),null);
+});
+
+test('corrected patient names preserve both literal source spellings',()=>{
+ const p={id:'fixture',childName:'Примеров Тест',registryName:'Примиров Тест',episode:'2026-12-01'};
+ const options=patientNameOptions(p),matcher=createDoctorNameMatcher([]);
+ assert.equal(options.length,2);
+ assert.equal(matcher.matchesOptions('Примеров Тест',options),true);
+ assert.equal(matcher.matchesOptions('Примиров Тест',options),true);
+ assert.equal(matcher.matchesOptions('Приморов Тест',options),false);
+ assert.equal(uniqueDeletedPatient({registered_first_name:'Тест',surname:'Примеров'},[p],[],'2026-12-18'),'fixture');
 });

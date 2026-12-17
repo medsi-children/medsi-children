@@ -285,13 +285,15 @@
     if(Object.hasOwn(patient,'eegPlanned')){
       const planned=patient.eegPlanned===true;
       const eeg=node('div','patient-eeg');
-      const badge=node('span','patient-eeg-badge patient-eeg-'+(planned?'yes':'no'),planned?'ЭЭГ: есть':'ЭЭГ: нет');
+      const badge=node('span','patient-eeg-badge patient-eeg-'+(patient.eegPlanned==null?'unknown':planned?'yes':'no'),patient.eegPlanned==null?'ЭЭГ в плане: нет данных':planned?'ЭЭГ в плане: есть':'ЭЭГ в плане: нет');
       if(patient.eegPlanned==null){
         const explanation='Назначение ЭЭГ не подтверждено доступным планом.';
         badge.title=explanation;
         badge.setAttribute('aria-description',explanation);
       }
-      eeg.append(badge);
+      const completed=patient.eegCompleted;
+      const completion=node('span','patient-eeg-badge patient-eeg-'+(completed===true?'yes':completed===false?'no':'unknown'),completed===true?'Выполнено: да':completed===false?'Выполнено: нет':'Выполнено: нет данных');
+      eeg.append(badge,completion);
       row.append(eeg);
     }
     const psychology=psychologyStrip(patient);if(psychology)row.append(psychology);

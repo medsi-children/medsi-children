@@ -1866,3 +1866,24 @@ test('surname repair changes only the leading surname in the explicit patient fi
   assert.equal(repairPlanSurname(bytes,{...args,surname:'Вымышленный'}),null);
   assert.equal(repairPlanSurname(bytes,{...args,discharge:'2032-05-21'}),null);
 });
+
+test('a surname typo repeated in the folder and workbook needs two distinct companion documents',async()=>{
+  const root='disk:/',folder=root+'Тестовы Пациент',path=folder+'/План Тестовы Пациент.xlsx';
+  const patient={id:'synthetic',childName:'Тестовый Пациент Андреевич',episode:'2032-05-04',registryDischarge:'2032-05-20'};
+  const bytes=book('04.05.2032 — 20.05.2032','Тестовы Пациент');
+  const plan={type:'file',name:'План Тестовы Пациент.xlsx',path,sha256:hash(bytes)};
+  const reference=(label,version)=>({type:'file',name:label+' Тестовый Пациент.docx',path:folder+'/'+label+' Тестовый Пациент.docx',sha256:hash(version)});
+  const run=async docs=>{
+    const disk={list:async p=>p===root?[{type:'dir',name:'Тестовы Пациент',path:folder}]:[plan,...docs],
+      stat:async()=>plan,download:async()=>bytes,upload:async()=>assert.fail('read-only stand')};
+    const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[patient]});
+    try{await scanner.start();return scanner.get(patient.id,patient.episode);}
+    finally{scanner.stop();}
+  };
+  const intake=reference('Осмотр','intake'),release=reference('Выписка','release');
+  assert.equal((await run([intake])).discharge,null);
+  assert.equal((await run([intake,reference('Копия','intake')])).discharge,null);
+  const confirmed=await run([intake,release]);
+  assert.equal(confirmed.kind,'surnameCorroborated');
+  assert.deepEqual(confirmed.targets,[]);
+});

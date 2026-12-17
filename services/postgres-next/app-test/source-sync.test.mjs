@@ -101,7 +101,18 @@ test('later source edits surface for review even if an earlier operation succeed
  assert.equal((await read(true)).discharge,'2034-01-08');
  assert.equal((await read(false)).syncIssue,undefined);
  const auto=createDoctorsLocalDates({sql,diskRead});
- assert.equal((await auto.dates(p.id,{...p,registry:true},undefined,true)).syncIssue.reason,'registryDiffers');
+ const verified=await auto.dates(p.id,{...p,registry:true},undefined,true);
+ assert.equal(verified.discharge,'2034-01-10');
+ assert.equal(verified.dischargeSource,'disk');
+ assert.equal(verified.syncIssue,undefined);
+ const uncertain=createDoctorsLocalDates({sql,diskRead:{
+  get:()=>({status:'admissionMismatch',candidateDischarge:'2034-01-10',reason:'admissionMismatch'}),
+  diagnostics:()=>({enabled:true})
+ }});
+ const fallback=await uncertain.dates(p.id,{...p,registry:true},undefined,true);
+ assert.equal(fallback.discharge,p.registryDischarge);
+ assert.equal(fallback.dischargeSource,'google');
+ assert.equal(fallback.syncIssue.reason,'admissionMismatch');
 });
 
 test('invalid end month requires both another service in the section and the registry discharge',()=>{
@@ -116,4 +127,13 @@ test('invalid end month requires both another service in the section and the reg
  assert.equal(count(person,parse(other,[name,'','04.09-21.19','ППИ',1])),1);
  assert.equal(parse(bad,other,[name,'','04.09-21.09','ИК-5','2']).length,2);
  assert.equal(parse(bad,['Октябрь 2035'],other).length,1);
+});
+
+test('a matched plan without a discharge uses the registry as an informational fallback',async()=>{
+ const plans=createDoctorsLocalDates({sql,diskRead:{get:()=>({status:'noCurrentPlan',reason:'sampleDischargeMissing'})}});
+ const result=await plans.dates(p.id,{...p,registry:true},undefined,true);
+ assert.equal(result.discharge,p.registryDischarge);
+ assert.equal(result.dischargeSource,'google');
+ assert.equal(result.dischargeOnlyInRegistry,true);
+ assert.equal(result.syncIssue,undefined);
 });

@@ -195,7 +195,7 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
     });
   }
 
-  async function repairWithBackup(patient,target,evidence,stillCurrent,buildReplacement){
+  async function repairWithBackup(patient,target,evidence,stillCurrent,buildReplacement,references=[]){
     if(!policy||!patient.registry||!validIsoDate(patient.episode)||!validIsoDate(patient.registryDischarge)||
       evidence&&(target.path===evidence.path||target.version===evidence.version)||
       ![target,...(evidence?[evidence]:[])].every(file=>allowedSmartPlanWritePath(root,file.path)))return null;
@@ -211,6 +211,11 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
       };
       const currentEvidence=evidence?await verified(evidence):null,currentTarget=await verified(target);
       if(evidence&&!currentEvidence||!currentTarget)return 'fileChanged';
+      const referencesCurrent=async()=>{
+        for(const ref of references)if(diskVersion(await source.stat(ref.path))!==ref.version)return false;
+        return true;
+      };
+      if(!await referencesCurrent())return 'fileChanged';
       const repair=buildReplacement(currentTarget,currentEvidence);
       if(!repair)return null;
       const {replacement,status}=repair;
@@ -224,7 +229,7 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
       if(!await storage.hasObject(key+'.json'))await storage.putBuffer(key+'.json',manifest,'application/json',{ifAbsent:true});
       if(await storage.sha256Object(key+'.json')!==hash(manifest))throw Error('Temporary manifest verification failed');
       if(!await stillCurrent())return 'registryChanged';
-      if(evidence&&diskVersion(await source.stat(evidence.path))!==evidence.version||
+      if(!await referencesCurrent()||evidence&&diskVersion(await source.stat(evidence.path))!==evidence.version||
         diskVersion(await source.stat(target.path))!==target.version)return 'fileChanged';
       await source.upload(target.path,replacement.bytes);
       if(hash(await source.download(target.path))!==hash(replacement.bytes))
@@ -247,7 +252,7 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
       const replacement=repairPlanSurname(bytes,{expectedPatient:target.patient,surname:target.surname,
         admission:patient.episode,discharge:patient.registryDischarge});
       return replacement?{replacement,status:'surnameRepaired'}:null;
-    });
+    },target.references);
   }
   async function cleanup(){
     if(!policy)return;

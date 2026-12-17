@@ -30,8 +30,10 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
     const verified=plan?.status==='verified'&&validIsoDate(plan.discharge)&&plan.discharge>=admission?plan.discharge:null;
     const candidate=plan?.status==='admissionMismatch'&&admission&&validIsoDate(plan.candidateDischarge)&&plan.candidateDischarge>=admission
       ?plan.candidateDischarge:null;
-    return {admission,discharge:override||verified||candidate||registry,
-      dischargeSource:override?'doctor':verified?(plan.kind==='preliminary'?'disk-preliminary':'disk'):candidate?'disk-candidate':registry?'google':null,
+    // Greenwood receives preliminary dates. A verified Disk plan supersedes
+    // them. A candidate for a different admission stays behind Greenwood.
+    return {admission,discharge:override||verified||registry||candidate,
+      dischargeSource:override?'doctor':verified?(plan.kind==='preliminary'?'disk-preliminary':'disk'):registry?'google':candidate?'disk-candidate':null,
       planStatus:plan?.status||(diskRead?'checking':null),
       diskWriteStatus:override?(writeStatus||(writer?.enabled?'notQueued':null)):null,
       unverifiedPlans:plan?.unverified||0,
@@ -50,13 +52,13 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
     const planDates=live?[...new Set((live.targets||[]).map(t=>t.discharge).filter(validIsoDate))].sort():savedScan?.planDates||[];
     const manual=result.dischargeSource==='doctor';
     const suggestion=!manual&&live?.monthSuggestion&&live.writeReady?live.monthSuggestion:null;
+    if(result.dischargeSource==='google'&&scan?.reason==='sampleDischargeMissing')result.dischargeOnlyInRegistry=true;
     const observedIssue=['reversedDischarge','currentFolderAdmissionMismatch','admissionMismatch','patientMismatch','ambiguousIdentity','templatePlan','unmatchedCandidate',
-      'givenNameDiffers','surnameLooksSimilar','patronymicDiffers','sampleDischargeMissing','sampleUnreadable','sampleIdentityUnverified','samplePeriodDiffers','periodRepairPending','periodNeedsReview','planConflict','ambiguousPlanSheet','ambiguousPlanFields','missingPlanFields','formulaPlanDate','unsupportedDateFormat','invalidPlan',
+      'givenNameDiffers','surnameLooksSimilar','patronymicDiffers','sampleUnreadable','sampleIdentityUnverified','samplePeriodDiffers','periodRepairPending','periodNeedsReview','planConflict','ambiguousPlanSheet','ambiguousPlanFields','missingPlanFields','formulaPlanDate','unsupportedDateFormat','invalidPlan',
       'diskDenied','diskRateLimited','diskNetwork','diskResourceMissing','fileTooLarge','scanLimit','nestedFolderLimit','folderLimit','missingHash','fileRead','folderRead','diskReadFailed','nameUnrecognized','ambiguousFolder'].includes(scan?.reason);
     const drift=manual&&status==='synced'&&scan?.writeResult==='dateChanged';
-    const different=!manual&&result.dischargeSource?.startsWith('disk')&&validIsoDate(patient.registryDischarge)&&result.discharge!==patient.registryDischarge;
     const failure=diskRead?.failure?.();
-    const reasonForRead=failure?.reason||scan?.writeError||(observedIssue?scan.reason:different?'registryDiffers':null);
+    const reasonForRead=failure?.reason||scan?.writeError||(observedIssue?scan.reason:null);
     if(drift)result.diskWriteStatus='needsReview';
     if(includeSyncDiagnostics&&(drift||reasonForRead||manual&&status!=='synced')){
       const job=manual?await writer?.detail?.(sql,row?.id):null;
@@ -65,7 +67,7 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
         failure?.reason||scan?.writeError||scan?.reason||job?.reason||
         (scan?.writeResult!=='synced'?outcomes[scan?.writeResult]:null)||
         (!writer?.backfillEnabled&&!job?'backfillDisabled':!live&&scanState?scanState:status==='conflict'?'conflictUnknown':status==='needsReview'?'writeNeedsReview':status==='pending'?'writePending':targetCount?'writeNotQueued':scanState||'scanNotStarted');
-      result.syncIssue={reason,targetCount,planDates,...(different?{registryDischarge:patient.registryDischarge}:{}),...(validIsoDate(scan?.planAdmission)&&targetCount?{planAdmission:scan.planAdmission}:{}),...(suggestion?{suggestion}:{}),...(manual&&live?.monthSuggestion?{confirmedDate:result.discharge,originalDate:live.monthSuggestion.original}:{}),...(['currentFolderAdmissionMismatch','admissionMismatch'].includes(reason)&&validIsoDate(scan?.foundAdmission)?{foundAdmission:scan.foundAdmission,registryAdmission:patient.episode}:{}),checkedAt:failure?.checkedAt|| (scan?.checkedAt?new Date(scan.checkedAt).toISOString():null),checking:diskRead?.syncState?.(id)==='checking'||reason==='scanRunning',retryable:Boolean(diskRead?.diagnostics().enabled),canConfirm:Boolean(suggestion&&result.editable)};
+      result.syncIssue={reason,targetCount,planDates,...(validIsoDate(scan?.planAdmission)&&targetCount?{planAdmission:scan.planAdmission}:{}),...(suggestion?{suggestion}:{}),...(manual&&live?.monthSuggestion?{confirmedDate:result.discharge,originalDate:live.monthSuggestion.original}:{}),...(['currentFolderAdmissionMismatch','admissionMismatch'].includes(reason)&&validIsoDate(scan?.foundAdmission)?{foundAdmission:scan.foundAdmission,registryAdmission:patient.episode}:{}),checkedAt:failure?.checkedAt|| (scan?.checkedAt?new Date(scan.checkedAt).toISOString():null),checking:diskRead?.syncState?.(id)==='checking'||reason==='scanRunning',retryable:Boolean(diskRead?.diagnostics().enabled),canConfirm:Boolean(suggestion&&result.editable)};
     }
     return result;
   }

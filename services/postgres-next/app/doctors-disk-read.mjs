@@ -82,16 +82,32 @@ function similarSurname(original,expected){
     (!original[2]||!expected[2]||original[2]===expected[2])&&
     (original[0]===expected[0]||oneEdit(original[0],expected[0]));
 }
-function corroboratedSurnameTypo({documentName,patient,patients,folderName,fileName}){
+function corroboratedSurnameTypo({documentName,patient,patients,folder,file,companions}){
   const original=singleName(documentName),expected=singleName(patient.childName);
-  if(!similarSurname(original,expected)||original[0]===expected[0])return false;
-  const folder=singleName(folderName);
-  if(!folder||folder[0]!==expected[0]||folder[1]!==expected[1]||
-    folder[2]&&expected[2]&&folder[2]!==expected[2])return false;
-  const fileWords=fullName(fileName).match(/\p{L}+(?:-\p{L}+)*/gu)||[];
-  if(!fileWords.includes(expected[0])||!fileWords.includes(expected[1]))return false;
-  return !patients.some(other=>other.id!==patient.id&&doctorNameOptions(other.childName).some(
-    words=>similarSurname(original,words)||similarSurname(expected,words)));
+  if(!similarSurname(original,expected)||original[0]===expected[0])return null;
+  if(patients.some(other=>other.id!==patient.id&&doctorNameOptions(other.childName).some(
+    words=>similarSurname(original,words)||similarSurname(expected,words))))return null;
+  const folderParts=singleName(folder.name);
+  if(!folderParts||folderParts[1]!==expected[1]||
+    folderParts[2]&&expected[2]&&folderParts[2]!==expected[2])return null;
+  const wordsOf=name=>fullName(name).match(/\p{L}+(?:-\p{L}+)*/gu)||[];
+  const filename=wordsOf(file.name);
+  if(!filename.includes(expected[1]))return null;
+  if(folderParts[0]===expected[0]&&filename.includes(expected[0])&&!filename.includes(original[0]))return [];
+
+  // A local spelling error may have propagated into the folder and workbook name.
+  // Require two distinct companion documents in that folder with the registry spelling.
+  if(folderParts[0]!==original[0]||!filename.includes(original[0])||filename.includes(expected[0]))return null;
+  const references=new Map();
+  for(const item of companions){
+    if(item.type!=='file'||!directDiskChild(folder.path,item)||excludedPlanSegment(item.name)||
+      !/\.docx$/iu.test(item.name)||item.name.startsWith('~$'))continue;
+    const words=wordsOf(item.name);
+    const version=diskVersion(item);
+    if(version&&words.includes(expected[0])&&words.includes(expected[1])&&!words.includes(original[0]))
+      references.set(version,{path:item.path,version});
+  }
+  return references.size>=2?[...references.values()].slice(0,2):null;
 }
 export function planIdentityHint(documentName,options){
   const hints=new Set();
@@ -395,10 +411,11 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
                 // Corroborate a one-letter discrepancy for reading only. A
                 // spelling hypothesis must never authorize a file update.
                 const days=(Date.parse(d.discharge)-Date.parse(d.admission))/86400000;
-                if(!owners.length&&!folder.root&&d.discharge===p.registryDischarge&&days>=0&&days<=90&&
-                  corroboratedSurnameTypo({documentName:d.patient,patient:p,patients,folderName:folder.name,fileName:file.name})){
-                  surnamePlans.push(plan);
-                  continue;
+                if(!owners.length&&!folder.root&&d.discharge===p.registryDischarge&&days>=0&&days<=90){
+                  const references=corroboratedSurnameTypo({
+                    documentName:d.patient,patient:p,patients,folder,file,companions:folderCache.get(folder.path)||[]
+                  });
+                  if(references){surnamePlans.push({...plan,references});continue;}
                 }
                 reportMismatch(owners,matchedFolder);
                 if(!owners.length&&matchedFolder){

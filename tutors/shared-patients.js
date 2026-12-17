@@ -255,7 +255,9 @@
     const tools=node('div','patient-card-actions');
     heading.append(node('h3','medsi-roster-line-name',name),tools);
     identity.append(heading);
-    const source=patient.yearAdjusted?'Год поступления уточнён по занятиям и дате выписки. Исходные данные не изменены.':dischargeSources[patient.dischargeSource];
+    const source=patient.yearAdjusted?'Год поступления уточнён по занятиям и дате выписки. Исходные данные не изменены.':
+      patient.dischargeOnlyInRegistry?'Взято из Google Таблицы. В проверенном файле указана только дата поступления.':
+      dischargeSources[patient.dischargeSource];
     const issue=canDiagnose&&!patient.hidden?patient.syncIssue:null;
     const syncPanel=issue?node('div','patient-sync-panel hidden'):null;
     if(source||issue)tools.append(patientSource(source||'Источник даты пока не подтверждён',issue,patient,syncPanel));

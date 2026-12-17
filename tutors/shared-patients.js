@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const markup="<section id=\"screenPatients\" class=\"medsi-tutor-reports hidden\" aria-labelledby=\"patientTitle\" tabindex=\"-1\">\n    <div class=\"medsi-reports-shell patient-shell\">\n      <header class=\"medsi-reports-header patient-header\">\n        <button id=\"patientBack\" class=\"medsi-reports-back\" type=\"button\" data-home aria-label=\"В меню\">←</button>\n        <h2 id=\"patientTitle\">Список пациентов</h2>\n        <button id=\"refreshPatients\" class=\"medsi-reports-refresh\" type=\"button\" aria-label=\"Обновить список\">↻</button>\n      </header>\n      <div class=\"patient-list-meta\">\n        <p id=\"patientCount\" role=\"status\"></p>\n        <button id=\"patientHiddenToggle\" class=\"patient-visibility hidden\" type=\"button\"></button>\n      </div>\n      <div class=\"patient-search\">\n        <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 4 4\"/></svg>\n        <input id=\"patientSearch\" type=\"search\" placeholder=\"Поиск пациента\" aria-label=\"Поиск пациентов\">\n      </div>\n      <p id=\"patientError\" class=\"medsi-reports-feedback hidden\" role=\"alert\"></p>\n      <ul id=\"patientList\" class=\"medsi-reports-content\" aria-label=\"Пациенты\"></ul>\n    </div>\n  </section>";
-  function mount({request,canEdit=false,canDiagnose=false,onBack,onSnapshot}){
+  function mount({request,canEdit=false,canDiagnose=false,confirmEeg=false,onBack,onSnapshot}){
     if(!document.getElementById('screenPatients')){
       const fragment=document.createElement('template');fragment.innerHTML=markup;
       document.body.append(fragment.content);
@@ -24,6 +24,8 @@
 
   let patients=[],listing=null,renderedDay='',showHidden=false,loaded=false;
   const openPsychology=new Set();
+  let eegConfirmed=false;
+  const eegPending=new Set();
   const parentLabel=parent=>[parent.parentName,parent.relationship].filter(Boolean).join(' · ')||'Родитель';
 
   function patientDate(label,value){
@@ -216,14 +218,25 @@
       if(item.planned!=null)return 'План '+item.planned;
       return '';
     }
+    function serviceProgress(item){
+      const valid=!item.needsReview&&Number.isFinite(item.done)&&Number.isFinite(item.planned)&&item.planned>0&&item.done>=0;
+      const state=valid?(item.done>=item.planned?'yes':'no'):'unknown';
+      const box=node('div','patient-service-meter patient-meter-'+state);
+      const head=node('div','patient-meter-head');
+      head.append(node('span','patient-meter-label',item.label),node('span','patient-meter-value',counts(item)));
+      const track=node('div','patient-meter-track');
+      const fill=node('span','patient-meter-fill');
+      fill.style.width=(valid?Math.min(100,100*item.done/item.planned):0)+'%';
+      track.append(fill);box.append(head,track);
+      return box;
+    }
     const details=node('div','patient-psychology-details');
     for(const group of groups){
       const compact=node('div','patient-psychology-group');
       compact.append(node('span','patient-psychology-provider',group.psychologist));
       const chips=node('div','patient-psychology-chips');
       for(const item of group.items.slice(0,3)){
-        const value=counts(item);
-        const chip=node('span','patient-psychology-chip',item.label+(value?' '+value:''));
+        const chip=serviceProgress(item);
         chip.title=group.psychologist+' · '+item.label+(item.needsReview?' · требуется сверка':item.remaining!=null?' · осталось '+item.remaining:item.done!=null?' · выполнено '+item.done:item.planned!=null?' · запланировано '+item.planned:'');
         chips.append(chip);
       }
@@ -238,6 +251,8 @@
         if(detail)line.append(node('span','patient-psychology-remaining',detail));
         const progress=item.done!=null?'Выполнено '+item.done+(item.planned!=null?' из '+item.planned:''):item.planned!=null?'Запланировано '+item.planned:'';
         if(progress)line.append(node('small','patient-psychology-progress',progress));
+        const meter=serviceProgress(item);
+        line.append(meter.children[1]);
         person.append(line);
       }
       details.append(person);
@@ -285,13 +300,48 @@
     if(Object.hasOwn(patient,'eegPlanned')){
       const planned=patient.eegPlanned===true;
       const eeg=node('div','patient-eeg');
-      const badge=node('span','patient-eeg-badge patient-eeg-'+(planned?'yes':'no'),planned?'ЭЭГ: есть':'ЭЭГ: нет');
+      const head=node('div','patient-meter-head');
+      const badge=node('span','patient-meter-label',patient.eegPlanned==null?'ЭЭГ: нет данных':planned?'ЭЭГ: есть':'ЭЭГ: нет');
+      head.append(badge);
       if(patient.eegPlanned==null){
         const explanation='Назначение ЭЭГ не подтверждено доступным планом.';
         badge.title=explanation;
         badge.setAttribute('aria-description',explanation);
       }
-      eeg.append(badge);
+      eeg.append(head);
+      if(planned){
+        const completed=patient.eegCompleted;
+        const state=completed===true?'yes':completed===false?'no':'unknown';
+        const completion=node('span','patient-meter-value patient-meter-'+state,completed===true?'Выполнено: да':completed===false?'Выполнено: нет':'Выполнено: нет данных');
+        head.append(completion);
+        if(patient.eegEditable){
+          const check=node('button','patient-eeg-check'+(completed===true?' patient-eeg-checked':''),completed===true?'✓':'');
+          check.type='button';check.setAttribute('aria-label',completed===true?'Снять отметку выполнения ЭЭГ':'Отметить ЭЭГ выполненной');
+          check.setAttribute('aria-pressed',String(completed===true));
+          check.disabled=eegPending.has(patient.id);
+          check.onclick=async()=>{
+            if(eegPending.has(patient.id))return;
+            const next=completed!==true;
+            if(next&&confirmEeg&&!eegConfirmed){
+              if(!window.confirm('Вы точно уверены, что ЭЭГ было выполнено?'))return;
+              eegConfirmed=true;
+            }
+            if(!next&&!window.confirm('Снять отметку выполнения ЭЭГ?'))return;
+            eegPending.add(patient.id);check.disabled=true;
+            try{
+              await request('/eeg-completion',{body:{patientId:patient.id,completed:next}});
+              await loadPatients(true);
+            }catch(error){setStatus('patientError',error.message||'Не удалось сохранить отметку ЭЭГ.');}
+            finally{eegPending.delete(patient.id);check.disabled=false;const currentCheck=document.querySelector('[data-eeg-id="'+patient.id+'"]');if(currentCheck)currentCheck.disabled=false;}
+          };
+          check.dataset.eegId=patient.id;
+          head.append(check);
+        }
+        const track=node('div','patient-meter-track patient-meter-'+state);
+        const fill=node('span','patient-meter-fill');
+        fill.style.width=completed===true?'100%':'0%';
+        track.append(fill);eeg.append(track);
+      }
       row.append(eeg);
     }
     const psychology=psychologyStrip(patient);if(psychology)row.append(psychology);

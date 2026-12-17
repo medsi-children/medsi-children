@@ -185,8 +185,22 @@ details.patient-psychology[open] .patient-psychology-chevron {transform:rotate(2
 .patient-psychology-remaining {font-size:11px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
 .patient-psychology-progress {grid-column:1/-1;font-size:11px;opacity:.72;font-variant-numeric:tabular-nums}
 
-.patient-eeg {display:flex;min-width:0}
-.patient-eeg-badge {display:inline-flex;align-items:center;gap:6px;border:1px solid transparent;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:700;line-height:1.3}
-.patient-eeg-badge::before {content:"";width:6px;height:6px;flex:none;border-radius:50%;background:currentColor}
-.patient-eeg-yes {color:#12603b;background:#dcfce8;border-color:#a6dfbc}
-.patient-eeg-no {color:#972d37;background:#ffe9eb;border-color:#f5b9bf}
+.patient-eeg {display:grid;gap:4px;min-width:0;font-size:12px}
+.patient-meter-head {display:flex;justify-content:space-between;align-items:baseline;gap:6px;min-width:0}
+.patient-meter-label {font-weight:650;overflow-wrap:anywhere}
+.patient-meter-value {font-variant-numeric:tabular-nums;font-weight:650}
+.patient-meter-track {height:4px;border-radius:999px;background:color-mix(in srgb,currentColor 12%,transparent);overflow:hidden;grid-column:1/-1}
+.patient-meter-fill {display:block;height:100%;border-radius:inherit;background:var(--patient-meter-color, currentColor)}
+.patient-meter-yes {--patient-meter-color:#16834b}
+.patient-meter-no {--patient-meter-color:#d14343}
+.patient-meter-unknown {--patient-meter-color:currentColor}
+.patient-meter-value,.patient-service-meter .patient-meter-value {color:var(--patient-meter-color,currentColor)}
+.patient-service-meter {display:grid;gap:3px;min-width:0;font-size:11px}
+.patient-psychology-group {display:grid;gap:4px}
+.patient-psychology-chips {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px}
+
+.patient-eeg-check {width:32px;height:32px;flex:none;border:1.5px solid #cbd5e1;border-radius:50%;background:#fff;color:#16834b;font-size:21px;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0}
+.patient-eeg-checked {color:#16834b;border-color:#86c9a6;background:#fff}
+.patient-eeg-check:focus-visible {outline:2px solid #16834b;outline-offset:3px}
+.patient-eeg-check:disabled {opacity:.5;cursor:wait}
+.patient-eeg .patient-meter-label {margin-right:auto}

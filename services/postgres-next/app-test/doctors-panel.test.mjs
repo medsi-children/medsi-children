@@ -235,7 +235,7 @@ test('doctor routes require authorization; doctor cookie cannot publish psychoth
   const [administratorCard]=(await (await fetch(base+'/patients',{headers:adminHeaders})).json()).patients;
   assert.equal(administratorCard.syncIssue.reason,'noPlan');
   assert.equal(administratorCard.eegPlanned,false);
-  for(const [token,expected] of [['synthetic-doctor',{id:'synthetic',eegPlanned:false}],['synthetic-psychologist',{id:'synthetic'}]]){
+  for(const [token,expected] of [['synthetic-doctor',{id:'synthetic',eegPlanned:false,eegCompleted:null,eegEditable:false}],['synthetic-psychologist',{id:'synthetic'}]]){
     const response=await fetch(base+'/patients',{headers:{'X-Medsi-Chat-Session':token}});
     assert.deepEqual((await response.json()).patients,[expected]);
   }
@@ -1132,7 +1132,7 @@ test('educator shortcut is authenticated separately and exposes only read-only v
   assert.deepEqual(listCalls,[{refresh:true,includeHidden:false}]);
   assert.deepEqual((await response.json()).patients,[{
     id:'fixture-a',childName:'Test Patient',parents:[],admission:'2026-11-01',discharge:'2026-11-30',
-    dischargeSource:'doctor',eegPlanned:true,editable:false,hideable:false
+    dischargeSource:'doctor',eegPlanned:true,eegCompleted:null,eegEditable:true,editable:false,hideable:false
   }]);
   for(const endpoint of ['/session','/patients','/reports','/diagnostics','/parent-directory','/phones'])
     assert.equal((await fetch(base+endpoint,{headers})).status,401);
@@ -1973,4 +1973,20 @@ test('a personalized example with the current admission can supply EEG without a
   assert.equal(matched.reason,'sampleDischargeMissing');
   bytes=eegBook('<c r="D15"><v>1</v></c>',{discharge:'2032-05-21'});
   assert.equal((await scan()).eegPlanned,null);
+});
+
+test('manual EEG completion accepts verified clinical staff and educators only',async t=>{
+  const writes=[];
+  const services={sessions:{verifyWorker:async token=>['doctor','administrator','educator','psychologist'].includes(token)?{role:token}:null},doctorsRoster:{setEegCompleted:async(id,completed,role)=>{writes.push({id,completed,role});return {ok:true,eegCompleted:completed};}}};
+  const app=express();app.use(createDoctorsRouter(services,{NEXT_SESSION_SECRET:'synthetic-secret'}));
+  const server=app.listen(0,'127.0.0.1');t.after(()=>new Promise(resolve=>server.close(resolve)));await once(server,'listening');
+  const base='http://127.0.0.1:'+server.address().port;
+  const mark=(path,role,completed=true)=>fetch(base+path,{method:'POST',headers:{'content-type':'application/json','X-Medsi-Chat-Session':role},body:JSON.stringify({patientId:'synthetic',completed})});
+  for(const role of ['doctor','administrator'])assert.equal((await mark('/eeg-completion',role)).status,200);
+  assert.equal((await mark('/educator-eeg-completion','educator')).status,200);
+  assert.equal((await mark('/educator-eeg-completion','educator',false)).status,200);
+  assert.equal((await mark('/eeg-completion','psychologist')).status,403);
+  assert.equal((await mark('/educator-eeg-completion','doctor')).status,401);
+  assert.equal((await mark('/educator-eeg-completion','parent')).status,401);
+  assert.deepEqual(writes.map(x=>[x.role,x.completed]),[['doctor',true],['administrator',true],['educator',true],['educator',false]]);
 });

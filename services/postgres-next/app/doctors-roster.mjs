@@ -10,6 +10,34 @@ export function fullName(value) {
     .replace(/ё/g,'е').trim().replace(/\s+/gu,' ');
 }
 
+// Match only a full first name and surname. One surname edit is allowed
+// for longer surnames; never resolve competing candidates automatically.
+export function deletionNameMatch(first,surname,name){
+  first=fullName(first);surname=fullName(surname);
+  if(!/^[\p{L}-]{2,80}$/u.test(first)||!/^[\p{L}-]{2,80}$/u.test(surname))return false;
+  const parts=fullName(name).split(' ');
+  if(parts.length<2)return false;
+  const close=(a,b)=>{
+    if(a===b)return true;
+    if(Math.min(a.length,b.length)<5||Math.abs(a.length-b.length)>1)return false;
+    if(a.length===b.length){
+      const diff=[...a].map((x,i)=>x===b[i]?-1:i).filter(i=>i>=0);
+      return diff.length===1||(diff.length===2&&diff[1]===diff[0]+1&&a[diff[0]]===b[diff[1]]&&a[diff[1]]===b[diff[0]]);
+    }
+    const [short,long]=a.length<b.length?[a,b]:[b,a];
+    return [...long].some((_,i)=>long.slice(0,i)+long.slice(i+1)===short);
+  };
+  return (parts[0]===first&&close(surname,parts[1]))||(parts[1]===first&&close(surname,parts[0]));
+}
+export function uniqueDeletedPatient(child,patients,others,cutoff){
+  const matches=patients.filter(p=>deletionNameMatch(child.registered_first_name,child.surname,p.childName));
+  if(matches.length!==1)return null;
+  const p=matches[0];
+  if(!p.episode||p.episode>cutoff)return null;
+  if(others.some(other=>deletionNameMatch(other.registered_first_name,other.surname,p.childName)))return null;
+  return p.id;
+}
+
 export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} = {}) {
   const excluded = new Set(String(env.DOCTORS_EXCLUDED_PHONES || '').split(/[,;\n]+/).map(normalizePhone).filter(Boolean));
   const ref = key => createHmac('sha256', env.NEXT_SESSION_SECRET).update('doctor-patient:'+key).digest('base64url');
@@ -77,6 +105,20 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
     return {ok:true};
   }
 
+  // Resolve the current registry episode before deletion, then persist only
+  // its opaque ID in the same transaction as the final guardian removal.
+  async function deletionSnapshot(){
+    if(!greenwood?.configured)return [];
+    try{return await current({fresh:true});}catch{return [];}
+  }
+  async function hideDeletedChild(tx,child,others,snapshot,timestamp){
+    const cutoff=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(timestamp));
+    const id=uniqueDeletedPatient(child,snapshot,others,cutoff);
+    if(!id)return false;
+    await tx`CREATE TABLE IF NOT EXISTS doctor_hidden_patients (patient_id text PRIMARY KEY, hidden_at timestamptz NOT NULL DEFAULT now())`;
+    await tx`INSERT INTO doctor_hidden_patients(patient_id) VALUES(${id}) ON CONFLICT DO NOTHING`;
+    return true;
+  }
   let eegSchema;
   const prepareEeg=()=>eegSchema||=(sql`CREATE TABLE IF NOT EXISTS doctor_eeg_completion (
     patient_id text PRIMARY KEY, completed boolean NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), actor_role text NOT NULL)`
@@ -135,5 +177,5 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
     }
     return resultRows;
   }
-  return {list,listBot,current,setHidden,setEegCompleted};
+  return {list,listBot,current,setHidden,setEegCompleted,deletionSnapshot,hideDeletedChild};
 }

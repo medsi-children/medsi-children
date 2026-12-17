@@ -1,5 +1,5 @@
 import {createDoctorsDisk,validDiskRoot,directDiskChild,diskVersion,verifyDiskBytes,isPlan,MAX_PLAN_SUBFOLDER_DEPTH,excludedPlanSegment} from './doctors-disk.mjs';
-import {readPlanDates,repairPlanPeriod,validIsoDate,suggestDischargeMonth} from './doctors-xlsx.mjs';
+import {readPlanClinicalSummary,repairPlanPeriod,validIsoDate,suggestDischargeMonth} from './doctors-xlsx.mjs';
 import {doctorNameOptions,createDoctorNameMatcher,folderSurnameOptions} from './doctors-names.mjs';
 import {fullName} from './doctors-roster.mjs';
 import {createDoctorsDiskSnapshot,doctorRosterKey} from './doctors-disk-snapshot.mjs';
@@ -140,13 +140,8 @@ export function candidateFolder(name,options,matcher){
 // Never invent a discharge from a single admission date, and never pick
 // the largest date merely because it is largest. Resolve duplicates by
 // document class, then the full Disk timestamp or the date in the filename.
-export function chooseReadOnlyPlan(plans){
-  const dated=plans.filter(p=>validIsoDate(p.discharge)&&p.discharge>=p.admission);
-  if(!dated.length)return {status:plans.length?'noDischarge':'noCurrentPlan',discharge:null};
-  // Determine the current version before trusting a discharge. A newly
-  // cleared final plan must not silently resurrect an old preliminary date.
-  // Reversed ranges follow the separate confirmed month-repair path.
-  const candidates=plans.filter(p=>!p.discharge||validIsoDate(p.discharge)&&p.discharge>=p.admission);
+function currentPlanVersions(candidates){
+  if(!candidates.length)return [];
   const priority=Math.max(...candidates.map(p=>p.rank));
   let top=candidates.filter(p=>p.rank===priority);
   // Compare creation times only when every candidate exposes one.
@@ -161,6 +156,25 @@ export function chooseReadOnlyPlan(plans){
     const latest=top.map(p=>p.nameDate).sort().at(-1);
     top=top.filter(p=>p.nameDate===latest);
   }
+  return top;
+}
+function planEegConsensus(plans){
+  const values=plans.map(plan=>plan.eegPlanned);
+  return values.length&&typeof values[0]==='boolean'&&values.every(value=>value===values[0])?values[0]:null;
+}
+export function choosePlanEeg(plans,episode){
+  return planEegConsensus(currentPlanVersions(plans.filter(plan=>plan.admission===episode&&
+    (!plan.discharge||validIsoDate(plan.discharge)&&plan.discharge>=episode))));
+}
+export function chooseReadOnlyPlan(plans){
+  const dated=plans.filter(p=>validIsoDate(p.discharge)&&p.discharge>=p.admission);
+  if(!dated.length)return {status:plans.length?'noDischarge':'noCurrentPlan',discharge:null};
+  // Determine the current version before trusting a discharge. A newly
+  // cleared final plan must not silently resurrect an old preliminary date.
+  // Reversed ranges follow the separate confirmed month-repair path.
+  const candidates=plans.filter(p=>!p.discharge||validIsoDate(p.discharge)&&p.discharge>=p.admission);
+  const top=currentPlanVersions(candidates);
+  const priority=top[0].rank;
   if(top.some(p=>!p.discharge))return {status:'conflict',discharge:null};
   const dates=new Set(top.map(p=>p.discharge));
   if(dates.size!==1)return {status:'conflict',discharge:null};
@@ -365,7 +379,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
                 try{
                   const bytes=scannedBytes=await source.download(file.path);
                   if(diskVersion(await source.stat(file.path))!==version||!verifyDiskBytes(bytes,version))throw Error('hash');
-                  try{parsed={version,dates:readPlanDates(bytes,{allowReversed:true})};}
+                  try{parsed={version,dates:readPlanClinicalSummary(bytes,{allowReversed:true})};}
                   catch(error){parsed={version,invalid:true,reason:parseReasons.includes(error?.planCode)?error.planCode:'invalidPlan'};}
                 }catch(error){increment(patientCounts,'fileRead');increment(patientCounts,diskFailureReason(error));incomplete=true;continue;}
               }
@@ -449,6 +463,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
             if(evidence)autoRepair={target:periodTypos[0],evidence,owns:exactOwner};
           }
           let confirmedSample=false,sampleReview=null;
+          const agreeingSamples=[];
           if(!plans.length&&!periodTypos.length&&!near.length&&!datedAdmissions.size&&!incomplete&&
             !patientCounts.patientMismatch&&!patientCounts.ambiguousIdentity&&!strongUnverified&&
             samplePlans.length>0&&samplePlans.length<=8&&validIsoDate(p.registryDischarge)&&p.registryDischarge>=p.episode){
@@ -460,9 +475,9 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
                 if(!version){conflict=true;reviews.add('sampleUnreadable');break;}
                 const bytes=await source.download(file.path);
                 if(!verifyDiskBytes(bytes,version)||diskVersion(await source.stat(file.path))!==version){conflict=true;reviews.add('sampleUnreadable');break;}
-                const row=readPlanDates(bytes);
+                const row=readPlanClinicalSummary(bytes);
                 if(!exactOwner(row.patient,file.path)){reviews.add('sampleIdentityUnverified');continue;}
-                if(row.admission===p.episode&&row.discharge===p.registryDischarge)agreeing++;
+                if(row.admission===p.episode&&row.discharge===p.registryDischarge){agreeing++;agreeingSamples.push(row);}
                 else{
                   reviews.add(row.admission===p.episode&&!row.discharge?'sampleDischargeMissing':'samplePeriodDiffers');
                   if(row.admission===p.episode)conflict=true;
@@ -494,7 +509,10 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           const expected=suggested.size===1?[...suggested][0]:null;
           const monthSuggestion=expected&&!incomplete&&!near.length&&!monthMismatch.length&&!unverified&&result.status!=='conflict'&&plans.every(t=>!t.discharge||t.discharge<planAdmission||t.discharge===expected)?{original:reversed[0].discharge,date:expected}:null;
           if(periodTypos.length)increment(patientCounts,'periodTypo');
-          result={...result,sampleReview,episodeForCheck:planAdmission,planAdmission,monthSuggestion,targets:plans.map(({path,version,discharge,admission})=>({path,version,discharge,...(admission!==p.episode?{admission}:{})})).sort((a,b)=>a.path.localeCompare(b.path)),
+          const eegPlanned=incomplete||strongUnverified||periodTypos.length||episodeConflict||result.status==='conflict'?null:
+            confirmedSurname?planEegConsensus(surnamePlans):
+            confirmedSample?planEegConsensus(agreeingSamples):choosePlanEeg(plans,p.episode);
+          result={...result,eegPlanned,sampleReview,episodeForCheck:planAdmission,planAdmission,monthSuggestion,targets:plans.map(({path,version,discharge,admission})=>({path,version,discharge,...(admission!==p.episode?{admission}:{})})).sort((a,b)=>a.path.localeCompare(b.path)),
             writeReady:!incomplete&&!near.length&&!episodeConflict&&!periodTypos.length&&!confirmedSample&&!confirmedSurname,unverified,currentFolderParseReason,
             ...(monthMismatch.length&&!plans.length?{foundAdmission:monthMismatch.sort((a,b)=>(Date.parse(b.created)||0)-(Date.parse(a.created)||0)||(Date.parse(b.modified)||0)-(Date.parse(a.modified)||0))[0].admission}:{}),
             ...(near.length&&!plans.length?{foundAdmission:near[0].admission}:{})};
@@ -531,10 +549,10 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
         const checkedAt=now();
         next.set(p.id,{...result,episode:p.episode,checkedAt});
         if(incomplete){
-          if(Object.hasOwn(previous,p.id))display[p.id]=previous[p.id];
-        }else if(result.discharge||result.candidateDischarge||result.writeReady&&result.targets?.length&&validIsoDate(result.planAdmission)){
-          const {status,discharge,candidateDischarge,kind,planAdmission}=result;
-          display[p.id]={status,discharge,candidateDischarge,kind,planAdmission,checkedAt};
+          if(Object.hasOwn(previous,p.id))display[p.id]={...previous[p.id],eegPlanned:null};
+        }else if(typeof result.eegPlanned==='boolean'||result.discharge||result.candidateDischarge||result.writeReady&&result.targets?.length&&validIsoDate(result.planAdmission)){
+          const {status,discharge,candidateDischarge,kind,planAdmission,eegPlanned}=result;
+          display[p.id]={status,discharge,candidateDischarge,kind,planAdmission,eegPlanned,checkedAt};
         }
         // Persist only non-path diagnostic evidence, including a failed/no-plan scan.
         // Presentation fallback never becomes a source of write authorization.

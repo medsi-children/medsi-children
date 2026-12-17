@@ -139,9 +139,10 @@ export function createDoctorsRouter(services, env) {
   router.get('/diagnostics',run(()=>({ok:true,sync:services.doctorsPlans?.diagnostics()||null})));
   router.get('/patients',run(async(req)=>({ok:true,
     patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:req.query.includeHidden==='1',includeSyncDiagnostics:req.staffRole==='administrator'})).map(patient=>{
-      const {psychologySessions,psychologists,psychologyStatus,...base}=patient;
+      const {eegPlanned,psychologySessions,psychologists,psychologyStatus,...base}=patient;
       const {syncIssue,diskWriteStatus,...visible}=base;
-      const row=req.staffRole==='administrator'?base:visible;
+      const row=req.staffRole==='doctor'&&req.canReadPsychologyCounts===true?
+        {...visible,eegPlanned:eegPlanned??null}:req.staffRole==='administrator'?base:visible;
       return req.canReadPsychologyCounts===true&&Array.isArray(psychologySessions)?{...row,psychologySessions,...(psychologyStatus?{psychologyStatus}:{})}:row;
     })
   })));

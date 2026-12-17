@@ -13,14 +13,14 @@ import {calendarDate,validateWardEvent,wardEventOccurrence,createWardCalendar,va
 import {createSessionService,signCompatibleWorkerSession} from '../app/session-auth.mjs';
 import {createDoctorsPlans,selectCurrentPlans} from '../app/doctors-plans.mjs';
 import {createDoctorsLocalDates} from '../app/doctors-local-dates.mjs';
-import {createDoctorsDiskRead,candidateFolder,planIdentityHint,candidateRootPlan,chooseReadOnlyPlan,nearAdmission,collectNestedPlans} from '../app/doctors-disk-read.mjs';
+import {createDoctorsDiskRead,candidateFolder,planIdentityHint,candidateRootPlan,choosePlanEeg,chooseReadOnlyPlan,nearAdmission,collectNestedPlans} from '../app/doctors-disk-read.mjs';
 import {smartWritePolicy,repairableDischarge} from '../app/doctors-smart-write.mjs';
 import {prepareDoctorWriteGeneration} from '../app/doctors-write-generation.mjs';
 import {doctorNameParts,doctorNameOptions,createDoctorNameMatcher,resolveDoctorFolder,folderSurnameOptions} from '../app/doctors-names.mjs';
 import {createDoctorsDisk,DOCTORS_TEST_ROOT,directDiskChild,validDiskRoot,diskVersion,verifyDiskBytes,testDiskWriteEnabled,diskWritePolicy,allowedPlanWritePath,allowedSmartPlanWritePath,MAX_PLAN_SUBFOLDER_DEPTH} from '../app/doctors-disk.mjs';
 import {createGreenwoodSource,decodeGreenwood} from '../app/doctors-greenwood.mjs';
 import {createDoctorsRoster} from '../app/doctors-roster.mjs';
-import {readPlanDates,repairPlanPeriod,repairPlanSurname,updatePlanDischarge,suggestDischargeMonth} from '../app/doctors-xlsx.mjs';
+import {readPlanDates,readPlanClinicalSummary,repairPlanPeriod,repairPlanSurname,updatePlanDischarge,suggestDischargeMonth} from '../app/doctors-xlsx.mjs';
 import {probeDoctorsDisk} from '../../../scripts/probe-doctors-disk.mjs';
 
 const MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -211,7 +211,7 @@ test('Greenwood contacts require explicit episode-specific verified links',async
 });
 test('doctor routes require authorization; doctor cookie cannot publish psychotherapy',async t=>{
   const calls=[];
-  const service={sessions:{verifyWorker:async token=>token==='synthetic-psychologist'?{role:'psychologist'}:token==='synthetic-admin'?{role:'administrator'}:null},doctorsRoster:{list:async()=>[{id:'synthetic',diskWriteStatus:'needsReview',syncIssue:{reason:'noPlan'}}]},reports:{submit:async opts=>calls.push(opts)},
+  const service={sessions:{verifyWorker:async token=>token==='synthetic-psychologist'?{role:'psychologist'}:token==='synthetic-admin'?{role:'administrator'}:token==='synthetic-doctor'?{role:'doctor'}:null},doctorsRoster:{list:async()=>[{id:'synthetic',eegPlanned:false,diskWriteStatus:'needsReview',syncIssue:{reason:'noPlan'}}]},reports:{submit:async opts=>calls.push(opts)},
     doctorsPlans:{diagnostics:()=>({mode:'read-only',counters:{patients:0}}),retry:async id=>({ok:true,id}),confirmSuggestion:async(id,date,revision)=>({ok:true,id,date,revision})}};
   const app=express();
   app.use('/doctors/api',createDoctorsRouter(service,{NEXT_TUTOR_LOGIN:'test',NEXT_TUTOR_PASSWORD:'test-pass',
@@ -232,7 +232,13 @@ test('doctor routes require authorization; doctor cookie cannot publish psychoth
   assert.equal(patientResponse.headers.get('cache-control'),'no-store');
   assert.deepEqual((await patientResponse.json()).patients,[{id:'synthetic'}]);
   const adminHeaders={'X-Medsi-Chat-Session':'synthetic-admin','content-type':'application/json'};
-  assert.equal((await (await fetch(base+'/patients',{headers:adminHeaders})).json()).patients[0].syncIssue.reason,'noPlan');
+  const [administratorCard]=(await (await fetch(base+'/patients',{headers:adminHeaders})).json()).patients;
+  assert.equal(administratorCard.syncIssue.reason,'noPlan');
+  assert.equal(Object.hasOwn(administratorCard,'eegPlanned'),false);
+  for(const [token,expected] of [['synthetic-doctor',{id:'synthetic',eegPlanned:false}],['synthetic-psychologist',{id:'synthetic'}]]){
+    const response=await fetch(base+'/patients',{headers:{'X-Medsi-Chat-Session':token}});
+    assert.deepEqual((await response.json()).patients,[expected]);
+  }
   assert.equal((await fetch(base+'/discharge-retry',{method:'POST',headers:{cookie,'content-type':'application/json'},body:'{}'})).status,403);
   assert.equal((await fetch(base+'/discharge-retry',{method:'POST',headers:adminHeaders,body:JSON.stringify({patientId:'synthetic'})})).status,200);
   const proposal={patientId:'synthetic',date:'2026-12-06',revision:'synthetic-revision'};
@@ -1886,4 +1892,58 @@ test('a surname typo repeated in the folder and workbook needs two distinct comp
   const confirmed=await run([intake,release]);
   assert.equal(confirmed.kind,'surnameCorroborated');
   assert.deepEqual(confirmed.targets,[]);
+});
+
+function eegBook(quantity,{header=true,label='3. Электроэнцефалография',discharge='2032-05-20'}={}){
+  const bytes=book('04.05.2032'+(discharge?' — '+discharge:''));
+  const text=(ref,value)=>`<c r="${ref}" t="inlineStr"><is><t>${value}</t></is></c>`;
+  return modifySyntheticBook(bytes,xml=>xml.replace('</sheetData>',
+    '<row r="8">'+text('B8','Программы и услуги')+(header?text('D8','Количество услуг'):'')+'</row>'+
+    '<row r="15">'+text('B15',label)+'<c r="C15"><v>6000</v></c>'+
+    (quantity??'')+'<c r="F15"><f>C15*D15</f><v>6000</v></c></row>'+
+    '<row r="81">'+text('B81','Комплекс диагностики (в том числе ЭЭГ)')+'<c r="D81"><v>1</v></c></row></sheetData>')
+    .replace('</mergeCells>','<mergeCell ref="D8:E8"/><mergeCell ref="D15:E15"/></mergeCells>')).toBuffer();
+}
+
+test('EEG reads only the explicit service quantity, including a merged cell and an empty row',()=>{
+  const read=(q,opts)=>readPlanClinicalSummary(eegBook(q,opts)).eegPlanned;
+  assert.equal(read('<c r="D15"><v>1</v></c>'),true);
+  assert.equal(read('<c r="D15"><v>0</v></c>'),false);
+  assert.equal(read(''),false);
+  assert.equal(read('<c r="D15" t="inlineStr"><is><t>ЭЭГ</t></is></c>'),null);
+  assert.equal(read('<c r="D15"><f>A1</f><v>1</v></c>'),null);
+  assert.equal(read('<c r="D15"><v>1</v></c><c r="E15"><v>0</v></c>'),null);
+  assert.equal(read('<c r="D15"><v>1</v></c>',{header:false}),null);
+  assert.equal(read('<c r="D15"><v>1</v></c>',{label:'Комплекс с ЭЭГ'}),null);
+  assert.equal(read(null,{label:'ЭЭГ',discharge:null}),false);
+});
+
+test('EEG follows the current verified plan, with no guess for coincident conflicting copies',()=>{
+  const episode='2032-05-04',base={admission:episode,rank:2,discharge:null};
+  const no={...base,eegPlanned:false},yes={...base,eegPlanned:true};
+  assert.equal(choosePlanEeg([no],episode),false);
+  assert.equal(choosePlanEeg([yes,no],episode),null);
+  assert.equal(choosePlanEeg([yes,{...no,rank:3}],episode),false);
+  assert.equal(choosePlanEeg([{...yes,admission:'2032-05-05'}],episode),null);
+  assert.equal(choosePlanEeg([yes,{...base,eegPlanned:null}],episode),null);
+});
+
+test('EEG from a matched Disk plan without a discharge persists in the display snapshot',async()=>{
+  const root='disk:/',folder=root+'Тестов Пациент',path=folder+'/План.xlsx',episode='2032-05-04';
+  const patient={id:'synthetic',childName:'Тестов Пациент',episode,registry:true};
+  const bytes=eegBook('<c r="D15"><v>1</v></c>',{discharge:null});
+  const file={type:'file',path,name:'План.xlsx',sha256:hash(bytes)};
+  let unavailable=false,now=Date.now();
+  const disk={list:async name=>name===root?[{type:'dir',name:'Тестов Пациент',path:folder}]:unavailable?Promise.reject(Error()):[file],
+    stat:async()=>file,download:async()=>bytes};
+  const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[patient],now:()=>now});
+  try{
+    await scanner.start();
+    assert.equal(scanner.get(patient.id,episode).eegPlanned,true);
+    assert.equal((await scanner.readDisplay([patient])).dates.get(patient.id).eegPlanned,true);
+    unavailable=true;
+    now++;
+    await scanner.start();
+    assert.equal((await scanner.readDisplay([patient])).dates.get(patient.id).eegPlanned,null);
+  }finally{scanner.stop();}
 });

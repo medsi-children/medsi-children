@@ -111,26 +111,61 @@ const identityLabel=/^(?:Ф\.?\s*И\.?\s*О\.?\s*(?:пациента|реб[её
 const rangeLabel=/^(?:Период пребывания в стационаре|Сроки госпитализации|Дата\s*,\s*время|Дата и время|Дата\s*\/\s*время|Дата\s+и\s+время\s+госпитализации|Период госпитализации|Срок госпитализации|Даты госпитализации|Дата поступления\s*[-–—/]\s*(?:дата\s*)?выписки)$/iu;
 const admissionLabel=/^Дата\s+(?:поступления(?: в стационар)?|госпитализации)(?:\s*[,;]\s*время)?$/iu;
 const dischargeLabel=/^(?:Планируемая\s+дата\s+выписки|Дата\s+(?:планируемой\s+)?выписки|Предполагаемая\s+дата\s+выписки)$/iu;
-function inspect(bytes,{allowReversed=false,repair=null}={}) {
+// Extract only the quantity on the dedicated EEG service row. The price,
+// total and descriptions of larger packages cannot establish a reservation.
+function readEegQuantity(document,cells,value){
+  const service=/^(?:\d+\s*[.)]\s*)?(?:электроэнцефалография(?:\s*\(ээг\))?|ээг)\s*[.]?$/iu;
+  const quantity=/^(?:количество|кол[.\s-]*во)\s+услуг(?:\s*\(шт\.?\))?$/iu;
+  const services=cells.filter(cell=>!list(cell,'f').length&&service.test(labelText(value(cell))));
+  if(services.length!==1)return null;
+  const position=cellAddress(services[0].getAttribute('r'));
+  if(!position)return null;
+  const headers=cells.flatMap(cell=>{
+    if(list(cell,'f').length||!quantity.test(labelText(value(cell))))return [];
+    const address=cellAddress(cell.getAttribute('r'));
+    return address&&address.row<position.row&&address.column>position.column?[address]:[];
+  }).sort((a,b)=>b.row-a.row);
+  const first=headers[0];
+  if(!first||headers[1]?.row===first.row)return null;
+  const merges=list(document,'mergeCell').map(node=>node.getAttribute('ref').split(':').map(cellAddress))
+    .filter(([start,end])=>start&&end&&first.row>=start.row&&first.row<=end.row&&
+      first.column>=start.column&&first.column<=end.column);
+  if(merges.length>1||merges.some(([start,end])=>start.row!==first.row||start.column!==first.column||end.row>=position.row))return null;
+  const right=merges[0]?.[1].column??first.column;
+  const entries=[];
+  for(const cell of cells){
+    const a=cellAddress(cell.getAttribute('r'));
+    if(!a||a.row!==position.row||a.column<first.column||a.column>right)continue;
+    if(list(cell,'f').length||['e','b','d'].includes(cell.getAttribute('t')))return null;
+    const raw=value(cell).trim();
+    if(raw)entries.push(raw);
+  }
+  if(!entries.length)return false;
+  if(entries.length!==1||!/^\d+(?:[.,]0+)?$/u.test(entries[0]))return null;
+  const number=Number(entries[0].replace(',','.'));
+  return Number.isSafeInteger(number)?number>0:null;
+}
+
+function inspect(bytes,{allowReversed=false,repair=null,includeEeg=false}={}) {
   if (bytes.length > 16 * 1024 * 1024) throw new Error('Oversized XLSX');
   const zip = new AdmZip(bytes);
   const workbook = readXml(zip, 'xl/workbook.xml');
   const allSheets=list(workbook,'sheet');
   const sheets=allSheets.filter(s=>labelText(s.getAttribute('name')).toLocaleUpperCase('ru')==='ДЕТСКИЙ СТАЦИОНАР');
   if(sheets.length>1)throw planError('ambiguousPlanSheet','Ambiguous plan sheet');
-  if(sheets.length===1)return inspectSheet(zip,workbook,sheets[0],allowReversed,repair);
+  if(sheets.length===1)return inspectSheet(zip,workbook,sheets[0],allowReversed,repair,includeEeg);
   if(repair)return {patient:''};
   // Alternate sheet names: require exactly one sheet with explicit patient and date fields.
   const candidates=[],errors=[];
   for(const sheet of allSheets.slice(0,32)){
-    try{const parsed=inspectSheet(zip,workbook,sheet,allowReversed,repair);if(parsed.patient)candidates.push(parsed);}
+    try{const parsed=inspectSheet(zip,workbook,sheet,allowReversed,repair,includeEeg);if(parsed.patient)candidates.push(parsed);}
     catch(error){errors.push(error);}
   }
   if(candidates.length===1&&allSheets.length<=32)return candidates[0];
   if(candidates.length>1||allSheets.length>32)throw planError('ambiguousPlanSheet','Ambiguous plan sheet');
   throw errors.find(e=>e.planCode&&e.planCode!=='missingPlanFields')||planError('missingPlanFields','Missing plan sheet or fields');
 }
-function inspectSheet(zip,workbook,sheet,allowReversed,repair){
+function inspectSheet(zip,workbook,sheet,allowReversed,repair,includeEeg){
   const id = sheet.getAttributeNS(REL, 'id');
   const relationships = readXml(zip, 'xl/_rels/workbook.xml.rels');
   const link = list(relationships, 'Relationship', PACKAGE).find(r => r.getAttribute('Id') === id);
@@ -195,6 +230,7 @@ function inspectSheet(zip,workbook,sheet,allowReversed,repair){
     return {zip,workbook,document,path,dates:startCorrect&&separate?dischargeCell:cell,
       admission:repair.admission,discharge:repair.discharge,patient:identity,replacement};
   }
+  const eegPlanned=includeEeg?readEegQuantity(document,cells,value):null;
   const readDate=(cell,allowEmpty=false)=>{
     if(!cell)throw planError('missingPlanFields','Missing plan date cell');
     if(list(cell,'f').length)throw planError('formulaPlanDate','Formula plan date cell');
@@ -214,7 +250,7 @@ function inspectSheet(zip,workbook,sheet,allowReversed,repair){
   if(admissionCell&&dischargeCell){
     const first=readDate(admissionCell),last=readDate(dischargeCell,true);
     if(first.discharge||last.discharge||!allowReversed&&last.admission&&last.admission<first.admission)throw planError('unsupportedDateFormat','Invalid separate plan dates');
-    return {zip,workbook,document,path,dates:dischargeCell,match:last.match,admission:first.admission,discharge:last.admission,patient:identity,identityCell:patient,separate:true};
+    return {zip,workbook,document,path,dates:dischargeCell,match:last.match,admission:first.admission,discharge:last.admission,patient:identity,identityCell:patient,eegPlanned,separate:true};
   }
   // An admission-only label can contain a date range in existing templates.
   const dates=combined||admissionCell;
@@ -222,12 +258,17 @@ function inspectSheet(zip,workbook,sheet,allowReversed,repair){
   const parsed=readDate(dates);
   // An explicitly admission-only value must never be expanded into a discharge range.
   const admissionOnly=!combined&&!parsed.discharge&&!parsed.match?.[4];
-  return {zip,workbook,document,path,dates,...parsed,patient:identity,identityCell:patient,admissionOnly};
+  return {zip,workbook,document,path,dates,...parsed,patient:identity,identityCell:patient,eegPlanned,admissionOnly};
 }
 
 export function readPlanDates(bytes,options) {
   const {admission, discharge, patient} = inspect(bytes,options);
   return {admission, discharge, patient};
+}
+
+export function readPlanClinicalSummary(bytes,{allowReversed=false}={}){
+  const {admission,discharge,patient,eegPlanned}=inspect(bytes,{allowReversed,includeEeg:true});
+  return {admission,discharge,patient,eegPlanned};
 }
 
 export function repairPlanPeriod(bytes,admission,discharge){

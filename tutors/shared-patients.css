@@ -185,8 +185,9 @@ details.patient-psychology[open] .patient-psychology-chevron {transform:rotate(2
 .patient-psychology-remaining {font-size:11px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
 .patient-psychology-progress {grid-column:1/-1;font-size:11px;opacity:.72;font-variant-numeric:tabular-nums}
 
-.patient-eeg {display:flex;min-width:0}
+.patient-eeg {display:flex;flex-wrap:wrap;gap:6px;min-width:0}
 .patient-eeg-badge {display:inline-flex;align-items:center;gap:6px;border:1px solid transparent;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:700;line-height:1.3}
 .patient-eeg-badge::before {content:"";width:6px;height:6px;flex:none;border-radius:50%;background:currentColor}
 .patient-eeg-yes {color:#12603b;background:#dcfce8;border-color:#a6dfbc}
 .patient-eeg-no {color:#972d37;background:#ffe9eb;border-color:#f5b9bf}
+.patient-eeg-unknown {color:inherit;background:transparent;border-color:currentColor}

@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const markup="<section id=\"screenPatients\" class=\"medsi-tutor-reports hidden\" aria-labelledby=\"patientTitle\" tabindex=\"-1\">\n    <div class=\"medsi-reports-shell patient-shell\">\n      <header class=\"medsi-reports-header patient-header\">\n        <button id=\"patientBack\" class=\"medsi-reports-back\" type=\"button\" data-home aria-label=\"В меню\">←</button>\n        <h2 id=\"patientTitle\">Список пациентов</h2>\n        <button id=\"refreshPatients\" class=\"medsi-reports-refresh\" type=\"button\" aria-label=\"Обновить список\">↻</button>\n      </header>\n      <div class=\"patient-list-meta\">\n        <p id=\"patientCount\" role=\"status\"></p>\n        <button id=\"patientHiddenToggle\" class=\"patient-visibility hidden\" type=\"button\"></button>\n      </div>\n      <div class=\"patient-search\">\n        <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 4 4\"/></svg>\n        <input id=\"patientSearch\" type=\"search\" placeholder=\"Поиск пациента\" aria-label=\"Поиск пациентов\">\n      </div>\n      <p id=\"patientError\" class=\"medsi-reports-feedback hidden\" role=\"alert\"></p>\n      <ul id=\"patientList\" class=\"medsi-reports-content\" aria-label=\"Пациенты\"></ul>\n    </div>\n  </section>";
-  function mount({request,canEdit=false,canDiagnose=false,onBack,onSnapshot}){
+  function mount({request,canEdit=false,canDiagnose=false,confirmEeg=false,onBack,onSnapshot}){
     if(!document.getElementById('screenPatients')){
       const fragment=document.createElement('template');fragment.innerHTML=markup;
       document.body.append(fragment.content);
@@ -24,6 +24,8 @@
 
   let patients=[],listing=null,renderedDay='',showHidden=false,loaded=false;
   const openPsychology=new Set();
+  let eegConfirmed=false;
+  const eegPending=new Set();
   const parentLabel=parent=>[parent.parentName,parent.relationship].filter(Boolean).join(' · ')||'Родитель';
 
   function patientDate(label,value){
@@ -312,6 +314,29 @@
         const state=completed===true?'yes':completed===false?'no':'unknown';
         const completion=node('span','patient-meter-value patient-meter-'+state,completed===true?'Выполнено: да':completed===false?'Выполнено: нет':'Выполнено: нет данных');
         head.append(completion);
+        if(patient.eegEditable){
+          const check=node('button','patient-eeg-check'+(completed===true?' patient-eeg-checked':''),completed===true?'✓':'');
+          check.type='button';check.setAttribute('aria-label',completed===true?'Снять отметку выполнения ЭЭГ':'Отметить ЭЭГ выполненной');
+          check.setAttribute('aria-pressed',String(completed===true));
+          check.disabled=eegPending.has(patient.id);
+          check.onclick=async()=>{
+            if(eegPending.has(patient.id))return;
+            const next=completed!==true;
+            if(next&&confirmEeg&&!eegConfirmed){
+              if(!window.confirm('Вы точно уверены, что ЭЭГ было выполнено?'))return;
+              eegConfirmed=true;
+            }
+            if(!next&&!window.confirm('Снять отметку выполнения ЭЭГ?'))return;
+            eegPending.add(patient.id);check.disabled=true;
+            try{
+              await request('/eeg-completion',{body:{patientId:patient.id,completed:next}});
+              await loadPatients(true);
+            }catch(error){setStatus('patientError',error.message||'Не удалось сохранить отметку ЭЭГ.');}
+            finally{eegPending.delete(patient.id);check.disabled=false;const currentCheck=document.querySelector('[data-eeg-id="'+patient.id+'"]');if(currentCheck)currentCheck.disabled=false;}
+          };
+          check.dataset.eegId=patient.id;
+          head.append(check);
+        }
         const track=node('div','patient-meter-track patient-meter-'+state);
         const fill=node('span','patient-meter-fill');
         fill.style.width=completed===true?'100%':'0%';

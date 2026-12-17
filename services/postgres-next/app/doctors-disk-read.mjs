@@ -524,7 +524,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
         }
         result.reason=periodTyposReason(result,patientCounts,autoRepair&&writer?.enabled);
         for(const [key,value] of Object.entries(patientCounts))counts[key]=(counts[key]||0)+value;
-        if(writer?.enabled&&!p.registryName){
+        if(writer?.enabled){
           try{
             const stillCurrent=async()=>{
               if(stopped)return false;
@@ -540,7 +540,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
               if(!repaired)result.reason='periodNeedsReview';
             }
 
-            if(surnameRepair&&!autoRepair){
+            if(surnameRepair&&!autoRepair&&!p.registryName){
               repaired=await writer.repairSurname(p,surnameRepair,stillCurrent);
               if(repaired==='surnameRepaired')followUp=true;
             }

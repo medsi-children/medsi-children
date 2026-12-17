@@ -1974,3 +1974,19 @@ test('a personalized example with the current admission can supply EEG without a
   bytes=eegBook('<c r="D15"><v>1</v></c>',{discharge:'2032-05-21'});
   assert.equal((await scan()).eegPlanned,null);
 });
+
+test('manual EEG completion accepts verified clinical staff and educators only',async t=>{
+  const writes=[];
+  const services={sessions:{verifyWorker:async token=>['doctor','administrator','educator','psychologist'].includes(token)?{role:token}:null},doctorsRoster:{setEegCompleted:async(id,completed,role)=>{writes.push({id,completed,role});return {ok:true,eegCompleted:completed};}}};
+  const app=express();app.use(createDoctorsRouter(services,{NEXT_SESSION_SECRET:'synthetic-secret'}));
+  const server=app.listen(0,'127.0.0.1');t.after(()=>new Promise(resolve=>server.close(resolve)));await once(server,'listening');
+  const base='http://127.0.0.1:'+server.address().port;
+  const mark=(path,role,completed=true)=>fetch(base+path,{method:'POST',headers:{'content-type':'application/json','X-Medsi-Chat-Session':role},body:JSON.stringify({patientId:'synthetic',completed})});
+  for(const role of ['doctor','administrator'])assert.equal((await mark('/eeg-completion',role)).status,200);
+  assert.equal((await mark('/educator-eeg-completion','educator')).status,200);
+  assert.equal((await mark('/educator-eeg-completion','educator',false)).status,200);
+  assert.equal((await mark('/eeg-completion','psychologist')).status,403);
+  assert.equal((await mark('/educator-eeg-completion','doctor')).status,401);
+  assert.equal((await mark('/educator-eeg-completion','parent')).status,401);
+  assert.deepEqual(writes.map(x=>[x.role,x.completed]),[['doctor',true],['administrator',true],['educator',true],['educator',false]]);
+});

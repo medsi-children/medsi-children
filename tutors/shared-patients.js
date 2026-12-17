@@ -163,8 +163,8 @@
   function patientSource(source,issue,patient,panel){
     const info=node('details','patient-source');
     const toggle=node('summary','patient-icon patient-source-toggle');
-    toggle.setAttribute('aria-label','Источник даты выписки');
-    toggle.title='Источник даты выписки';
+    toggle.setAttribute('aria-label','Источник данных пациента');
+    toggle.title='Источник данных пациента';
     toggle.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11v6m0-10h.01"/></svg>';
     if(issue){
       toggle.classList.add('patient-sync-warning');
@@ -279,7 +279,7 @@
     identity.append(heading);
     const source=patient.yearAdjusted?'Год поступления уточнён по занятиям и дате выписки. Исходные данные не изменены.':
       patient.dischargeOnlyInRegistry?'Взято из Google Таблицы. В проверенном файле указана только дата поступления.':
-      dischargeSources[patient.dischargeSource];
+      dischargeSources[patient.dischargeSource]||(patient.hideable?'Карточка из Google Таблицы.'+(!patient.admission?' Дата госпитализации не указана.':''):null);
     const issue=canDiagnose&&!patient.hidden?patient.syncIssue:null;
     const syncPanel=issue?node('div','patient-sync-panel hidden'):null;
     if(source||issue)tools.append(patientSource(source||'Источник даты пока не подтверждён',issue,patient,syncPanel));

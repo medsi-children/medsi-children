@@ -301,7 +301,7 @@
       const planned=patient.eegPlanned===true;
       const eeg=node('div','patient-eeg');
       const head=node('div','patient-meter-head');
-      const badge=node('span','patient-meter-label',patient.eegPlanned==null?'ЭЭГ: нет данных':planned?'ЭЭГ: есть':'ЭЭГ: нет');
+      const badge=node('span','patient-meter-label patient-eeg-status patient-meter-'+(patient.eegPlanned==null?'unknown':planned?'yes':'no'),patient.eegPlanned==null?'ЭЭГ: нет данных':planned?'ЭЭГ: есть':'ЭЭГ: нет');
       head.append(badge);
       if(patient.eegPlanned==null){
         const explanation='Назначение ЭЭГ не подтверждено доступным планом.';
@@ -311,8 +311,8 @@
       eeg.append(head);
       if(planned){
         const completed=patient.eegCompleted;
-        const state=completed===true?'yes':completed===false?'no':'unknown';
-        const completion=node('span','patient-meter-value patient-meter-'+state,completed===true?'Выполнено: да':completed===false?'Выполнено: нет':'Выполнено: нет данных');
+        const state=completed===true?'yes':'no';
+        const completion=node('span','patient-eeg-status patient-meter-'+state,completed===true?'Выполнено: да':'Выполнено: нет');
         head.append(completion);
         if(patient.eegEditable){
           const check=node('button','patient-eeg-check'+(completed===true?' patient-eeg-checked':''),completed===true?'✓':'');

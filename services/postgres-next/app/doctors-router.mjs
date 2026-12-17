@@ -154,7 +154,7 @@ export function createDoctorsRouter(services, env) {
       const {syncIssue,diskWriteStatus,...visible}=base;
       const row=req.staffRole==='administrator'?{...base,eegPlanned:eegPlanned??null,eegCompleted:eegCompleted??null,eegEditable:eegPlanned===true&&!!patient.admission&&!patient.hidden}:
         req.staffRole==='doctor'&&req.canReadPsychologyCounts===true?{...visible,eegPlanned:eegPlanned??null,eegCompleted:eegCompleted??null,eegEditable:eegPlanned===true&&!!patient.admission&&!patient.hidden}:visible;
-      if(req.canReadPsychologyCounts===true&&['doctor','administrator'].includes(req.staffRole)&&patient.hideable&&patient.admission&&!patient.hidden){row.nameEditable=true;if(registryName)row.registryName=registryName;}
+      if(req.canReadPsychologyCounts===true&&['doctor','administrator'].includes(req.staffRole)&&patient.hideable&&!patient.hidden){row.nameEditable=true;if(registryName)row.registryName=registryName;}
       return req.canReadPsychologyCounts===true&&Array.isArray(psychologySessions)?{...row,psychologySessions,...(psychologyStatus?{psychologyStatus}:{})}:row;
     })
   })));

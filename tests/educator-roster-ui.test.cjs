@@ -1051,7 +1051,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=quick-lists-1/);
+  assert.match(html,/shared-patients\.css\?v=quick-lists-2/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1305,7 +1305,8 @@ test('EEG plan and completion distinguish unknown from no and sit above consulta
   assert.match(js,/patient-eeg-status patient-meter-/);
   assert.doesNotMatch(js,/Выполнено: нет данных/);
   assert.match(js,/patient\.eegPlanned==null[\s\S]*?badge\.title=explanation/);
-  assert.ok(js.indexOf('checks.append(eeg)')<js.indexOf('checks.append(walk)')&&js.indexOf('checks.append(walk)')<js.indexOf("const psychology=psychologyStrip(patient,staffRole"));
+  assert.ok(js.indexOf('checks.append(eeg)')<js.indexOf("const psychology=psychologyStrip(patient,'expanded')"));
+  assert.doesNotMatch(js,/checks\.append\(walk\)/);
 });
 
  test('EEG acknowledgement updates locally and protects against stale list responses',()=>{
@@ -1328,6 +1329,8 @@ test('walk check preserves the last acknowledged state, blocks duplicate writes 
   const find=(item,predicate)=>predicate(item)?item:item.children?.map(child=>find(child,predicate)).find(Boolean);
   const check=()=>find(elements.get('patientList'),item=>item.className?.split(' ').includes('patient-walk-check'));
   await panel.loadPatients();
+  assert.equal(check(),undefined);
+  elements.get('patientQuickTabs').children[1].onclick();
   assert.equal(check().attrs['aria-pressed'],'false');
   const button=check(),one=button.onclick();await button.onclick();
   assert.equal(calls.length,1);assert.deepEqual(calls[0],['/walk-permission',{body:{patientId:'synthetic',allowed:true}}]);
@@ -1363,9 +1366,11 @@ test('quick lists sort EEG and walking groups, share edits, and expand consultat
   const flatten=n=>[n.textContent,...(n.children||[]).flatMap(flatten)].join(' ');
   const psych=()=>find(list(),n=>n.className?.split(' ').includes('patient-psychology'));
   await panel.loadPatients();
-  if(role==='educator')assert.equal(psych(),undefined);
-  else if(role==='administrator'){assert.equal(psych().tag,'details');assert.equal(psych().open,false);}
-  else assert.equal(psych().tag,'div');
+  const clinical=role==='doctor'||role==='psychologist';
+  if(clinical)assert.equal(psych().tag,'div');else assert.equal(psych(),undefined);
+  assert.equal(Boolean(find(list(),n=>n.className?.split(' ').includes('patient-eeg'))),clinical);
+  assert.equal(find(list(),n=>n.className?.split(' ').includes('patient-walk-check')),undefined);
+  assert.match(flatten(list()),/Выписка/);
   assert.equal(tabs().length,3);tabs()[0].onclick();
   const labels=()=>list().children.map(group=>group.children[0].children[0].textContent);
   assert.deepEqual(labels(),['ЭЭГ есть · выполнено','ЭЭГ есть · не выполнено','ЭЭГ нет','Нет данных']);
@@ -1377,6 +1382,7 @@ test('quick lists sort EEG and walking groups, share edits, and expand consultat
   const walk=find(list().children[1],n=>n.className?.split(' ').includes('patient-walk-check'));
   if(editable){await walk.onclick();assert.match(flatten(list().children[0]),/А Тест/);assert.equal(calls.at(-1)[0],'/walk-permission');}else assert.equal(walk,undefined);
   tabs()[2].onclick();assert.equal(psych().tag,'div');assert.match(flatten(list()).replace(/\s+/gu,' '),/Тестовый специалист ИК 2\/4/);
-  tabs()[2].onclick();if(role==='educator')assert.equal(psych(),undefined);
+  tabs()[2].onclick();if(clinical)assert.equal(psych().tag,'div');else assert.equal(psych(),undefined);
+  assert.equal(Boolean(find(list(),n=>n.className?.split(' ').includes('patient-eeg'))),clinical);
  }
 });

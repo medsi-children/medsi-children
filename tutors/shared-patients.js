@@ -352,7 +352,8 @@
     dates.append(patientDate('Госпитализация',patient.admission),discharge);
     row.append(identity,dates);
     const checks=node('div','patient-checks');
-    if(staffRole!=='psychologist'&&Object.hasOwn(patient,'eegPlanned')){
+    const clinicalMain=staffRole==='doctor'||staffRole==='psychologist';
+    if(clinicalMain&&Object.hasOwn(patient,'eegPlanned')){
       const planned=patient.eegPlanned===true;
       const eeg=node('div','patient-eeg');
       const head=node('div','patient-meter-head');
@@ -377,18 +378,9 @@
       }
       checks.append(eeg);
     }
-    if(staffRole!=='psychologist'&&Object.hasOwn(patient,'walkAllowed')){
-      const allowed=patient.walkAllowed===true,state=allowed?'yes':'no';
-      const walk=node('div','patient-walk patient-meter-'+state);
-      const head=node('div','patient-meter-head');
-      head.append(node('span','patient-meter-label patient-eeg-status patient-meter-'+state,allowed?'Можно гулять: да':'Можно гулять: нет'));
-      const check=walkCheck(patient);if(check)head.append(check);
-      walk.append(head,node('div','patient-walk-stripe'));
-      checks.append(walk);
-    }
     if(checks.children.length)row.append(checks);
-    if(staffRole!=='educator'){
-      const psychology=psychologyStrip(patient,staffRole==='administrator'?'collapsed':'expanded');if(psychology)row.append(psychology);
+    if(clinicalMain){
+      const psychology=psychologyStrip(patient,'expanded');if(psychology)row.append(psychology);
     }
     row.append(patientDeadline(patient,day,scale));
     if(syncPanel)row.append(syncPanel);

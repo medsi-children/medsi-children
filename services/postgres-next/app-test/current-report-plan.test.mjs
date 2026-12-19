@@ -198,3 +198,29 @@ test('punctuation normalization is applied before saving canonical ownership bou
   const replay=plan(fresh.normalizedText,{storedSource:true,priorBlockOwners:fresh.owners});
   assert.deepEqual(replay.recipients,fresh.recipients);
 });
+
+test('prose before colon/dash remains with its author, without absorbing an unknown child',()=>{
+  for(const joiner of ['\n','\n\n',' ','\u2028']){
+    const raw='Степан: Синтетическая запись.'+joiner+'Поговорили — потом продолжил читать.\n'+
+      'После занятия: Отдохнул.\nЭлоиза Ж. — Отдельная запись без регистрации.\nСаша Иг. — Другой блок.';
+    const saved=plan(raw);
+    assert.equal(saved.rawText,raw);
+    assert.equal(saved.owners.length,3);
+    assert.equal(saved.owners[1].pending,true);
+    const first=saved.recipients.find(r=>r.childId==='kid_stepan');
+    assert.match(first.text,/Поговорили — потом продолжил читать\./);
+    assert.match(first.text,/После занятия: Отдохнул\./);
+    assert.doesNotMatch(first.text,/Элоиза|Отдельная запись|Другой блок/);
+    const replay=plan(saved.normalizedText,{storedSource:true,priorBlockOwners:saved.owners});
+    assert.deepEqual(replay.recipients,saved.recipients);
+  }
+});
+
+test('legacy stored owner indexes are not renumbered by the correction',()=>{
+  const existing='Степан: Синтетическая запись.\nПоговорили — Старый блок.\nСаша Иг. — Другой блок.';
+  const stored=plan(existing,{storedSource:true,priorBlockOwners:[
+    {childId:'kid_stepan'},{blocked:true},{childId:'kid_ignatieva'}]});
+  assert.equal(stored.owners.length,3);
+  assert.match(stored.recipients.find(r=>r.childId==='kid_ignatieva').text,/Другой блок/);
+  assert.doesNotMatch(stored.recipients.find(r=>r.childId==='kid_stepan').text,/Старый блок/);
+});

@@ -30,6 +30,19 @@ var MedsiReportValidation = (function() {
     return String(value || '').toLowerCase().replace(/ё/g, 'е').replace(/\./g, '').trim();
   }
 
+  // Closed set of note openers, not Russian suffix guessing: a rare name
+  // or a child not yet registered must remain a separate source boundary.
+  const proseLeads = new Set([
+    'поговорили','разговаривали','обсудили','договорились','объяснили',
+    'спросили','уточнили','ответил','ответила','попросил','попросила',
+    'сказал','сказала','сказали','рассказал','рассказала','рассказали',
+    'после','потом','затем','сначала','сегодня','утром','днем','вечером','позже'
+  ]);
+
+  function isReportProseLead(heading) {
+    return proseLeads.has(key(heading).split(/\s+/u)[0]);
+  }
+
   function sourceLines(text) {
     return String(text || '').normalize('NFC')
       .replace(/\r\n?|[\u2028\u2029]/g, '\n')
@@ -63,7 +76,7 @@ var MedsiReportValidation = (function() {
     // Only an explicit colon or dash starts a block. Bare name mentions are prose.
     const match = /^([А-ЯЁ][а-яё]+)(?:[ \t!！﹗‼⁈⁉❗❕❢❣\uFE0E\uFE0F]+([А-ЯЁ](?:[а-яё]+)?\.?))?[ \t!！﹗‼⁈⁉❗❕❢❣\uFE0E\uFE0F]*[:：\-–—]/iu.exec(withoutRoom);
     const actual = match || /^([А-ЯЁ][а-яё]+)[ \t]+([А-ЯЁ][а-яё]{0,5})\.[ \t]*,[ \t]*(?:[1-9]|1[0-7])[ \t]+(?:лет|года|год)\.[ \t]+\S/iu.exec(withoutRoom);
-    if (!actual || serviceNames.has(key(actual[1]))) return null;
+    if (!actual || serviceNames.has(key(actual[1])) || isReportProseLead(actual[1])) return null;
     const base = key(actual[1]);
     return {
       name:actual[1], base, group:groupByName.get(base) || base,
@@ -169,7 +182,7 @@ var MedsiReportValidation = (function() {
     return issues.length ? failure(issues) : {ok:true, checkedBlocks:headers.length};
   }
 
-  return Object.freeze({validate, stripRoomNumbers});
+  return Object.freeze({validate, stripRoomNumbers, isReportProseLead});
 })();
 if (typeof module === 'object' && module.exports) module.exports = MedsiReportValidation;
 if (typeof window === 'object') window.MedsiReportValidation = MedsiReportValidation;

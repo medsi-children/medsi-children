@@ -163,6 +163,20 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
       ON CONFLICT(patient_id) DO UPDATE SET completed=EXCLUDED.completed,actor_role=EXCLUDED.actor_role,updated_at=now()`;
     return {ok:true,eegCompleted:completed};
   }
+  let walkSchema;
+  const prepareWalk=()=>walkSchema||=(sql`CREATE TABLE IF NOT EXISTS doctor_walk_permissions (
+    patient_id text PRIMARY KEY, allowed boolean NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), actor_role text NOT NULL)`
+    .catch(error=>{walkSchema=null;throw error;}));
+  async function setWalkAllowed(id,allowed,actor){
+    if(typeof id!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(id)||typeof allowed!=='boolean'||!['doctor','administrator','educator'].includes(actor))
+      return {ok:false,status:400,message:'Некорректная отметка прогулки.'};
+    const patient=(await list({includeHidden:false})).find(p=>p.id===id);
+    if(!patient)return {ok:false,status:409,message:'Пациент больше не в списке.'};
+    await prepareWalk();
+    await sql`INSERT INTO doctor_walk_permissions(patient_id,allowed,actor_role) VALUES(${id},${allowed},${actor})
+      ON CONFLICT(patient_id) DO UPDATE SET allowed=EXCLUDED.allowed,actor_role=EXCLUDED.actor_role,updated_at=now()`;
+    return {ok:true,walkAllowed:allowed};
+  }
   async function list(options) {
     let patients=await current(options);
     const consultationSnapshot=consultations?.configured?consultations.snapshot():null;
@@ -204,7 +218,13 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
       const marks=new Map(rows.map(r=>[r.patient_id,r.completed]));
       for(const p of planned)p.eegCompleted=marks.get(p.id)??null;
     }
+    if(options?.includeWalkPermissions&&resultRows.length){
+      await prepareWalk();
+      const [rows]=await sql`SELECT patient_id,allowed FROM doctor_walk_permissions WHERE patient_id=ANY(${resultRows.map(p=>p.id)}::text[])`;
+      const marks=new Map(rows.map(r=>[r.patient_id,r.allowed===true]));
+      for(const p of resultRows)p.walkAllowed=marks.get(p.id)===true;
+    }
     return resultRows;
   }
-  return {list,listBot,current,setHidden,setEegCompleted,setPatientName,deletionSnapshot,hideDeletedChild};
+  return {list,listBot,current,setHidden,setEegCompleted,setWalkAllowed,setPatientName,deletionSnapshot,hideDeletedChild};
 }

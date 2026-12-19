@@ -492,6 +492,7 @@
           if(!window.MedsiOverlayTransport?.request)await feature('transport',()=>typeof window.MedsiOverlayTransport?.request==='function');
           if(!educator)return MedsiOverlayTransport.request(await ensureD1Fresh(),'/doctors/api'+path,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:undefined,false);
           if(path==='/eeg-completion'&&body&&!staffPreview)return MedsiOverlayTransport.request(await ensureD1Fresh(),'/doctors/api/educator-eeg-completion',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)},false);
+          if(path==='/walk-permission'&&body&&!staffPreview)return MedsiOverlayTransport.request(await ensureD1Fresh(),'/doctors/api/educator-walk-permission',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)},false);
           if(body||!path.startsWith('/patients?'))throw Error('Действие недоступно.');
           return MedsiOverlayTransport.request(await ensureD1Fresh(),'/doctors/api/educator-patients'+path.slice('/patients'.length));
         },

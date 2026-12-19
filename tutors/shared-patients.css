@@ -219,3 +219,10 @@ details.patient-psychology[open] .patient-psychology-chevron {transform:rotate(2
 .patient-name-edit {color:inherit}
 .patient-name-editor input {width:100%;box-sizing:border-box}
 .patient-name-source {font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+
+/* Compact paired status lines, above the psychology provider meters. */
+.patient-checks {display:grid;gap:7px;min-width:0}
+.patient-walk {display:grid;gap:4px;min-width:0;font-size:12px}
+.patient-walk .patient-meter-head {align-items:center}
+.patient-walk-stripe {height:4px;border-radius:999px;background:var(--patient-meter-color)}
+.patient-walk .patient-meter-label {margin-right:auto}

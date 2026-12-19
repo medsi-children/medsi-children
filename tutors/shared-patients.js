@@ -26,6 +26,7 @@
   const openPsychology=new Set();
   let eegConfirmed=false;
   const eegPending=new Set();
+  const walkPending=new Set();
   let eegRevision=0;
   const parentLabel=parent=>[parent.parentName,parent.relationship].filter(Boolean).join(' · ')||'Родитель';
 
@@ -304,6 +305,7 @@
     }
     dates.append(patientDate('Госпитализация',patient.admission),discharge);
     row.append(identity,dates);
+    const checks=node('div','patient-checks');
     if(Object.hasOwn(patient,'eegPlanned')){
       const planned=patient.eegPlanned===true;
       const eeg=node('div','patient-eeg');
@@ -359,8 +361,37 @@
         fill.style.width=completed===true?'100%':'0%';
         track.append(fill);eeg.append(track);
       }
-      row.append(eeg);
+      checks.append(eeg);
     }
+    if(Object.hasOwn(patient,'walkAllowed')){
+      const allowed=patient.walkAllowed===true,state=allowed?'yes':'no';
+      const walk=node('div','patient-walk patient-meter-'+state);
+      const head=node('div','patient-meter-head');
+      head.append(node('span','patient-meter-label patient-eeg-status patient-meter-'+state,allowed?'Можно гулять: да':'Можно гулять: нет'));
+      if(patient.walkEditable){
+        const pending=walkPending.has(patient.id);
+        const check=node('button','patient-eeg-check patient-walk-check'+(allowed?' patient-eeg-checked':'')+(pending?' patient-eeg-saving':''),pending?'':allowed?'✓':'');
+        check.type='button';check.setAttribute('aria-label',allowed?'Снять разрешение на прогулку':'Разрешить прогулку');
+        check.setAttribute('aria-pressed',String(allowed));check.disabled=pending;check.setAttribute('aria-busy',String(pending));
+        check.onclick=async()=>{
+          if(walkPending.has(patient.id))return;
+          const next=!allowed;
+          walkPending.add(patient.id);renderPatients();
+          let failure='';
+          try{
+            const saved=await request('/walk-permission',{body:{patientId:patient.id,allowed:next}});
+            if(saved?.ok!==true||saved.walkAllowed!==next)throw Error('Сервер не подтвердил разрешение на прогулку.');
+            eegRevision++;
+            patients=patients.map(p=>p.id===patient.id?{...p,walkAllowed:saved.walkAllowed}:p);
+          }catch(error){failure=error.message||'Не удалось сохранить разрешение на прогулку.';}
+          finally{walkPending.delete(patient.id);renderPatients();setStatus('patientError',failure);}
+        };
+        head.append(check);
+      }
+      walk.append(head,node('div','patient-walk-stripe'));
+      checks.append(walk);
+    }
+    if(checks.children.length)row.append(checks);
     const psychology=psychologyStrip(patient);if(psychology)row.append(psychology);
     row.append(patientDeadline(patient,day,scale));
     if(syncPanel)row.append(syncPanel);

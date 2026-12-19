@@ -71,11 +71,11 @@ export function createDoctorsRouter(services, env) {
   router.get('/educator-session',educatorRead(()=>({ok:true})));
   router.get('/educator-patients',educatorRead(async req=>({
     ok:true,
-    patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:false}))
+    patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:false,includeWalkPermissions:true}))
       .filter(patient=>!patient.hidden)
-      .map(({id,childName,parents,admission,discharge,dischargeSource,eegPlanned,eegCompleted})=>({
+      .map(({id,childName,parents,admission,discharge,dischargeSource,eegPlanned,eegCompleted,walkAllowed})=>({
         id,childName,parents:parents||[],admission,discharge,dischargeSource,eegPlanned:eegPlanned??null,
-        eegCompleted:eegCompleted??null,eegEditable:eegPlanned===true&&!!admission,editable:false,hideable:false
+        eegCompleted:eegCompleted??null,eegEditable:eegPlanned===true&&!!admission,walkAllowed:walkAllowed===true,walkEditable:true,editable:false,hideable:false
       }))
   })));
 
@@ -89,6 +89,17 @@ export function createDoctorsRouter(services, env) {
     const auth=token&&token.length<=8192?await services.sessions?.verifyWorker?.(token):null;
     if(auth?.role!=='educator'||auth.preview)return fail(res,401,'Войдите в панель воспитателей.');
     return saveEeg(req,res,'educator');
+  }));
+  const saveWalk=async(req,res,role)=>{
+    if(!['doctor','administrator','educator'].includes(role))return fail(res,403,'Недостаточно прав.');
+    const result=await roster.setWalkAllowed(req.body?.patientId,req.body?.allowed,role);
+    return result.ok?res.json(result):fail(res,result.status,result.message);
+  };
+  router.post('/educator-walk-permission',run(async(req,res)=>{
+    const token=String(req.get('X-Medsi-Chat-Session')||'');
+    const auth=token&&token.length<=8192?await services.sessions?.verifyWorker?.(token):null;
+    if(auth?.role!=='educator'||auth.preview)return fail(res,401,'Войдите в панель воспитателей.');
+    return saveWalk(req,res,'educator');
   }));
   const calendarRun=(actor,action)=>async(req,res)=>{
     if(!calendar)return fail(res,503,'Календарь временно недоступен.');
@@ -149,11 +160,14 @@ export function createDoctorsRouter(services, env) {
   router.post('/calendar/shift',(req,res)=>calendarRun(req.staffRole,'shift-save')(req,res));
   router.get('/diagnostics',run(()=>({ok:true,sync:services.doctorsPlans?.diagnostics()||null})));
   router.get('/patients',run(async(req)=>({ok:true,
-    patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:req.query.includeHidden==='1',includeSyncDiagnostics:req.staffRole==='administrator'})).map(patient=>{
-      const {eegPlanned,eegCompleted,psychologySessions,psychologists,psychologyStatus,registryName,...base}=patient;
+    patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:req.query.includeHidden==='1',includeSyncDiagnostics:req.staffRole==='administrator',includeWalkPermissions:req.canReadPsychologyCounts===true&&['doctor','administrator'].includes(req.staffRole)})).map(patient=>{
+      const {eegPlanned,eegCompleted,walkAllowed,psychologySessions,psychologists,psychologyStatus,registryName,...base}=patient;
       const {syncIssue,diskWriteStatus,...visible}=base;
       const row=req.staffRole==='administrator'?{...base,eegPlanned:eegPlanned??null,eegCompleted:eegCompleted??null,eegEditable:eegPlanned===true&&!!patient.admission&&!patient.hidden}:
         req.staffRole==='doctor'&&req.canReadPsychologyCounts===true?{...visible,eegPlanned:eegPlanned??null,eegCompleted:eegCompleted??null,eegEditable:eegPlanned===true&&!!patient.admission&&!patient.hidden}:visible;
+      if(req.canReadPsychologyCounts===true&&['doctor','administrator'].includes(req.staffRole)){
+        row.walkAllowed=walkAllowed===true;row.walkEditable=!patient.hidden;
+      }
       if(req.canReadPsychologyCounts===true&&['doctor','administrator'].includes(req.staffRole)&&patient.hideable&&!patient.hidden){row.nameEditable=true;if(registryName)row.registryName=registryName;}
       return req.canReadPsychologyCounts===true&&Array.isArray(psychologySessions)?{...row,psychologySessions,...(psychologyStatus?{psychologyStatus}:{})}:row;
     })
@@ -166,6 +180,10 @@ export function createDoctorsRouter(services, env) {
   router.post('/eeg-completion',run(async(req,res)=>{
     if(!req.canReadPsychologyCounts)return fail(res,403,'Недостаточно прав.');
     return saveEeg(req,res,req.staffRole);
+  }));
+  router.post('/walk-permission',run(async(req,res)=>{
+    if(!req.canReadPsychologyCounts)return fail(res,403,'Недостаточно прав.');
+    return saveWalk(req,res,req.staffRole);
   }));
   router.post('/discharge-suggestion',run(async(req,res)=>{
     if(req.staffRole!=='administrator')return fail(res,403,'Недостаточно прав.');

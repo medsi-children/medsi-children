@@ -87,16 +87,18 @@
   }
   function educatorPath(path){
     if(path==='/session')return '/educator-session';
+    if(path==='/walk-permission')return '/educator-walk-permission';
+    if(path==='/eeg-completion')return '/educator-eeg-completion';
     if(path==='/patients'||path.startsWith('/patients?'))
       return '/educator-patients'+path.slice('/patients'.length);
     return null;
   }
   async function request(path,{body,signal}={}){
     const endpoint=fromTutors?educatorPath(path):path;
-    if(fromTutors&&(!endpoint||body))throw new Error('Действие недоступно.');
+    if(fromTutors&&(!endpoint||(body&&!['/walk-permission','/eeg-completion'].includes(path))))throw new Error('Действие недоступно.');
     let token=fromTutors?(educatorToken()||await renewEducator()):'';
     for(let attempt=0;attempt<(fromTutors?2:1);attempt++){
-      const headers=fromTutors?{'X-Medsi-Chat-Session':token}:
+      const headers=fromTutors?{'X-Medsi-Chat-Session':token,...(body?{'content-type':'application/json'}:{})}:
         body?{'content-type':'application/json'}:{};
       const deadline=signal?null:requestTimeout(18000);
       let response,data;
@@ -175,7 +177,7 @@
   };
   let phones=[];
   let wardCalendar=null;
-  const patientPanel=window.MedsiPatients.mount({request,canEdit:!fromTutors,onSnapshot:rows=>wardCalendar?.setPatients(rows)});
+  const patientPanel=window.MedsiPatients.mount({request,canEdit:!fromTutors,confirmEeg:fromTutors,onSnapshot:rows=>wardCalendar?.setPatients(rows)});
   const loadPatients=patientPanel.loadPatients;
   if(!fromTutors&&window.MedsiWardCalendar)wardCalendar=window.MedsiWardCalendar.mount({
     request,loadPatients:()=>loadPatients(true),patientsReady:()=>patientPanel.hasData()

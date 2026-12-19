@@ -30,7 +30,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
   assert.match(html,/next-settings\.css\?v=20261209-group-pending-1/);
-  assert.match(html,/next-settings\.js\?v=20261216-roster-prefix-1/);
+  assert.match(html,/next-settings\.js\?v=20261219-prose-boundaries-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -102,7 +102,8 @@ test('raw morning and evening reports visually separate child blocks but keep on
   const start=js.indexOf('  function splitSourceChildBlocks(value){');
   const end=js.indexOf('  function renderSourceChildPreview(target,value){',start);
   assert.ok(start>=0&&end>start,'The raw source preview must use a pure text segmenter');
-  const segment=new Function(js.slice(start,end)+';return splitSourceChildBlocks;')();
+  const validation=require('../tutors/report-validation.js');
+  const segment=new Function('MedsiReportValidation',js.slice(start,end)+';return splitSourceChildBlocks;')(validation);
   const text=[
     'Арина Ал — Поделилась переживаниями.',
     'Михаил К. — Участвовал в занятии.',
@@ -375,7 +376,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261216-roster-prefix-1/);
+  assert.match(html,/next-settings\.js\?v=20261219-prose-boundaries-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -1385,4 +1386,21 @@ test('quick lists sort EEG and walking groups, share edits, and expand consultat
   tabs()[2].onclick();if(clinical)assert.equal(psych().tag,'div');else assert.equal(psych(),undefined);
   assert.equal(Boolean(find(list(),n=>n.className?.split(' ').includes('patient-eeg'))),clinical);
  }
+});
+
+test('educator and doctor source cards preserve prose and unknown named headings',()=>{
+  const validation=require('../tutors/report-validation.js');
+  const raw='Павел — Первая синтетическая запись.\nПоговорили — продолжили.\n'+
+    'После занятия: отдохнул.\nЭлоиза Ж. — Второй синтетический блок.';
+  for(const file of ['tutors/next-settings.js','doctors/reports.js']){
+    const js=read(file);
+    const a=js.indexOf('  function splitSourceChildBlocks(value){');
+    const b=js.indexOf('  function renderSourceChildPreview(target,value){',a);
+    const segment=new Function('MedsiReportValidation',js.slice(a,b)+';return splitSourceChildBlocks;')(validation);
+    const parts=segment(raw);
+    assert.deepEqual(parts.map(p=>p.name),['Павел','Элоиза Ж.'],file);
+    assert.match(parts[0].content,/\nПоговорили — продолжили\.\nПосле занятия: отдохнул\./,file);
+    assert.doesNotMatch(parts[0].content,/Второй синтетический/,file);
+  }
+  assert.equal(validation.validate('evening',raw).checkedBlocks,2);
 });

@@ -278,7 +278,7 @@
       const heading=decorated?decorated[1]+(decorated[2]?' '+decorated[2]:'')+decorated[3]+decorated[4]+decorated[5]:line;
       const match=heading.match(header);
       const ambiguous=match&&/^(?:Общий|Общие|Комментарий|Для|Сегодня|Занятие)$/iu.test(match[1].split(/\s+/)[0]);
-      if(match&&!ambiguous){
+      if(match&&!ambiguous&&!MedsiReportValidation.isReportProseLead(match[1])){
         parts.push({type:'child',name:match[1],content:match[2]});
       }else if(parts.length&&parts[parts.length-1].type==='child'){
         parts[parts.length-1].content+='\n'+line;

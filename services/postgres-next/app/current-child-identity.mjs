@@ -1,3 +1,5 @@
+import reportValidation from '../../../tutors/report-validation.js';
+
 // Pure, admission-free identity decisions for CURRENT parent registrations.
 // Staff authors own the source text; no registration or matching changes it.
 // Persistent child IDs are created only for registered children, never for
@@ -77,15 +79,42 @@ export function normalizeCurrentStaffSource(text){
     .replace(/[\u200B\uFEFF]/g,'')
     .replace(/([\p{L}\p{N}»”")\]][.!?…]+)[ \t]+(?=[А-ЯЁ][А-ЯЁа-яё-]{1,69}(?:[ \t]+[А-ЯЁ][а-яё-]{0,69}\.?)?[ \t]*(?::|：|[—–]|-(?=[ \t]))[ \t]+\S)/gu,'$1\n');
 }
+// Keep the stored header/index grammar intact. For a fresh publication only,
+// fold clear prose continuations into the preceding child paragraph before
+// storing it. The exact original source is stored separately by the planner.
+// Do not merge unknown name-like headings, nor attach across a section/ward.
+export function normalizeFreshStaffReportSource(text){
+  const output=[];
+  let previous=-1, insideChild=false;
+  for(const raw of normalizeCurrentStaffSource(text).split('\n')){
+    const line=normalizeCurrentStaffHeaderLine(raw);
+    if(isCurrentRoomNumberLine(line)||GENERAL.test(line)){
+      insideChild=false;
+      previous=-1;
+    }else{
+      const header=HEADER.exec(line);
+      const prose=header&&reportValidation.isReportProseLead(header[1]);
+      if(prose&&insideChild&&previous>=0){
+        output[previous]=output[previous].trimEnd()+' '+raw.trimStart();
+        continue;
+      }
+      if(header&&!prose)insideChild=true;
+      if(line.trim())previous=output.length;
+    }
+    output.push(line);
+  }
+  return output.join('\n');
+}
+
 // Stored publications retain their original numeric ownership boundaries.
 // New publications canonicalize headings before storing normalized_text.
 // Reparse legacy decorations only through an explicit source correction.
 export function parseCurrentStaffBlocks(text,nameVariants=[],{stored=false}={}){
   const blocks=[];
   let current=null;
-  const lines=(stored?String(text||'').replace(/\r\n?/g,'\n'):normalizeCurrentStaffSource(text)).split('\n');
+  const lines=(stored?String(text||'').replace(/\r\n?/g,'\n'):normalizeFreshStaffReportSource(text)).split('\n');
   for(let lineIndex=0;lineIndex<lines.length;lineIndex++){
-    const line=stored?lines[lineIndex]:normalizeCurrentStaffHeaderLine(lines[lineIndex]);
+    const line=lines[lineIndex];
     if(isCurrentRoomNumberLine(line))continue;
     if(GENERAL.test(line)){current=null;continue}
     const m=HEADER.exec(line);

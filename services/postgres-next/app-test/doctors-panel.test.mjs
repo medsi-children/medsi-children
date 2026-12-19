@@ -236,7 +236,7 @@ test('doctor routes require authorization; doctor cookie cannot publish psychoth
   assert.equal(administratorCard.syncIssue.reason,'noPlan');
   assert.equal(administratorCard.eegPlanned,false);
   assert.equal(administratorCard.walkAllowed,false);assert.equal(administratorCard.walkEditable,true);
-  for(const [token,expected] of [['synthetic-doctor',{id:'synthetic',eegPlanned:false,eegCompleted:null,eegEditable:false,walkAllowed:false,walkEditable:true}],['synthetic-psychologist',{id:'synthetic'}]]){
+  for(const [token,expected] of [['synthetic-doctor',{id:'synthetic',eegPlanned:false,eegCompleted:null,eegEditable:false,walkAllowed:false,walkEditable:true}],['synthetic-psychologist',{id:'synthetic',eegPlanned:false,eegCompleted:null,eegEditable:false,walkAllowed:false,walkEditable:false}]]){
     const response=await fetch(base+'/patients',{headers:{'X-Medsi-Chat-Session':token}});
     assert.deepEqual((await response.json()).patients,[expected]);
   }
@@ -1917,6 +1917,10 @@ test('EEG reads only the explicit service quantity, including a merged cell and 
   assert.equal(read('<c r="D15"><v>1</v></c>',{header:false}),null);
   assert.equal(read('<c r="D15"><v>1</v></c>',{label:'Комплекс с ЭЭГ'}),null);
   assert.equal(read(null,{label:'ЭЭГ',discharge:null}),false);
+  const noEeg=modifySyntheticBook(eegBook('<c r="D15"><v>1</v></c>',{label:'Консультация'}),xml=>xml.replace('Комплекс диагностики (в том числе ЭЭГ)','Комплекс диагностики')).toBuffer();
+  assert.equal(readPlanClinicalSummary(noEeg).eegPlanned,false);
+  const noServiceHeader=modifySyntheticBook(noEeg,xml=>xml.replace('Программы и услуги','Неизвестный заголовок')).toBuffer();
+  assert.equal(readPlanClinicalSummary(noServiceHeader).eegPlanned,null);
 });
 
 test('EEG follows the current verified plan, with no guess for coincident conflicting copies',()=>{
@@ -2034,7 +2038,7 @@ test('walk permission defaults to denied, persists for all authorized roles and 
   assert.equal((await write('doctor',true,first.id,'/educator-walk-permission')).status,401);
   assert.equal((await write('doctor','true')).status,400);
   assert.equal((await write('doctor',true,'x'.repeat(43))).status,409);
-  assert.equal('walkAllowed' in (await read('psychologist'))[0],false);
+  const psychologist=(await read('psychologist'))[0];assert.equal(psychologist.walkAllowed,false);assert.equal(psychologist.walkEditable,false);
   assert.equal(writes.length,6);
   assert.equal((await write('doctor',true)).status,200);
   hidden.add(first.id);

@@ -1051,7 +1051,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=walk-permission-1/);
+  assert.match(html,/shared-patients\.css\?v=quick-lists-1/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1254,24 +1254,30 @@ test('open parent phones reconcile remote deletions and keep the last snapshot o
 });
 
 
-test('consultations are grouped by provider without assigning a primary psychologist',()=>{
- const js=read('tutors/shared-patients.js'),start=js.indexOf('  function psychologyStrip('),end=js.indexOf('  function patientRow(',start);
+test('consultations show every provider and item; only the administrator card collapses them',()=>{
+ const js=read('tutors/shared-patients.js'),start=js.indexOf('  function psychologyStrip('),end=js.indexOf('  function eegCheck(',start);
  const node=(tag,className,value)=>({tag,className,textContent:value||'',children:[],style:{},append(...items){this.children.push(...items)}});
  const openPsychology=new Set(),render=new Function('node','openPsychology',js.slice(start,end)+';return psychologyStrip;')(node,openPsychology);
  const flatten=n=>[n.textContent,...n.children.flatMap(flatten)].join(' ');
  const person={id:'synthetic',psychologyStatus:'ready'};
  assert.equal(render({...person,psychologists:['Тестовый Психолог']}),null);
  assert.equal(render({...person,psychologySessions:[]}),null);
- const element=render({...person,psychologySessions:[
+ const data={...person,psychologySessions:[
   {psychologist:'Первый специалист',items:[{label:'ИК',planned:8,done:3,remaining:5},{label:'КПТ',planned:null,done:2,remaining:null},{label:'ОСР',planned:1,done:0,remaining:1},{label:'ПХИ',planned:1,done:null,remaining:null}]},
   {psychologist:'Второй специалист',items:[{label:'ИК',planned:4,done:1,remaining:3}]},
   {psychologist:'Без занятий',items:[]}
- ]});
- assert.equal(element.tag,'details');assert.equal(element.open,false);
- const summary=flatten(element.children[0]).replace(/\s+/gu,' ').trim();assert.match(summary,/Первый специалист ИК 3\/8 КПТ 2 ОСР 0\/1 \+1/);assert.match(summary,/Второй специалист ИК 1\/4/);assert.doesNotMatch(summary,/Без занятий|Психолог:|Психологи:|Всего|Осталось|Вып\./);
- element.open=true;element.ontoggle();assert.ok(openPsychology.has(person.id));
- const expanded=flatten(element.children[1]);assert.match(expanded,/Осталось 5/);assert.match(expanded,/Выполнено 3 из 8/);assert.match(expanded,/Выполнено 2/);assert.match(expanded,/Запланировано 1/);assert.doesNotMatch(expanded,/План не указан|Выполнено —/);
- const only=render({...person,psychologySessions:[{psychologist:'Тестовый специалист',items:[{label:'ИК',done:0,planned:null,remaining:null}]}]});assert.match(flatten(only),/ИК 0/);assert.doesNotMatch(flatten(only),/Осталось|Запланировано|Вып\./);
+ ]};
+ for(const mode of ['expanded','quick']){
+  const element=render(data,mode);assert.equal(element.tag,'div');
+  const content=flatten(element).replace(/\s+/gu,' ').trim();
+  assert.match(content,/Первый специалист ИК 3\/8 КПТ 2 ОСР 0\/1 ПХИ План 1/);
+  assert.match(content,/Второй специалист ИК 1\/4/);assert.doesNotMatch(content,/Без занятий|Психолог:|Психологи:|Всего/);
+ }
+ const collapsed=render(data,'collapsed');assert.equal(collapsed.tag,'details');assert.equal(collapsed.open,false);
+ assert.equal(flatten(collapsed.children[0]).trim(),'Занятия и консультации');
+ assert.match(flatten(collapsed.children[1]).replace(/\s+/gu,' '),/ИК 3\/8/);
+ collapsed.open=true;collapsed.ontoggle();assert.ok(openPsychology.has(person.id));assert.equal(render(data,'collapsed').open,true);
+ const only=render({...person,psychologySessions:[{psychologist:'Тестовый специалист',items:[{label:'ИК',done:0,planned:null,remaining:null}]}]});assert.match(flatten(only),/ИК 0/);
  assert.equal(render({psychologyStatus:'unavailable'}),null);
  assert.equal(render({}),null);
 });
@@ -1299,7 +1305,7 @@ test('EEG plan and completion distinguish unknown from no and sit above consulta
   assert.match(js,/patient-eeg-status patient-meter-/);
   assert.doesNotMatch(js,/Выполнено: нет данных/);
   assert.match(js,/patient\.eegPlanned==null[\s\S]*?badge\.title=explanation/);
-  assert.ok(js.indexOf('checks.append(eeg)')<js.indexOf('checks.append(walk)')&&js.indexOf('checks.append(walk)')<js.indexOf('const psychology=psychologyStrip(patient)'));
+  assert.ok(js.indexOf('checks.append(eeg)')<js.indexOf('checks.append(walk)')&&js.indexOf('checks.append(walk)')<js.indexOf("const psychology=psychologyStrip(patient,staffRole"));
 });
 
  test('EEG acknowledgement updates locally and protects against stale list responses',()=>{
@@ -1332,4 +1338,45 @@ test('walk check preserves the last acknowledged state, blocks duplicate writes 
   assert.equal(panel.snapshot()[0].walkAllowed,true);assert.equal(check().attrs['aria-pressed'],'true');assert.equal(elements.get('patientError').textContent,'synthetic outage');
   const off=check().onclick();pending.shift().resolve({ok:true,walkAllowed:false});await off;
   assert.equal(panel.snapshot()[0].walkAllowed,false);
+});
+
+test('quick lists sort EEG and walking groups, share edits, and expand consultations for every role',async()=>{
+ const source=read('tutors/shared-patients.js');
+ const rows=[
+  {id:'a',childName:'А Тест',eegPlanned:false,walkAllowed:false},
+  {id:'b',childName:'Б Тест',eegPlanned:null,walkAllowed:false},
+  {id:'c',childName:'В Тест',eegPlanned:true,eegCompleted:false,walkAllowed:false},
+  {id:'d',childName:'Г Тест',eegPlanned:true,eegCompleted:true,walkAllowed:true}
+ ].map(p=>({...p,parents:[],admission:null,discharge:null,psychologyStatus:'ready',psychologySessions:[{psychologist:'Тестовый специалист',items:[{label:'ИК',planned:4,done:2}]}]}));
+ for(const role of ['educator','doctor','psychologist','administrator']){
+  const elements=new Map(),node=tag=>({tag,textContent:'',children:[],dataset:{},style:{},classList:{toggle(){}},attrs:{},append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items},setAttribute(k,v){this.attrs[k]=v}});
+  const document={getElementById:id=>{if(!elements.has(id))elements.set(id,{...node(),value:'',scrollTop:0});return elements.get(id)},createElement:node,createTextNode:value=>value};
+  const window={confirm:()=>true};new Function('window','document',source)(window,document);
+  const calls=[],editable=role!=='psychologist';
+  const panel=window.MedsiPatients.mount({staffRole:role,request:async(path,options)=>{
+   if(path.startsWith('/patients?'))return {patients:rows.map(p=>({...p,eegEditable:editable,walkEditable:editable}))};
+   calls.push([path,options.body]);
+   return path==='/walk-permission'?{ok:true,walkAllowed:options.body.allowed}:{ok:true,eegCompleted:options.body.completed};
+  }});
+  const list=()=>elements.get('patientList'),tabs=()=>elements.get('patientQuickTabs').children;
+  const find=(item,predicate)=>predicate(item)?item:item.children?.map(child=>find(child,predicate)).find(Boolean);
+  const flatten=n=>[n.textContent,...(n.children||[]).flatMap(flatten)].join(' ');
+  const psych=()=>find(list(),n=>n.className?.split(' ').includes('patient-psychology'));
+  await panel.loadPatients();
+  if(role==='educator')assert.equal(psych(),undefined);
+  else if(role==='administrator'){assert.equal(psych().tag,'details');assert.equal(psych().open,false);}
+  else assert.equal(psych().tag,'div');
+  assert.equal(tabs().length,3);tabs()[0].onclick();
+  const labels=()=>list().children.map(group=>group.children[0].children[0].textContent);
+  assert.deepEqual(labels(),['ЭЭГ есть · выполнено','ЭЭГ есть · не выполнено','ЭЭГ нет','Нет данных']);
+  assert.match(flatten(list().children[0]),/Г Тест/);
+  assert.match(flatten(list().children[1]),/В Тест/);
+  const eeg=find(list().children[1],n=>n.className?.split(' ').includes('patient-eeg-check'));
+  if(editable){await eeg.onclick();assert.deepEqual(labels(),['ЭЭГ есть · выполнено','ЭЭГ нет','Нет данных']);}else assert.equal(eeg,undefined);
+  tabs()[1].onclick();assert.deepEqual(labels(),['Можно гулять: да','Можно гулять: нет']);
+  const walk=find(list().children[1],n=>n.className?.split(' ').includes('patient-walk-check'));
+  if(editable){await walk.onclick();assert.match(flatten(list().children[0]),/А Тест/);assert.equal(calls.at(-1)[0],'/walk-permission');}else assert.equal(walk,undefined);
+  tabs()[2].onclick();assert.equal(psych().tag,'div');assert.match(flatten(list()).replace(/\s+/gu,' '),/Тестовый специалист ИК 2\/4/);
+  tabs()[2].onclick();if(role==='educator')assert.equal(psych(),undefined);
+ }
 });

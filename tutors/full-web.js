@@ -484,6 +484,7 @@
   function getPatientPanel(){
     if(!patientPanel&&window.MedsiPatients){
       patientPanel=window.MedsiPatients.mount({
+        staffRole,
         canEdit:window.MedsiStaffPermissions.can(staffRole,'discharge'),
         canDiagnose:administrator&&!staffPreview,
         confirmEeg:educator,

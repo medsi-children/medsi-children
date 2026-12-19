@@ -177,7 +177,7 @@
   };
   let phones=[];
   let wardCalendar=null;
-  const patientPanel=window.MedsiPatients.mount({request,canEdit:!fromTutors,confirmEeg:fromTutors,onSnapshot:rows=>wardCalendar?.setPatients(rows)});
+  const patientPanel=window.MedsiPatients.mount({request,canEdit:!fromTutors,confirmEeg:fromTutors,staffRole:fromTutors?'educator':'doctor',onSnapshot:rows=>wardCalendar?.setPatients(rows)});
   const loadPatients=patientPanel.loadPatients;
   if(!fromTutors&&window.MedsiWardCalendar)wardCalendar=window.MedsiWardCalendar.mount({
     request,loadPatients:()=>loadPatients(true),patientsReady:()=>patientPanel.hasData()

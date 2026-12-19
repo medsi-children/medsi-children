@@ -405,7 +405,7 @@ test('educator patient shortcut is a native shared screen with one existing sess
   assert.match(read('chat-overlay/gesture-navigation.js'),/if\(screen==='screenPatients'\)return\(\)=>click\(document.getElementById\('patientBack'\)\)/);
 });
  
-test('patient shortcut uses chat session, renews once on rejection and never redirects or calls doctor writes',async()=>{
+test('patient shortcut uses chat session, renews on rejection and permits only educator status writes',async()=>{
   const panel=read('doctors/panel.js');
   const source=panel.slice(panel.indexOf('  let renewedSession='),panel.indexOf('  window.MedsiDoctors='));
   function harness(initial,renewOK=true,rejectAll=false){
@@ -434,6 +434,10 @@ test('patient shortcut uses chat session, renews once on rejection and never red
   for(const path of ['/login','/discharge','/patient-visibility','/reports','/diagnostics','/phones','/psychology'])
     await assert.rejects(healthy.request(path,{body:{}}),/Действие недоступно/);
   assert.equal(healthy.calls.length,2);
+  await healthy.request('/walk-permission',{body:{patientId:'synthetic',allowed:true}});
+  await healthy.request('/eeg-completion',{body:{patientId:'synthetic',completed:true}});
+  assert.deepEqual(healthy.calls.slice(2).map(x=>x.url),['/doctors/api/educator-walk-permission','/doctors/api/educator-eeg-completion']);
+  assert.ok(healthy.calls.slice(2).every(x=>x.opts.method==='POST'&&x.opts.headers['content-type']==='application/json'));
   const stale=harness({token:'rejected',expiresAt:expiry});
   await stale.request('/session');await stale.request('/patients');
   assert.deepEqual(stale.calls.map(x=>x.url),['/doctors/api/educator-session','/__session/api','/doctors/api/educator-session','/doctors/api/educator-patients']);
@@ -1047,7 +1051,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=eeg-plan-10/);
+  assert.match(html,/shared-patients\.css\?v=walk-permission-1/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1295,7 +1299,7 @@ test('EEG plan and completion distinguish unknown from no and sit above consulta
   assert.match(js,/patient-eeg-status patient-meter-/);
   assert.doesNotMatch(js,/Выполнено: нет данных/);
   assert.match(js,/patient\.eegPlanned==null[\s\S]*?badge\.title=explanation/);
-  assert.ok(js.indexOf('row.append(eeg)')<js.indexOf('const psychology=psychologyStrip(patient)'));
+  assert.ok(js.indexOf('checks.append(eeg)')<js.indexOf('checks.append(walk)')&&js.indexOf('checks.append(walk)')<js.indexOf('const psychology=psychologyStrip(patient)'));
 });
 
  test('EEG acknowledgement updates locally and protects against stale list responses',()=>{
@@ -1305,3 +1309,27 @@ test('EEG plan and completion distinguish unknown from no and sit above consulta
  assert.match(js,/if\(revision!==eegRevision\)return/);
  assert.match(css,/patient-eeg-saving::after/);
  });
+
+test('walk check preserves the last acknowledged state, blocks duplicate writes and updates after acknowledgement',async()=>{
+  const source=read('tutors/shared-patients.js');
+  const elements=new Map(),node=()=>({textContent:'',children:[],dataset:{},style:{},classList:{toggle(){}},attrs:{},
+    replaceChildren(...items){this.children=items},append(...items){this.children.push(...items)},setAttribute(k,v){this.attrs[k]=v}});
+  const document={getElementById:id=>{if(!elements.has(id))elements.set(id,{...node(),value:'',scrollTop:0});return elements.get(id)},createElement:node,createTextNode:value=>value};
+  const window={};new Function('window','document',source)(window,document);
+  const pending=[],calls=[];
+  const patient={id:'synthetic',childName:'Тест',parents:[],admission:null,discharge:null,eegPlanned:false,walkAllowed:false,walkEditable:true};
+  const panel=window.MedsiPatients.mount({request:(path,options)=>{if(path.startsWith('/patients?'))return Promise.resolve({patients:[patient]});calls.push([path,options]);return new Promise((resolve,reject)=>pending.push({resolve,reject}));}});
+  const find=(item,predicate)=>predicate(item)?item:item.children?.map(child=>find(child,predicate)).find(Boolean);
+  const check=()=>find(elements.get('patientList'),item=>item.className?.split(' ').includes('patient-walk-check'));
+  await panel.loadPatients();
+  assert.equal(check().attrs['aria-pressed'],'false');
+  const button=check(),one=button.onclick();await button.onclick();
+  assert.equal(calls.length,1);assert.deepEqual(calls[0],['/walk-permission',{body:{patientId:'synthetic',allowed:true}}]);
+  assert.equal(check().disabled,true);assert.equal(panel.snapshot()[0].walkAllowed,false);
+  pending.shift().resolve({ok:true,walkAllowed:true});await one;
+  assert.equal(panel.snapshot()[0].walkAllowed,true);assert.equal(check().attrs['aria-pressed'],'true');
+  const reject=check().onclick();pending.shift().reject(Error('synthetic outage'));await reject;
+  assert.equal(panel.snapshot()[0].walkAllowed,true);assert.equal(check().attrs['aria-pressed'],'true');assert.equal(elements.get('patientError').textContent,'synthetic outage');
+  const off=check().onclick();pending.shift().resolve({ok:true,walkAllowed:false});await off;
+  assert.equal(panel.snapshot()[0].walkAllowed,false);
+});

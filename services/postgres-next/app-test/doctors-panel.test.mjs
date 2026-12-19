@@ -235,7 +235,8 @@ test('doctor routes require authorization; doctor cookie cannot publish psychoth
   const [administratorCard]=(await (await fetch(base+'/patients',{headers:adminHeaders})).json()).patients;
   assert.equal(administratorCard.syncIssue.reason,'noPlan');
   assert.equal(administratorCard.eegPlanned,false);
-  for(const [token,expected] of [['synthetic-doctor',{id:'synthetic',eegPlanned:false,eegCompleted:null,eegEditable:false}],['synthetic-psychologist',{id:'synthetic'}]]){
+  assert.equal(administratorCard.walkAllowed,false);assert.equal(administratorCard.walkEditable,true);
+  for(const [token,expected] of [['synthetic-doctor',{id:'synthetic',eegPlanned:false,eegCompleted:null,eegEditable:false,walkAllowed:false,walkEditable:true}],['synthetic-psychologist',{id:'synthetic'}]]){
     const response=await fetch(base+'/patients',{headers:{'X-Medsi-Chat-Session':token}});
     assert.deepEqual((await response.json()).patients,[expected]);
   }
@@ -1129,10 +1130,10 @@ test('educator shortcut is authenticated separately and exposes only read-only v
   assert.equal((await fetch(base+'/educator-session',{headers:{'X-Medsi-Tutor-Session':valid.token}})).status,200);
   const response=await fetch(base+'/educator-patients?includeHidden=1&refresh=1',{headers});
   assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
-  assert.deepEqual(listCalls,[{refresh:true,includeHidden:false}]);
+  assert.deepEqual(listCalls,[{refresh:true,includeHidden:false,includeWalkPermissions:true}]);
   assert.deepEqual((await response.json()).patients,[{
     id:'fixture-a',childName:'Test Patient',parents:[],admission:'2026-11-01',discharge:'2026-11-30',
-    dischargeSource:'doctor',eegPlanned:true,eegCompleted:null,eegEditable:true,editable:false,hideable:false
+    dischargeSource:'doctor',eegPlanned:true,eegCompleted:null,eegEditable:true,walkAllowed:false,walkEditable:true,editable:false,hideable:false
   }]);
   for(const endpoint of ['/session','/patients','/reports','/diagnostics','/parent-directory','/phones'])
     assert.equal((await fetch(base+endpoint,{headers})).status,401);
@@ -1989,6 +1990,59 @@ test('manual EEG completion accepts verified clinical staff and educators only',
   assert.equal((await mark('/educator-eeg-completion','doctor')).status,401);
   assert.equal((await mark('/educator-eeg-completion','parent')).status,401);
   assert.deepEqual(writes.map(x=>[x.role,x.completed]),[['doctor',true],['administrator',true],['educator',true],['educator',false]]);
+});
+
+test('walk permission defaults to denied, persists for all authorized roles and never crosses patient IDs',async t=>{
+  let rows=[{key:'test-one|2026-12-01',childName:'Тест Первый',episode:'2026-12-01'},
+    {key:'test-two|2026-12-01',childName:'Тест Второй',episode:'2026-12-01'}];
+  const marks=new Map(),hidden=new Set(),writes=[];
+  const sql=async(strings,...values)=>{
+    const query=strings.join('?');
+    if(query.includes('CREATE TABLE')||query.includes('SELECT patient_id,display_name'))return [[]];
+    if(query.includes('SELECT patient_id FROM doctor_hidden_patients'))return [[...hidden].map(patient_id=>({patient_id}))];
+    if(query.includes('SELECT patient_id,allowed FROM doctor_walk_permissions'))return [[...marks].map(([patient_id,allowed])=>({patient_id,allowed}))];
+    if(query.includes('INSERT INTO doctor_walk_permissions')){marks.set(values[0],values[1]);writes.push(values);return [[]];}
+    throw Error('Unexpected SQL');
+  };
+  const env={NEXT_SESSION_SECRET:'synthetic-secret'};
+  const greenwood={configured:true,read:async()=>rows};
+  const roster=createDoctorsRoster(sql,env,{greenwood});
+  const [first,second]=await roster.list({includeWalkPermissions:true});
+  assert.equal(first.walkAllowed,false);assert.equal(second.walkAllowed,false);
+  const sessions={verifyWorker:async token=>token==='preview'?{role:'educator',preview:true}:['doctor','administrator','educator','psychologist'].includes(token)?{role:token}:null};
+  const app=express();app.use(createDoctorsRouter({sessions,doctorsRoster:roster},env));
+  const server=app.listen(0,'127.0.0.1');t.after(()=>new Promise(resolve=>server.close(resolve)));await once(server,'listening');
+  const base='http://127.0.0.1:'+server.address().port;
+  const path=role=>role==='educator'?'/educator-walk-permission':'/walk-permission';
+  const write=(role,allowed,patientId=first.id,endpoint=path(role))=>fetch(base+endpoint,{method:'POST',headers:{'content-type':'application/json','X-Medsi-Chat-Session':role},body:JSON.stringify({patientId,allowed})});
+  const read=async role=>(await (await fetch(base+(role==='educator'?'/educator-patients':'/patients'),{headers:{'X-Medsi-Chat-Session':role}})).json()).patients;
+  for(const role of ['doctor','administrator','educator']){
+    const response=await write(role,true);assert.equal(response.status,200);assert.deepEqual(await response.json(),{ok:true,walkAllowed:true});
+    for(const reader of ['doctor','administrator','educator']){
+      const current=await read(reader);
+      assert.equal(current.find(p=>p.id===first.id).walkAllowed,true);
+      assert.equal(current.find(p=>p.id===second.id).walkAllowed,false);
+      assert.equal(current.find(p=>p.id===first.id).walkEditable,true);
+      if(reader==='educator')assert.equal('psychologySessions' in current[0],false);
+    }
+    assert.equal((await write(role,false)).status,200);
+    assert.equal((await read(role)).find(p=>p.id===first.id).walkAllowed,false);
+  }
+  assert.equal((await write('psychologist',true)).status,403);
+  assert.equal((await write('parent',true)).status,401);
+  assert.equal((await write('preview',true,first.id,'/educator-walk-permission')).status,401);
+  assert.equal((await write('doctor',true,first.id,'/educator-walk-permission')).status,401);
+  assert.equal((await write('doctor','true')).status,400);
+  assert.equal((await write('doctor',true,'x'.repeat(43))).status,409);
+  assert.equal('walkAllowed' in (await read('psychologist'))[0],false);
+  assert.equal(writes.length,6);
+  assert.equal((await write('doctor',true)).status,200);
+  hidden.add(first.id);
+  assert.equal((await write('doctor',false)).status,409);
+  hidden.clear();
+  rows=[{...rows[0],key:'test-one|2026-12-15',episode:'2026-12-15'},rows[1]];
+  const changed=await createDoctorsRoster(sql,env,{greenwood}).list({includeWalkPermissions:true});
+  assert.equal(changed[0].walkAllowed,false);
 });
 
 test('deleting a child hides only a unique matching registry episode',()=>{

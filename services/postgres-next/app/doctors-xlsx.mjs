@@ -117,6 +117,20 @@ function readEegQuantity(document,cells,value){
   const service=/^(?:\d+\s*[.)]\s*)?(?:электроэнцефалография(?:\s*\(ээг\))?|ээг)\s*[.]?$/iu;
   const quantity=/^(?:количество|кол[.\s-]*во)\s+услуг(?:\s*\(шт\.?\))?$/iu;
   const services=cells.filter(cell=>!list(cell,'f').length&&service.test(labelText(value(cell))));
+  if(!services.length){
+    // A readable service table with no EEG mention has no planned EEG.
+    // Unrecognized EEG labels/complex packages and missing headers remain unknown.
+    if(cells.some(cell=>/(?:ээг|электроэнцефалограф)/iu.test(labelText(value(cell)))))return null;
+    const serviceHeaders=cells.filter(cell=>!list(cell,'f').length&&/^(?:программы и услуги|наименование услуг|наименование программы и услуги)$/iu.test(labelText(value(cell))));
+    const quantityHeaders=cells.filter(cell=>!list(cell,'f').length&&quantity.test(labelText(value(cell))));
+    return serviceHeaders.some(cell=>{
+      const a=cellAddress(cell.getAttribute('r'));
+      return a&&quantityHeaders.some(header=>{
+        const b=cellAddress(header.getAttribute('r'));
+        return b&&b.row===a.row&&b.column>a.column;
+      });
+    })?false:null;
+  }
   if(services.length!==1)return null;
   const position=cellAddress(services[0].getAttribute('r'));
   if(!position)return null;

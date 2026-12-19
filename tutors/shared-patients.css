@@ -226,3 +226,27 @@ details.patient-psychology[open] .patient-psychology-chevron {transform:rotate(2
 .patient-walk .patient-meter-head {align-items:center}
 .patient-walk-stripe {height:4px;border-radius:999px;background:var(--patient-meter-color)}
 .patient-walk .patient-meter-label {margin-right:auto}
+
+/* Three compact colored quick lists above the patient cards. */
+.patient-quick-tabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;min-width:0}
+.patient-quick-tabs.hidden {display:none}
+.patient-quick-tab {display:flex;align-items:center;justify-content:center;gap:6px;min-width:0;min-height:48px;padding:8px 3px;border:0;border-bottom:3px solid transparent;border-radius:10px;font:inherit;font-size:13px;font-weight:760;cursor:pointer;touch-action:manipulation;white-space:nowrap}
+.patient-quick-tab svg {flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.patient-quick-eeg {color:#963b73;background:#fae8f3}
+.patient-quick-walk {color:#227858;background:#e2f5e9}
+.patient-quick-psych {color:#6553ad;background:#eee9fb}
+.patient-quick-tab[aria-expanded=true] {border-bottom-color:currentColor}
+.patient-quick-tab:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+.patient-quick-section {display:grid;gap:4px;padding:10px 12px;border:1px solid color-mix(in srgb,currentColor 12%,transparent);border-radius:11px;background:color-mix(in srgb,currentColor 3%,transparent);min-width:0}
+.patient-quick-group-label {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;color:var(--patient-meter-color,currentColor);background:color-mix(in srgb,var(--patient-meter-color,currentColor) 10%,transparent);border-radius:6px;font-size:12px;font-weight:700}
+.patient-quick-row {display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:38px;padding:3px 4px;min-width:0}
+.patient-quick-row+.patient-quick-row {border-top:1px solid color-mix(in srgb,currentColor 9%,transparent)}
+.patient-quick-name {font-size:15px;font-weight:700;overflow-wrap:anywhere;min-width:0}
+.patient-quick-psychology {gap:7px}
+.patient-quick-empty {font-size:12px;opacity:.76}
+.patient-psychology-quick {border:0;background:transparent;padding:0}
+.patient-psychology-summary .patient-psychology-caption {flex:1;font-size:12px;font-weight:650;opacity:1}
+[data-staff-theme="night"] .patient-quick-eeg {background:#422d40;color:#f4a7d0}
+[data-staff-theme="night"] .patient-quick-walk {background:#25483b;color:#9ae0b8}
+[data-staff-theme="night"] .patient-quick-psych {background:#382f50;color:#c8b7fa}
+@media(max-width:360px){.patient-quick-tabs{gap:4px}.patient-quick-tab{gap:3px;font-size:12px}.patient-quick-tab svg{width:15px;height:15px}}

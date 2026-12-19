@@ -65,6 +65,7 @@ export function createDoctorsRouter(services, env) {
       const allowed=token?auth?.role==='educator'&&!auth.preview:
         !!(legacy&&legacy.length<=8192&&services.sessions?.verifyTutor&&await services.sessions.verifyTutor(legacy));
       if(!allowed)return fail(res,401,'Войдите в панель воспитателей.');
+      req.verifiedEducator=Boolean(auth?.role==='educator'&&!auth.preview);
       return res.json(await fn(req));
     }catch{return fail(res,503,'Сервис временно недоступен.');}
   };
@@ -73,9 +74,10 @@ export function createDoctorsRouter(services, env) {
     ok:true,
     patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:false,includeWalkPermissions:true}))
       .filter(patient=>!patient.hidden)
-      .map(({id,childName,parents,admission,discharge,dischargeSource,eegPlanned,eegCompleted,walkAllowed})=>({
+      .map(({id,childName,parents,admission,discharge,dischargeSource,eegPlanned,eegCompleted,walkAllowed,psychologySessions,psychologyStatus})=>({
         id,childName,parents:parents||[],admission,discharge,dischargeSource,eegPlanned:eegPlanned??null,
-        eegCompleted:eegCompleted??null,eegEditable:eegPlanned===true&&!!admission,walkAllowed:walkAllowed===true,walkEditable:true,editable:false,hideable:false
+        eegCompleted:eegCompleted??null,eegEditable:eegPlanned===true&&!!admission,walkAllowed:walkAllowed===true,walkEditable:true,editable:false,hideable:false,
+        ...(req.verifiedEducator&&Array.isArray(psychologySessions)?{psychologySessions,...(psychologyStatus?{psychologyStatus}:{})}:{})
       }))
   })));
 
@@ -160,13 +162,15 @@ export function createDoctorsRouter(services, env) {
   router.post('/calendar/shift',(req,res)=>calendarRun(req.staffRole,'shift-save')(req,res));
   router.get('/diagnostics',run(()=>({ok:true,sync:services.doctorsPlans?.diagnostics()||null})));
   router.get('/patients',run(async(req)=>({ok:true,
-    patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:req.query.includeHidden==='1',includeSyncDiagnostics:req.staffRole==='administrator',includeWalkPermissions:req.canReadPsychologyCounts===true&&['doctor','administrator'].includes(req.staffRole)})).map(patient=>{
+    patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:req.query.includeHidden==='1',includeSyncDiagnostics:req.staffRole==='administrator',includeWalkPermissions:req.canReadPsychologyCounts===true})).map(patient=>{
       const {eegPlanned,eegCompleted,walkAllowed,psychologySessions,psychologists,psychologyStatus,registryName,...base}=patient;
       const {syncIssue,diskWriteStatus,...visible}=base;
-      const row=req.staffRole==='administrator'?{...base,eegPlanned:eegPlanned??null,eegCompleted:eegCompleted??null,eegEditable:eegPlanned===true&&!!patient.admission&&!patient.hidden}:
-        req.staffRole==='doctor'&&req.canReadPsychologyCounts===true?{...visible,eegPlanned:eegPlanned??null,eegCompleted:eegCompleted??null,eegEditable:eegPlanned===true&&!!patient.admission&&!patient.hidden}:visible;
-      if(req.canReadPsychologyCounts===true&&['doctor','administrator'].includes(req.staffRole)){
-        row.walkAllowed=walkAllowed===true;row.walkEditable=!patient.hidden;
+      const row=req.staffRole==='administrator'?{...base}:{...visible};
+      if(req.canReadPsychologyCounts===true){
+        const canMark=['doctor','administrator'].includes(req.staffRole)&&!patient.hidden;
+        row.eegPlanned=eegPlanned??null;row.eegCompleted=eegCompleted??null;
+        row.eegEditable=canMark&&eegPlanned===true&&!!patient.admission;
+        row.walkAllowed=walkAllowed===true;row.walkEditable=canMark;
       }
       if(req.canReadPsychologyCounts===true&&['doctor','administrator'].includes(req.staffRole)&&patient.hideable&&!patient.hidden){row.nameEditable=true;if(registryName)row.registryName=registryName;}
       return req.canReadPsychologyCounts===true&&Array.isArray(psychologySessions)?{...row,psychologySessions,...(psychologyStatus?{psychologyStatus}:{})}:row;

@@ -152,7 +152,7 @@
     }
     function makeCard(chat){
       const card=document.createElement('button');card.className='chat-card'+(chat.hasUnread?' unread':'');card.type='button';card.dataset.phone=chat.phone||'';
-      const cardTitle=document.createElement('div');cardTitle.className='chat-card-title';cardTitle.textContent=chat.childName||'Без имени ребёнка';
+      const cardTitle=document.createElement('div');cardTitle.className='chat-card-title';cardTitle.textContent=((typeof window!=='undefined'&&window.MedsiPatients?.displayChildName?.(chat.childName,window.MedsiStaffRole||'educator'))||chat.childName)||'Без имени ребёнка';
       if(['educator','administrator'].includes(staffRole)&&typeof chat.online==='boolean'){
         const dot=document.createElement('span');dot.className='medsi-chat-presence'+(chat.online?' is-online':'');dot.dataset.presenceCheckedAt=String(Date.now());dot.setAttribute('role','img');dot.setAttribute('aria-label',chat.online?'Онлайн':'Не в сети');cardTitle.appendChild(dot);
       }
@@ -203,7 +203,7 @@
     function renderThreadHeader(chat){
       chatThreadHeader.replaceChildren();
       const details=document.createElement('div');details.className='chat-identity-details';
-      const heading=document.createElement('div');heading.className='chat-identity-title';heading.textContent=chat.childName||'Без имени ребёнка';
+      const heading=document.createElement('div');heading.className='chat-identity-title';heading.textContent=((typeof window!=='undefined'&&window.MedsiPatients?.displayChildName?.(chat.childName,window.MedsiStaffRole||'educator'))||chat.childName)||'Без имени ребёнка';
       const parent=document.createElement('div');parent.className='chat-identity-parent';parent.textContent=(chat.relationship||'Родитель')+' '+shortName(chat.parentName);
       const phone=document.createElement('div');phone.className='chat-identity-phone';phone.textContent='Телефон: '+(displayPhone(chat.phone)||'—');
       details.append(heading,parent,phone);

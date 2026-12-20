@@ -535,6 +535,8 @@ test('calendar labels omit patronymics and redundant discharge metadata without 
   assert.equal(label('Тестова Анна Сергеевна'),'Тестова Анна');
   assert.equal(label('Анна Тестова'),'Анна Тестова');
   assert.equal(label('Анна'),'Анна');
+  for(const role of ['doctor','psychologist','director'])assert.equal(label('Тестов Иван Иванович 15 лет',role),'Тестов Иван Иванович');
+  assert.equal(label('Тестов Иван Иванович','administrator'),'Тестов Иван');
   assert.doesNotMatch(source,/Из списка пациентов/);
 });
 test('mascot follows page-wide mouse and touch without consuming scroll gestures',()=>{
@@ -941,7 +943,7 @@ test('shared calendar exposes optional multiline event descriptions safely',()=>
  assert.match(css,/\.ward-calendar-event-description\{[^}]*white-space:pre-wrap/);
  for(const html of ['tutors.html','doctors.html']){
    assert.match(read(html),/ward-calendar\.css\?v=20261130-event-description-1/);
-   assert.match(read(html),/ward-calendar\.js\?v=20261209-menu-shift-1/);
+   assert.match(read(html),/ward-calendar\.js\?v=staff-names-1/);
  }
 });
 
@@ -1403,4 +1405,18 @@ test('educator and doctor source cards preserve prose and unknown named headings
     assert.doesNotMatch(parts[0].content,/Второй синтетический/,file);
   }
   assert.equal(validation.validate('evening',raw).checkedBlocks,2);
+});
+
+test('patient display hides patronymics only for educator and administrator',()=>{
+  const js=read('tutors/shared-patients.js');
+  const helper=js.slice(js.indexOf('  function childNameParts('),js.indexOf('  function mount('));
+  const display=new Function(helper+';return displayChildName')();
+  for(const role of ['educator','administrator']){
+    assert.equal(display('Тестов Иван Иванович',role),'Тестов Иван');
+    assert.equal(display('Тестова Анна Сергеевна',role),'Тестова Анна');
+    assert.equal(display('Анна Тестова',role),'Анна Тестова');
+    assert.equal(display('Тестова (Условная) Анна Сергеевна',role),'Тестова (Условная) Анна');
+  }
+  for(const role of ['doctor','psychologist','director'])assert.equal(display('Тестов Иван Иванович',role),'Тестов Иван Иванович');
+  assert.match(js,/childNameParts\(patient\.childName\)\.patronymic/);
 });

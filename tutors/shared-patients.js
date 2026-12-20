@@ -1,6 +1,17 @@
 (() => {
   'use strict';
   const markup="<section id=\"screenPatients\" class=\"medsi-tutor-reports hidden\" aria-labelledby=\"patientTitle\" tabindex=\"-1\">\n    <div class=\"medsi-reports-shell patient-shell\">\n      <header class=\"medsi-reports-header patient-header\">\n        <button id=\"patientBack\" class=\"medsi-reports-back\" type=\"button\" data-home aria-label=\"В меню\">←</button>\n        <h2 id=\"patientTitle\">Список пациентов</h2>\n        <button id=\"refreshPatients\" class=\"medsi-reports-refresh\" type=\"button\" aria-label=\"Обновить список\">↻</button>\n      </header>\n      <div class=\"patient-list-meta\">\n        <p id=\"patientCount\" role=\"status\"></p>\n        <button id=\"patientHiddenToggle\" class=\"patient-visibility hidden\" type=\"button\"></button>\n      </div>\n      <div class=\"patient-search\">\n        <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 4 4\"/></svg>\n        <input id=\"patientSearch\" type=\"search\" placeholder=\"Поиск пациента\" aria-label=\"Поиск пациентов\">\n      </div>\n      <p id=\"patientError\" class=\"medsi-reports-feedback hidden\" role=\"alert\"></p>\n      <nav id=\"patientQuickTabs\" class=\"patient-quick-tabs hidden\" aria-label=\"Быстрые списки\"></nav>\n      <ul id=\"patientList\" class=\"medsi-reports-content\" aria-label=\"Пациенты\"></ul>\n    </div>\n  </section>";
+  function childNameParts(value){
+    const full=String(value||'').trim().replace(/\s+/gu,' ');
+    const words=full.split(' ');
+    const last=words.at(-1)||'';
+    const patronymic=words.length>=3&&/(?:ович|евич|ич|овна|евна|ична|инична|оглы|кызы|уулу|кызы)$/iu.test(last)?words.pop():'';
+    return {full,short:words.join(' '),patronymic};
+  }
+  function displayChildName(value,role){
+    const parts=childNameParts(value);
+    return ['educator','administrator'].includes(role)?parts.short:parts.full;
+  }
   function mount({request,canEdit=false,canDiagnose=false,confirmEeg=false,staffRole='doctor',onBack,onSnapshot}){
     if(!document.getElementById('screenPatients')){
       const fragment=document.createElement('template');fragment.innerHTML=markup;
@@ -312,7 +323,7 @@
   }
   function patientRow(patient,day,scale){
     const row=node('li','medsi-roster-line patient-card');
-    const name=patient.childName||'Имя ребёнка не указано';
+    const name=displayChildName(patient.childName,staffRole)||'Имя ребёнка не указано';
     const identity=node('div','medsi-roster-line-info patient-info');
     const heading=node('div','patient-card-heading');
     const tools=node('div','patient-card-actions');
@@ -352,7 +363,7 @@
     dates.append(patientDate('Госпитализация',patient.admission),discharge);
     row.append(identity,dates);
     const checks=node('div','patient-checks');
-    const clinicalMain=staffRole==='doctor'||staffRole==='psychologist';
+    const clinicalMain=['doctor','psychologist','director'].includes(staffRole);
     if(clinicalMain&&Object.hasOwn(patient,'eegPlanned')){
       const planned=patient.eegPlanned===true;
       const eeg=node('div','patient-eeg');
@@ -414,11 +425,11 @@
     const dialog=node('dialog','doctor-date-editor patient-name-editor');
     const form=node('form');
     const label=node('label','','Имя в приложении');
-    const input=node('input');input.type='text';input.required=true;input.maxLength=160;input.value=patient.childName;
+    const input=node('input');input.type='text';input.required=true;input.maxLength=160;input.value=displayChildName(patient.childName,staffRole);
     label.append(input);
-    const original=patient.registryName||patient.childName;
+    const original=displayChildName(patient.registryName||patient.childName,staffRole);
     const source=node('p','patient-name-source','Исходное имя в Google: '+original);
-    source.hidden=original===patient.childName;
+    source.hidden=original===input.value;
     input.oninput=()=>{source.hidden=input.value.trim()===original;};
     const feedback=node('p','patient-name-source');feedback.setAttribute('role','alert');
     const actions=node('div','doctor-tools');
@@ -430,7 +441,7 @@
       event.preventDefault();if(save.disabled||!input.reportValidity())return;
       save.disabled=true;cancel.disabled=true;input.disabled=true;
       try{
-        const result=await request('/patient-name',{body:{patientId:patient.id,childName:input.value}});
+        const result=await request('/patient-name',{body:{patientId:patient.id,childName:staffRole==='administrator'?[childNameParts(input.value).short,childNameParts(patient.childName).patronymic].filter(Boolean).join(' '):input.value}});
         if(result?.ok!==true)throw Error('Не удалось сохранить имя.');
         eegRevision++;
         patients=patients.map(p=>p.id===patient.id?{...p,childName:result.childName,registryName:result.registryName}:p);
@@ -513,7 +524,7 @@
   }
   function quickRows(rows){
     const ordered=rows.slice().sort((a,b)=>String(a.childName||'').localeCompare(String(b.childName||''),'ru'));
-    const name=patient=>node('span','patient-quick-name',patient.childName||'Имя ребёнка не указано');
+    const name=patient=>node('span','patient-quick-name',displayChildName(patient.childName,staffRole)||'Имя ребёнка не указано');
     const group=(label,tone,items,check)=>{
       if(!items.length)return null;
       const section=node('li','patient-quick-section patient-meter-'+tone);
@@ -623,5 +634,5 @@
       open();
     },{passive:false});
   }
-  window.MedsiPatients=Object.freeze({mount,bindOpen});
+  window.MedsiPatients=Object.freeze({mount,bindOpen,displayChildName});
 })();

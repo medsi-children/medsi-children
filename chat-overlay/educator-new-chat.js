@@ -75,7 +75,7 @@
       if(!rows.length){list.innerHTML='<div class="chat-empty">Нет родителей.</div>';return}
       rows.forEach(r=>{
         const card=document.createElement('button');card.className='chat-card';card.type='button';card.dataset.phone=r.phone||'';
-        const name=document.createElement('div');name.className='chat-card-title';name.textContent=r.childName||'Без имени ребёнка';
+        const name=document.createElement('div');name.className='chat-card-title';name.textContent=((typeof window!=='undefined'&&window.MedsiPatients?.displayChildName?.(r.childName,window.MedsiStaffRole||'educator'))||r.childName)||'Без имени ребёнка';
         const info=document.createElement('div');info.className='chat-card-meta';info.textContent=(r.relationship||'Родитель')+' '+shortName(r.parentName)+'\nТелефон: '+(r.phone?displayPhone(r.phone):'—');
         card.append(name,info);
         card.addEventListener('click',()=>bridgeToCard(r,'open'));

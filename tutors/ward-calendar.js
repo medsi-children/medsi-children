@@ -21,13 +21,13 @@
   const monthLabel=month=>capitalize(new Intl.DateTimeFormat('ru',{month:'long',timeZone:'UTC'}).format(new Date(month+'-01T00:00:00Z')))+' '+month.slice(0,4);
   const shiftMonth=(month,delta)=>{const date=new Date(month+'-01T00:00:00Z');date.setUTCMonth(date.getUTCMonth()+delta);return date.toISOString().slice(0,7)};
   const dayCount=month=>new Date(shiftMonth(month,1)+'-01T00:00:00Z').getTime()/86400000-new Date(month+'-01T00:00:00Z').getTime()/86400000;
-  function calendarChildName(value){
+  function calendarChildName(value,role='educator'){
     const name=String(value||'').trim().replace(/\s+/gu,' ')
       .replace(/(?:\s*[,;]\s*|\s+|\s*\(\s*)\d{1,2}\s*(?:год(?:а)?|лет|л\.?)?\s*\)?$/u,'')
       .replace(/(?:\s*[,;]\s*|\s+|\s*\(\s*)\d{1,2}[./-]\d{1,2}[./-]\d{4}\s*\)?$/u,'').trim();
     const words=name.split(' ');
     // Preserve surname and given name; remove a recognisable final patronymic only.
-    if(words.length>=3&&/(?:ович|евич|ич|овна|евна|ична|инична)$/iu.test(words.at(-1)))words.pop();
+    if(['educator','administrator'].includes(role)&&words.length>=3&&/(?:ович|евич|ич|овна|евна|ична|инична)$/iu.test(words.at(-1)))words.pop();
     return words.join(' ');
   }
   const button=(cls,label,click)=>{const el=node('button',cls,label);el.type='button';el.onclick=click;return el;};
@@ -185,7 +185,7 @@
     function vacationsFor(day){return (vacationCache.get(day.slice(0,7))||[]).filter(e=>e.occurrenceStart<=day&&e.occurrenceEnd>=day)}
     function eventsFor(day){
       const manual=(cache.get(day.slice(0,7))||[]).filter(event=>event.category!=='vacation'&&event.occurrenceStart<=day&&event.occurrenceEnd>=day);
-      const discharges=patients.filter(p=>!p.hidden&&p.discharge===day).map(p=>({id:p.id,category:'discharge',title:'Выписка: '+calendarChildName(p.childName),occurrenceStart:day,occurrenceEnd:day}));
+      const discharges=patients.filter(p=>!p.hidden&&p.discharge===day).map(p=>({id:p.id,category:'discharge',title:'Выписка: '+calendarChildName(p.childName,viewRole()),occurrenceStart:day,occurrenceEnd:day}));
       return [...discharges,...manual].filter(e=>categories[e.category]);
     }
     function eventLabel(event){

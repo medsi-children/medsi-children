@@ -24,7 +24,7 @@
 
   function session(){
     try{
-      const s=JSON.parse(localStorage.getItem('medsi_d1_educator_session_v1'+((window.MedsiStaffRole||'educator')==='educator'?'':'_'+window.MedsiStaffRole))||'null');
+      const s=JSON.parse(localStorage.getItem('medsi_d1_educator_session_v1'+(['educator','administrator'].includes(window.MedsiStaffRole||'educator')?'':'_'+window.MedsiStaffRole))||'null');
       if(!s||!s.token)return null;
       if(Number(s.expiresAt||0)&&Number(s.expiresAt)<=Date.now()+3000)return null;
       return s;
@@ -129,7 +129,7 @@
   async function refreshVisibleList(s){
     const bucket=currentBucket();
     const res=await baseChats(s,bucket,{fresh:true});
-    if((window.MedsiStaffRole||'educator')==='educator'){
+    if(['educator','administrator'].includes(window.MedsiStaffRole||'educator')){
       for(const chat of chatsFrom(res)){
         const dot=activeCard(chat.phone)?.querySelector('.medsi-chat-presence');
         if(dot&&typeof chat.online==='boolean'){dot.dataset.presenceCheckedAt=String(Date.now());dot.classList.toggle('is-online',chat.online);dot.setAttribute('aria-label',chat.online?'Онлайн':'Не в сети');}

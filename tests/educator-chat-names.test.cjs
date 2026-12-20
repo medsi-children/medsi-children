@@ -35,10 +35,10 @@ test('chat metadata keeps child heading, relationship and one phone line',()=>{
   const end=main.indexOf('    function renderList(){',start);
   assert.ok(start>=0&&end>start);
   const makeCard=new Function('document','makeControls','shortName','displayPhone',
-    'preview','openThread','activeChat',
+    'preview','openThread','activeChat','staffRole',
     main.slice(start,end)+'\nreturn makeCard;')(
       {createElement:makeElement},
-      ()=>makeElement('div'),shortName,displayPhone,()=> 'Последнее сообщение',()=>{},null);
+      ()=>makeElement('div'),shortName,displayPhone,()=> 'Последнее сообщение',()=>{},null,'educator');
   const card=makeCard({childName:'Аня Иванова',parentName:'Тамара Петрова',
     relationship:'Мама',phone:'9000000001',lastType:'text'});
   assert.equal(card.children[1].textContent,'Аня Иванова');
@@ -85,7 +85,7 @@ test('new chat picker uses the same parent/child detail labels',()=>{
 });
 
 test('educator chat scripts have fresh cache keys, unrelated identity API remains intact',()=>{
-  assert.match(html,/educator-chat\.js\?v=20261206-fluid-1/);
+  assert.match(html,/educator-chat\.js\?v=20261220-admin-presence-1/);
   assert.match(html,/educator-new-chat\.js\?v=20261129-admin-1/);
   const backend=read('services/postgres-next/app/chat-operations.mjs');
   assert.match(backend,/childName:\[child\.registered_first_name,child\.surname\]/);
@@ -127,7 +127,7 @@ test('quoted replies finish on complete words and show ellipsis, including long 
   assert.match(css,/-webkit-line-clamp:4/);
   assert.match(css,/font-size:\.85rem/);
   assert.match(css,/word-break:normal/);
-  assert.match(html,/educator-chat\.js\?v=20261206-fluid-1/);
+  assert.match(html,/educator-chat\.js\?v=20261220-admin-presence-1/);
   assert.match(html,/educator-exact\.css\?v=20261129-staff-roles-1/);
 });
 
@@ -157,4 +157,23 @@ test('author of every parent message uses exactly the same role and first name a
       'Existing and new parent messages must match the header role exactly');
     assert.equal(renderAuthor({side:'educator'},chat,shortName),'Детское Отделение Медси');
   }
+});
+
+ test('parent presence is rendered and refreshed for educators and administrators only',()=>{
+  const start=main.indexOf('    function makeCard(chat){');
+  const end=main.indexOf('    function renderList(){',start);
+  assert.ok(start>=0&&end>start);
+  const factory=new Function('document','makeControls','shortName','displayPhone','preview','openThread','activeChat','staffRole',main.slice(start,end)+'\nreturn makeCard;');
+  for(const role of ['educator','administrator','doctor','psychologist']){
+    const makeCard=factory({createElement:makeElement},()=>makeElement('div'),getShortName(main),displayPhone,()=>'',()=>{},null,role);
+    for(const online of [true,false,undefined]){
+      const card=makeCard({childName:'Тест',phone:'9000000001',online});
+      const dot=card.children[1].children.find(n=>n.className?.includes('medsi-chat-presence'));
+      assert.equal(Boolean(dot),['educator','administrator'].includes(role)&&typeof online==='boolean');
+      if(dot)assert.equal(dot.className.includes('is-online'),online);
+    }
+  }
+  assert.match(read('services/postgres-next/app/api-router.mjs'),/includePresence:\['educator','administrator'\]\.includes\(auth\.role\)/);
+  assert.match(read('tutors/live-chat-refresh.js'),/\['educator','administrator'\]\.includes\(window\.MedsiStaffRole\|\|'educator'\)/);
+  assert.match(html,/live-chat-refresh\.js\?v=20261220-admin-presence-1/);
 });

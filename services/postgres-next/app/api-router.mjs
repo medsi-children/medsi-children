@@ -323,7 +323,7 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
   }));
   router.get('/chats',run(async(req,res)=>{
     const auth=await allowed(req,res,'chats');if(!auth)return;
-    return chatOperations.listChats(String(req.query.bucket||'all'),{includePresence:auth.role==='educator'});
+    return chatOperations.listChats(String(req.query.bucket||'all'),{includePresence:['educator','administrator'].includes(auth.role)});
   }));
   router.get('/threads/:phone',run(async(req,res)=>{
     if(!await owner(req,res,req.params.phone))return;

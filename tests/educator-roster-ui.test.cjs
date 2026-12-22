@@ -30,7 +30,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
   assert.match(html,/next-settings\.css\?v=20261209-group-pending-1/);
-  assert.match(html,/next-settings\.js\?v=20261219-prose-boundaries-1/);
+  assert.match(html,/next-settings\.js\?v=20261222-roster-hide-phone-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -177,7 +177,7 @@ test('unlinked parent can be deleted without manual child assignment',async()=>{
   assert.match(allText,/Новый ребёнок/);
   assert.match(allText,/Мама Тестовый/);
   assert.doesNotMatch(allText,/Тестовый родитель/);
-  assert.match(allText,/89000000091/);
+  assert.doesNotMatch(allText,/89000000091/);
   const actions=card.children.find(item=>item.className==='medsi-roster-line-actions');
   assert.ok(actions);
   assert.equal(actions.children.length,3);
@@ -202,8 +202,10 @@ test('unlinked parent can be deleted without manual child assignment',async()=>{
   const grouped=pane.children[0],groupInfo=grouped.children[0];
   const rows=groupInfo.children.filter(x=>x.className==='medsi-roster-pending-parent');
   assert.equal(rows.length,2);
-  assert.match(JSON.stringify(rows[0]),/89000000091/);
-  assert.match(JSON.stringify(rows[1]),/89000000092/);
+  assert.match(JSON.stringify(rows[0]),/Мама Тестовый/);
+  assert.doesNotMatch(JSON.stringify(rows[0]),/89000000091/);
+  assert.match(JSON.stringify(rows[1]),/Папа Второй/);
+  assert.doesNotMatch(JSON.stringify(rows[1]),/89000000092/);
   await rows[1].children[1].onclick();
   assert.match(confirms[0],/только профиль родителя/);
   assert.equal(requests.length,1);assert.equal(requests[0][2].phone,'89000000092');
@@ -285,6 +287,7 @@ test('linked and muted profiles preserve actions and fall back to stable order w
   assert.match(JSON.stringify(pane.children[0]),/Арина/);
   assert.match(JSON.stringify(pane.children[1]),/Артём Тестов/);
   assert.match(JSON.stringify(pane.children[2]),/Тестовый профиль/);
+  assert.doesNotMatch(JSON.stringify(pane.children.slice(0,3)),/8900000000[1-4]/);
   // Muted cards must use the same "Мама Имя" format as linked profiles.
   // Review cards and unlinked cards come from different rendering branches.
   const parentLabel=card=>card.children
@@ -376,7 +379,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261219-prose-boundaries-1/);
+  assert.match(html,/next-settings\.js\?v=20261222-roster-hide-phone-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{

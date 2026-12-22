@@ -674,7 +674,6 @@
         const appendParent=(profile,host)=>{
           host.append(textNode('div','medsi-roster-line-parent',
             [(profile.relationship||'Родитель'),String(profile.parentName||'').trim().split(/\s+/u)[0]||'—'].join(' ')));
-          host.append(textNode('div','medsi-roster-unlinked-phone',profile.phone||('8'+profile.phone10)));
         };
         const actions=textNode('div','medsi-roster-line-actions','');
         actions.append(
@@ -724,7 +723,6 @@
         const info=textNode('div','medsi-roster-line-info','');
         info.append(textNode('div','medsi-roster-line-name',String(parent.childName||'').trim()||'Ребёнок не указан'));
         info.append(textNode('div','medsi-roster-line-parent',[(parent.relationship||'Родитель'),String(parent.parentName||'').trim().split(/\s+/u)[0]||'—'].join(' ')));
-        info.append(textNode('div','medsi-roster-unlinked-phone',parent.phone||('8'+parent.phone10)));
         info.append(textNode('div','medsi-roster-review-note','Нужна проверка привязки'));
         card.title='Требуется проверка профиля перед предоставлением доступа к индивидуальным отчётам';
         card.append(info);queueCard(card,parent.registrationAt);

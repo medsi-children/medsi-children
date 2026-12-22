@@ -336,7 +336,6 @@ body.medsi-report-library-open {overflow:hidden}
 .medsi-roster-line-unlinked .medsi-roster-line-name{cursor:default;color:#84969f}
 .medsi-roster-line-unlinked .medsi-roster-line-name:hover{text-decoration:none}
 .medsi-roster-line-unlinked .medsi-roster-line-parent{color:#a0adb5}
-.medsi-roster-unlinked-phone{font-size:12px;color:#a0adb5;overflow-wrap:anywhere}
 .medsi-roster-line-unlinked .medsi-roster-line-actions{align-self:center}
 .medsi-roster-line-unlinked .medsi-roster-status-icon{flex-shrink:0}
 .medsi-roster-review-note{font-size:11px;color:#9aa9b0}

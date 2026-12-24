@@ -36,7 +36,6 @@
   let patients=[],listing=null,renderedDay='',showHidden=false,loaded=false;
   const openPsychology=new Set();
   let quickTopic=null;
-  let eegConfirmed=false;
   const eegPending=new Set();
   const walkPending=new Set();
   let eegRevision=0;
@@ -264,40 +263,59 @@
     }
     return block;
   }
-  function eegCheck(patient){
-    if(!patient.eegEditable||patient.eegPlanned!==true)return null;
-    const completed=patient.eegCompleted;
-    const pending=eegPending.has(patient.id);
+  const neuroServices=[
+    {key:'eeg',label:'ЭЭГ',confirm:'ЭЭГ было выполнено'},
+    {key:'neuro',label:'Осмотр',confirm:'осмотр невролога был выполнен'}
+  ];
+  const completionConfirmed=new Set(),neuroPending=new Set();
+  function eegCheck(patient,service=neuroServices[0]){
+    const {key,label}=service,plannedKey=key+'Planned',completedKey=key+'Completed';
+    if(!patient[key+'Editable']||patient[plannedKey]!==true)return null;
+    const completed=patient[completedKey],pendingSet=key==='eeg'?eegPending:neuroPending;
+    const pending=pendingSet.has(patient.id);
     const check=node('button','patient-eeg-check'+(completed===true?' patient-eeg-checked':'')+(pending?' patient-eeg-saving':''),pending?'':completed===true?'✓':'');
-    check.type='button';check.setAttribute('aria-label',completed===true?'Снять отметку выполнения ЭЭГ':'Отметить ЭЭГ выполненной');
+    check.type='button';check.setAttribute('aria-label',(completed===true?'Снять отметку: ':'Отметить выполненным: ')+label);
     check.setAttribute('aria-pressed',String(completed===true));
-    check.disabled=pending;
-    check.setAttribute('aria-busy',String(pending));
+    check.disabled=pending;check.setAttribute('aria-busy',String(pending));
     check.onclick=async()=>{
-      if(eegPending.has(patient.id))return;
+      if(pendingSet.has(patient.id))return;
       const next=completed!==true;
-      if(next&&confirmEeg&&!eegConfirmed){
-        if(!window.confirm('Вы точно уверены, что ЭЭГ было выполнено?'))return;
-        eegConfirmed=true;
+      if(next&&confirmEeg&&!completionConfirmed.has(key)){
+        if(!window.confirm('Вы точно уверены, что '+service.confirm+'?'))return;
+        completionConfirmed.add(key);
       }
-      if(!next&&!window.confirm('Снять отметку выполнения ЭЭГ?'))return;
-      eegPending.add(patient.id);
-      renderPatients();
+      if(!next&&!window.confirm('Снять отметку выполнения: '+label+'?'))return;
+      pendingSet.add(patient.id);renderPatients();
       let failure='';
       try{
-        const saved=await request('/eeg-completion',{body:{patientId:patient.id,completed:next}});
-        if(saved?.ok!==true||saved.eegCompleted!==next)throw Error('Сервер не подтвердил отметку ЭЭГ.');
+        const saved=await request('/'+key+'-completion',{body:{patientId:patient.id,completed:next}});
+        if(saved?.ok!==true||saved[completedKey]!==next)throw Error('Сервер не подтвердил отметку.');
         eegRevision++;
-        patients=patients.map(p=>p.id===patient.id?{...p,eegCompleted:saved.eegCompleted}:p);
-      }catch(error){failure=error.message||'Не удалось сохранить отметку ЭЭГ.';}
-      finally{
-        eegPending.delete(patient.id);
-        renderPatients();
-        setStatus('patientError',failure);
-      }
+        patients=patients.map(p=>p.id===patient.id?{...p,[completedKey]:saved[completedKey]}:p);
+      }catch(error){failure=error.message||'Не удалось сохранить отметку.';}
+      finally{pendingSet.delete(patient.id);renderPatients();setStatus('patientError',failure);}
     };
-    check.dataset.eegId=patient.id;
+    check.dataset.eegId=patient.id;check.dataset.neuroService=key;
     return check;
+  }
+  function neurologyStrip(patient){
+    const block=node('div','patient-neurology');
+    for(const service of neuroServices){
+      const planned=patient[service.key+'Planned'],completed=patient[service.key+'Completed'];
+      const row=node('div','patient-eeg patient-neuro-line');
+      const badge=node('span','patient-eeg-status patient-meter-'+(planned==null?'unknown':planned?'yes':'no'),service.label+': '+(planned==null?'нет данных':planned?'есть':'нет'));
+      if(planned==null){
+        const explanation='Назначение не подтверждено доступным планом.';
+        badge.title=explanation;badge.setAttribute('aria-description',explanation);
+      }
+      row.append(badge);
+      if(planned===true){
+        row.append(node('span','patient-neuro-completion patient-meter-'+(completed===true?'yes':'no'),completed===true?'Выполнено: да':'Выполнено: нет'));
+        const check=eegCheck(patient,service);if(check)row.append(check);
+      }else row.append(node('span','patient-neuro-empty','—'));
+      block.append(row);
+    }
+    return block;
   }
   function walkCheck(patient){
     if(!patient.walkEditable)return null;
@@ -364,31 +382,7 @@
     row.append(identity,dates);
     const checks=node('div','patient-checks');
     const clinicalMain=['doctor','psychologist','director'].includes(staffRole);
-    if(clinicalMain&&Object.hasOwn(patient,'eegPlanned')){
-      const planned=patient.eegPlanned===true;
-      const eeg=node('div','patient-eeg');
-      const head=node('div','patient-meter-head');
-      const badge=node('span','patient-meter-label patient-eeg-status patient-meter-'+(patient.eegPlanned==null?'unknown':planned?'yes':'no'),patient.eegPlanned==null?'ЭЭГ: нет данных':planned?'ЭЭГ: есть':'ЭЭГ: нет');
-      head.append(badge);
-      if(patient.eegPlanned==null){
-        const explanation='Назначение ЭЭГ не подтверждено доступным планом.';
-        badge.title=explanation;
-        badge.setAttribute('aria-description',explanation);
-      }
-      eeg.append(head);
-      if(planned){
-        const completed=patient.eegCompleted;
-        const state=completed===true?'yes':'no';
-        const completion=node('span','patient-eeg-status patient-meter-'+state,completed===true?'Выполнено: да':'Выполнено: нет');
-        head.append(completion);
-        const check=eegCheck(patient);if(check)head.append(check);
-        const track=node('div','patient-meter-track patient-meter-'+state);
-        const fill=node('span','patient-meter-fill');
-        fill.style.width=completed===true?'100%':'0%';
-        track.append(fill);eeg.append(track);
-      }
-      checks.append(eeg);
-    }
+    if(clinicalMain&&(Object.hasOwn(patient,'eegPlanned')||Object.hasOwn(patient,'neuroPlanned')))checks.append(neurologyStrip(patient));
     if(checks.children.length)row.append(checks);
     if(clinicalMain){
       const psychology=psychologyStrip(patient,'expanded');if(psychology)row.append(psychology);
@@ -507,10 +501,10 @@
     };
     dialog.showModal();
   }
-  const quickTopics=[['eeg','ЭЭГ','<path d="M2 12h4l3-7 4 14 3-7h6"/>'],['walk','Прогулка','<path d="M12 22v-6m0 0H5l4-6H6l6-8 6 8h-3l4 6h-7"/>'],['psych','Занятия','<path d="M4 19V5a1 1 0 0 1 1-1h5l2 2 2-2h5a1 1 0 0 1 1 1v14h-6l-2 2-2-2zM12 6v15"/>']];
+  const quickTopics=[['eeg','Невролог','<path d="M2 12h4l3-7 4 14 3-7h6"/>'],['walk','Прогулка','<path d="M12 22v-6m0 0H5l4-6H6l6-8 6 8h-3l4 6h-7"/>'],['psych','Занятия','<path d="M4 19V5a1 1 0 0 1 1-1h5l2 2 2-2h5a1 1 0 0 1 1 1v14h-6l-2 2-2-2zM12 6v15"/>']];
   function quickTabs(){
     const tabs=id('patientQuickTabs');
-    const enabled=!showHidden&&patients.some(p=>Object.hasOwn(p,'eegPlanned')||Object.hasOwn(p,'walkAllowed')||Object.hasOwn(p,'psychologySessions'));
+    const enabled=!showHidden&&patients.some(p=>Object.hasOwn(p,'eegPlanned')||Object.hasOwn(p,'neuroPlanned')||Object.hasOwn(p,'walkAllowed')||Object.hasOwn(p,'psychologySessions'));
     tabs.classList.toggle('hidden',!enabled);
     if(!enabled){quickTopic=null;tabs.replaceChildren();return;}
     tabs.replaceChildren(...quickTopics.map(([key,label,icon])=>{
@@ -538,12 +532,11 @@
       }
       return section;
     };
-    if(quickTopic==='eeg')return [
-      group('ЭЭГ есть · выполнено','yes',ordered.filter(p=>p.eegPlanned===true&&p.eegCompleted===true),eegCheck),
-      group('ЭЭГ есть · не выполнено','no',ordered.filter(p=>p.eegPlanned===true&&p.eegCompleted!==true),eegCheck),
-      group('ЭЭГ нет','no',ordered.filter(p=>p.eegPlanned===false)),
-      group('Нет данных','unknown',ordered.filter(p=>p.eegPlanned==null))
-    ].filter(Boolean);
+    if(quickTopic==='eeg')return ordered.map(p=>{
+      const section=node('li','patient-quick-section patient-quick-neurology');
+      section.append(name(p),neurologyStrip(p));
+      return section;
+    });
     if(quickTopic==='walk')return [
       group('Можно гулять: да','yes',ordered.filter(p=>p.walkAllowed===true),walkCheck),
       group('Можно гулять: нет','no',ordered.filter(p=>p.walkAllowed!==true),walkCheck)
@@ -571,6 +564,7 @@
     renderedDay=today();
     const scale=patients.reduce((max,patient)=>Math.max(max,remainingDays(patient,renderedDay)??0),14);
     quickTabs();
+    id('patientList').classList.toggle('patient-list-neurology',quickTopic==='eeg');
     id('patientList').replaceChildren(...(quickTopic?quickRows(rows):rows.map(patient=>patientRow(patient,renderedDay,scale))));
     id('patientList').classList.toggle('hidden',!count);
     id('screenPatients').scrollTop=scroll;

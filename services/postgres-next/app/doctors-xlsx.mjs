@@ -113,14 +113,15 @@ const admissionLabel=/^Дата\s+(?:поступления(?: в стацион
 const dischargeLabel=/^(?:Планируемая\s+дата\s+выписки|Дата\s+(?:планируемой\s+)?выписки|Предполагаемая\s+дата\s+выписки)$/iu;
 // A template can list an EEG price and quantity even when the service is not
 // ordered. Only a positive amount in the dedicated service row’s Total counts.
-function readEegTotal(document,cells,value){
-  const service=/^(?:\d+\s*[.)]\s*)?(?:электроэнцефалография(?:\s*\(ээг\))?|ээг)\s*[.]?$/iu;
+const EEG_SERVICE=/^(?:\d+\s*[.)]\s*)?(?:электроэнцефалография(?:\s*\(ээг\))?|ээг)\s*[.]?$/iu;
+const NEURO_SERVICE=/^(?:\d+\s*[.)]\s*)?(?:(?:первичная |повторная )?консультация (?:врача[- ]?)?невролога|(?:первичный |повторный )?осмотр (?:врача[- ]?)?невролога)\s*[.]?$/iu;
+function readServiceTotal(document,cells,value,service,mention){
   const total=/^итого(?:\s*\(руб\.?\))?$/iu;
   const services=cells.filter(cell=>!list(cell,'f').length&&service.test(labelText(value(cell))));
   if(!services.length){
     // A readable service table with no EEG mention has no planned EEG.
     // Unrecognized EEG labels/complex packages and missing headers remain unknown.
-    if(cells.some(cell=>/(?:ээг|электроэнцефалограф)/iu.test(labelText(value(cell)))))return null;
+    if(cells.some(cell=>mention.test(labelText(value(cell)))))return null;
     const serviceHeaders=cells.filter(cell=>!list(cell,'f').length&&/^(?:программы и услуги|наименование услуг|наименование программы и услуги)$/iu.test(labelText(value(cell))));
     const totalHeaders=cells.filter(cell=>!list(cell,'f').length&&total.test(labelText(value(cell))));
     return serviceHeaders.some(cell=>{
@@ -248,7 +249,8 @@ function inspectSheet(zip,workbook,sheet,allowReversed,repair,includeEeg){
     return {zip,workbook,document,path,dates:startCorrect&&separate?dischargeCell:cell,
       admission:repair.admission,discharge:repair.discharge,patient:identity,replacement};
   }
-  const eegPlanned=includeEeg?readEegTotal(document,cells,value):null;
+  const eegPlanned=includeEeg?readServiceTotal(document,cells,value,EEG_SERVICE,/(?:ээг|электроэнцефалограф)/iu):null;
+  const neuroPlanned=includeEeg?readServiceTotal(document,cells,value,NEURO_SERVICE,/(?:невролог)/iu):null;
   const readDate=(cell,allowEmpty=false)=>{
     if(!cell)throw planError('missingPlanFields','Missing plan date cell');
     if(list(cell,'f').length)throw planError('formulaPlanDate','Formula plan date cell');
@@ -268,7 +270,7 @@ function inspectSheet(zip,workbook,sheet,allowReversed,repair,includeEeg){
   if(admissionCell&&dischargeCell){
     const first=readDate(admissionCell),last=readDate(dischargeCell,true);
     if(first.discharge||last.discharge||!allowReversed&&last.admission&&last.admission<first.admission)throw planError('unsupportedDateFormat','Invalid separate plan dates');
-    return {zip,workbook,document,path,dates:dischargeCell,match:last.match,admission:first.admission,discharge:last.admission,patient:identity,identityCell:patient,eegPlanned,separate:true};
+    return {zip,workbook,document,path,dates:dischargeCell,match:last.match,admission:first.admission,discharge:last.admission,patient:identity,identityCell:patient,eegPlanned,neuroPlanned,separate:true};
   }
   // An admission-only label can contain a date range in existing templates.
   const dates=combined||admissionCell;
@@ -276,7 +278,7 @@ function inspectSheet(zip,workbook,sheet,allowReversed,repair,includeEeg){
   const parsed=readDate(dates);
   // An explicitly admission-only value must never be expanded into a discharge range.
   const admissionOnly=!combined&&!parsed.discharge&&!parsed.match?.[4];
-  return {zip,workbook,document,path,dates,...parsed,patient:identity,identityCell:patient,eegPlanned,admissionOnly};
+  return {zip,workbook,document,path,dates,...parsed,patient:identity,identityCell:patient,eegPlanned,neuroPlanned,admissionOnly};
 }
 
 export function readPlanDates(bytes,options) {
@@ -285,8 +287,8 @@ export function readPlanDates(bytes,options) {
 }
 
 export function readPlanClinicalSummary(bytes,{allowReversed=false}={}){
-  const {admission,discharge,patient,eegPlanned}=inspect(bytes,{allowReversed,includeEeg:true});
-  return {admission,discharge,patient,eegPlanned};
+  const {admission,discharge,patient,eegPlanned,neuroPlanned}=inspect(bytes,{allowReversed,includeEeg:true});
+  return {admission,discharge,patient,eegPlanned,neuroPlanned};
 }
 
 export function repairPlanPeriod(bytes,admission,discharge){

@@ -250,3 +250,18 @@ details.patient-psychology[open] .patient-psychology-chevron {transform:rotate(2
 [data-staff-theme="night"] .patient-quick-walk {background:#25483b;color:#9ae0b8}
 [data-staff-theme="night"] .patient-quick-psych {background:#382f50;color:#c8b7fa}
 @media(max-width:360px){.patient-quick-tabs{gap:4px}.patient-quick-tab{gap:3px;font-size:12px}.patient-quick-tab svg{width:15px;height:15px}}
+
+/* Two independent services, one compact patient card. */
+.patient-quick-neurology {gap:8px;padding:12px}
+.patient-neurology {display:grid;gap:4px;min-width:0}
+.patient-neuro-line {display:grid;grid-template-columns:minmax(0,1fr) auto 32px;align-items:center;gap:8px;min-height:34px;padding:3px 7px;background:color-mix(in srgb,currentColor 4%,transparent);border-radius:8px}
+.patient-neuro-line .patient-eeg-status {font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.patient-neuro-completion {font-size:11px;font-weight:650;color:var(--patient-meter-color,currentColor);white-space:nowrap}
+.patient-neuro-empty {grid-column:2/4;text-align:right;opacity:.5;padding-right:4px}
+.patient-neuro-line .patient-eeg-check {width:30px;height:30px}
+.patient-quick-neurology .patient-neuro-line .patient-eeg-status {font-size:13px}
+.patient-quick-neurology .patient-neuro-completion {font-size:12px}
+.patient-quick-neurology .patient-neuro-line {min-height:42px}
+@media(max-width:360px){.patient-neuro-line{gap:4px;padding-inline:5px}.patient-quick-eeg svg{display:none}.patient-quick-neurology .patient-neuro-completion{font-size:11px}}
+
+@media(min-width:740px){#patientList.patient-list-neurology{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}}

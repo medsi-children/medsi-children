@@ -163,6 +163,21 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
       ON CONFLICT(patient_id) DO UPDATE SET completed=EXCLUDED.completed,actor_role=EXCLUDED.actor_role,updated_at=now()`;
     return {ok:true,eegCompleted:completed};
   }
+  let neuroSchema;
+  const prepareNeuro=()=>neuroSchema||=(sql`CREATE TABLE IF NOT EXISTS doctor_neuro_completion (
+    patient_id text PRIMARY KEY, completed boolean NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), actor_role text NOT NULL)`
+    .catch(error=>{neuroSchema=null;throw error;}));
+  async function setNeuroCompleted(id,completed,actor){
+    if(typeof id!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(id)||typeof completed!=='boolean'||!['doctor','administrator','educator'].includes(actor))
+      return {ok:false,status:400,message:'Некорректная отметка осмотра.'};
+    const patient=(await list({includeHidden:false})).find(p=>p.id===id);
+    if(!patient||patient.neuroPlanned!==true||!patient.admission)
+      return {ok:false,status:409,message:'Осмотр невролога не подтверждён в актуальном плане.'};
+    await prepareNeuro();
+    await sql`INSERT INTO doctor_neuro_completion(patient_id,completed,actor_role) VALUES(${id},${completed},${actor})
+      ON CONFLICT(patient_id) DO UPDATE SET completed=EXCLUDED.completed,actor_role=EXCLUDED.actor_role,updated_at=now()`;
+    return {ok:true,neuroCompleted:completed};
+  }
   let walkSchema;
   const prepareWalk=()=>walkSchema||=(sql`CREATE TABLE IF NOT EXISTS doctor_walk_permissions (
     patient_id text PRIMARY KEY, allowed boolean NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), actor_role text NOT NULL)`
@@ -218,6 +233,13 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
       const marks=new Map(rows.map(r=>[r.patient_id,r.completed]));
       for(const p of planned)p.eegCompleted=marks.get(p.id)??null;
     }
+    const neuro=resultRows.filter(p=>p.neuroPlanned===true&&p.admission);
+    if(greenwood?.configured&&neuro.length){
+      await prepareNeuro();
+      const [rows]=await sql`SELECT patient_id,completed FROM doctor_neuro_completion WHERE patient_id=ANY(${neuro.map(p=>p.id)}::text[])`;
+      const marks=new Map(rows.map(r=>[r.patient_id,r.completed]));
+      for(const p of neuro)p.neuroCompleted=marks.get(p.id)??null;
+    }
     if(options?.includeWalkPermissions&&resultRows.length){
       await prepareWalk();
       const [rows]=await sql`SELECT patient_id,allowed FROM doctor_walk_permissions WHERE patient_id=ANY(${resultRows.map(p=>p.id)}::text[])`;
@@ -226,5 +248,5 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
     }
     return resultRows;
   }
-  return {list,listBot,current,setHidden,setEegCompleted,setWalkAllowed,setPatientName,deletionSnapshot,hideDeletedChild};
+  return {list,listBot,current,setHidden,setEegCompleted,setNeuroCompleted,setWalkAllowed,setPatientName,deletionSnapshot,hideDeletedChild};
 }

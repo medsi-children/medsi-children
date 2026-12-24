@@ -47,7 +47,7 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
     const live=diskRead?.get(id,patient.episode,diskDisplay?.key),status=await writer?.status(sql,row?.id);
     const result=view({...patient,id},row,status,diskDisplay,live);
     const plan=diskDisplay?diskDisplay.dates.get(id):live;
-    result.eegPlanned=!diskRead?.failure?.()&&typeof plan?.eegPlanned==='boolean'?plan.eegPlanned:null;
+    for(const field of ['eegPlanned','neuroPlanned'])result[field]=!diskRead?.failure?.()&&typeof plan?.[field]==='boolean'?plan[field]:null;
     const savedScan=diskDisplay?.dates.get(id)?.scan;
     const scan=live||savedScan;
     const targetCount=live?.targets?.length??savedScan?.targetCount??0;
@@ -57,7 +57,7 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
     if(result.dischargeSource==='google'&&scan?.reason==='sampleDischargeMissing')result.dischargeOnlyInRegistry=true;
     const observedIssue=['reversedDischarge','currentFolderAdmissionMismatch','admissionMismatch','patientMismatch','ambiguousIdentity','templatePlan','unmatchedCandidate',
       'givenNameDiffers','surnameLooksSimilar','patronymicDiffers','sampleUnreadable','sampleIdentityUnverified','samplePeriodDiffers','periodRepairPending','periodNeedsReview','planConflict','ambiguousPlanSheet','ambiguousPlanFields','missingPlanFields','formulaPlanDate','unsupportedDateFormat','invalidPlan',
-      'diskDenied','diskRateLimited','diskNetwork','diskResourceMissing','fileTooLarge','scanLimit','nestedFolderLimit','folderLimit','missingHash','fileRead','folderRead','diskReadFailed','nameUnrecognized','ambiguousFolder'].includes(scan?.reason);
+      'noFolder','noPlan','otherEpisode','unsupportedFile','diskDenied','diskRateLimited','diskNetwork','diskResourceMissing','fileTooLarge','scanLimit','nestedFolderLimit','folderLimit','missingHash','fileRead','folderRead','diskReadFailed','nameUnrecognized','ambiguousFolder'].includes(scan?.reason);
     const drift=manual&&status==='synced'&&scan?.writeResult==='dateChanged';
     const failure=diskRead?.failure?.();
     const reasonForRead=failure?.reason||scan?.writeError||(observedIssue?scan.reason:null);

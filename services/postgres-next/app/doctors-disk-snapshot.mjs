@@ -6,7 +6,7 @@ const EEG_ROSTER_FALLBACK_MS=30*60*1000;
 const EEG_RULE='total-v1';
 // Old persisted results were based on quantity. Keep dates, but never display
 // those EEG flags until a scan has checked the actual Total column.
-const currentEeg=value=>value.eegRule===EEG_RULE?value:{...value,eegPlanned:null};
+const currentEeg=value=>value.eegRule===EEG_RULE?value:{...value,eegPlanned:null,neuroPlanned:null};
 export const doctorPatientKey=patient=>digest([patient.id,patient.childName,patient.episode,...(patient.registryName?[patient.registryName]:[])]);
 
 export function doctorRosterKey(patients){
@@ -61,8 +61,10 @@ export function createDoctorsDiskSnapshot({sql,env,now}){
       const dates=new Map();
       for(const patient of patients){
         const value=snapshot?.dates?.[patient.id];
-        if(value?.patientKey===doctorPatientKey(patient)&&value.eegRule===EEG_RULE&&typeof value.eegPlanned==='boolean'&&
-          value.checkedAt>=at-EEG_ROSTER_FALLBACK_MS)dates.set(patient.id,{eegPlanned:value.eegPlanned});
+        if(value?.patientKey===doctorPatientKey(patient)&&value.eegRule===EEG_RULE&&value.checkedAt>=at-EEG_ROSTER_FALLBACK_MS){
+          const flags=Object.fromEntries(['eegPlanned','neuroPlanned'].filter(field=>typeof value[field]==='boolean').map(field=>[field,value[field]]));
+          if(Object.keys(flags).length)dates.set(patient.id,flags);
+        }
       }
       return {key,dates};
     }

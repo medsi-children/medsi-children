@@ -1057,7 +1057,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=neurology-1/);
+  assert.match(html,/shared-patients\.css\?v=neurology-2/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1374,14 +1374,30 @@ test('quick lists show independent neurology services and walking groups, share 
   assert.equal(tabs().length,3);tabs()[0].onclick();
   const labels=()=>list().children.map(group=>group.children[0].children[0].textContent);
   assert.match(flatten(tabs()[0]),/Невролог/);
-  assert.match(flatten(list().children[0]),/А Тест.*ЭЭГ: нет.*Осмотр: нет данных/);
-  assert.match(flatten(list().children[1]),/Б Тест.*ЭЭГ: нет данных/);
-  assert.match(flatten(list().children[2]),/В Тест.*ЭЭГ: есть.*Выполнено: нет.*Осмотр: есть.*Выполнено: нет/);
-  const eeg=find(list().children[2],n=>n.dataset?.neuroService==='eeg');
-  const neuro=find(list().children[2],n=>n.dataset?.neuroService==='neuro');
+  const table=()=>list().children[0].children[0];
+  const matrix=()=>table().children[1].children;
+  const status=(row,col)=>matrix()[row].children[col].children[0];
+  assert.equal(table().tag,'table');
+  assert.deepEqual(table().children[0].children[0].children.map(c=>c.textContent),['Пациент','ЭЭГ','Осмотр']);
+  assert.equal(matrix().length,4);
+  assert.deepEqual(matrix().map(r=>r.children[0].textContent),['А Тест','Б Тест','В Тест','Г Тест']);
+  assert.equal(status(0,1).attrs['aria-label'],'Не назначено');
+  assert.equal(status(0,2).attrs['aria-label'],'Нет данных');
+  assert.equal(status(1,1).attrs['aria-label'],'Нет данных');
+  assert.equal(status(1,1).tag,'span');assert.equal(status(0,1).tag,'span');
+  const eeg=find(matrix()[2],n=>n.dataset?.neuroService==='eeg');
+  const neuro=find(matrix()[2],n=>n.dataset?.neuroService==='neuro');
+  if(editable){
+    assert.equal(eeg.textContent,'');assert.equal(eeg.attrs['aria-pressed'],'false');
+    assert.equal(neuro.textContent,'');assert.equal(neuro.attrs['aria-pressed'],'false');
+  }else{
+    assert.equal(status(2,1).attrs['aria-label'],'Не выполнено');
+    assert.equal(status(3,2).attrs['aria-label'],'Выполнено');
+  }
   if(editable){
     await eeg.onclick();
     assert.equal(panel.snapshot().find(p=>p.id==='c').eegCompleted,true);
+    assert.equal(status(2,1).attrs['aria-pressed'],'true');assert.equal(status(2,2).attrs['aria-pressed'],'false');
     assert.equal(panel.snapshot().find(p=>p.id==='c').neuroCompleted,false);
     await neuro.onclick();
     assert.equal(panel.snapshot().find(p=>p.id==='c').neuroCompleted,true);

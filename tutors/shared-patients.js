@@ -516,6 +516,51 @@
       return button;
     }));
   }
+  function neurologyStatusBadge(state){
+    const status={done:['✓','Выполнено'],pending:['','Не выполнено'],absent:['—','Не назначено'],unknown:['?','Нет данных']}[state];
+    const badge=node('span','patient-neuro-symbol patient-neuro-'+state,status[0]);
+    badge.setAttribute('role','img');
+    badge.setAttribute('aria-label',status[1]);
+    badge.title=status[1];
+    return badge;
+  }
+  function neurologyTable(rows){
+    const section=node('li','patient-neuro-matrix');
+    const table=node('table','patient-neuro-table');
+    table.setAttribute('aria-label','Назначения невролога');
+    const header=node('thead',''),head=node('tr','');
+    for(const label of ['Пациент','ЭЭГ','Осмотр']){
+      const cell=node('th','',label);cell.setAttribute('scope','col');head.append(cell);
+    }
+    header.append(head);table.append(header);
+    const body=node('tbody','');
+    for(const patient of rows){
+      const row=node('tr','');
+      const name=node('th','patient-neuro-name',displayChildName(patient.childName,staffRole)||'Имя ребёнка не указано');
+      name.setAttribute('scope','row');row.append(name);
+      for(const service of neuroServices){
+        const planned=patient[service.key+'Planned'],completed=patient[service.key+'Completed'];
+        const cell=node('td','patient-neuro-cell');
+        const state=planned==null?'unknown':planned===false?'absent':completed===true?'done':'pending';
+        const check=eegCheck(patient,service);
+        if(check){
+          const action=completed===true?'Снять отметку':'Отметить выполненным';
+          check.setAttribute('aria-label',action+': '+service.label+', '+displayChildName(patient.childName,staffRole));
+          cell.append(check);
+        }else cell.append(neurologyStatusBadge(state));
+        row.append(cell);
+      }
+      body.append(row);
+    }
+    table.append(body);section.append(table);
+    const legend=node('div','patient-neuro-legend');
+    for(const [state,label] of [['done','Выполнено'],['pending','Не выполнено'],['absent','Не назначено'],['unknown','Нет данных']]){
+      const item=node('span','patient-neuro-legend-item');
+      const mark=neurologyStatusBadge(state);mark.setAttribute('aria-hidden','true');item.append(mark,node('span','',label));legend.append(item);
+    }
+    section.append(legend);
+    return section;
+  }
   function quickRows(rows){
     const ordered=rows.slice().sort((a,b)=>String(a.childName||'').localeCompare(String(b.childName||''),'ru'));
     const name=patient=>node('span','patient-quick-name',displayChildName(patient.childName,staffRole)||'Имя ребёнка не указано');
@@ -532,11 +577,7 @@
       }
       return section;
     };
-    if(quickTopic==='eeg')return ordered.map(p=>{
-      const section=node('li','patient-quick-section patient-quick-neurology');
-      section.append(name(p),neurologyStrip(p));
-      return section;
-    });
+    if(quickTopic==='eeg')return ordered.length?[neurologyTable(ordered)]:[];
     if(quickTopic==='walk')return [
       group('Можно гулять: да','yes',ordered.filter(p=>p.walkAllowed===true),walkCheck),
       group('Можно гулять: нет','no',ordered.filter(p=>p.walkAllowed!==true),walkCheck)

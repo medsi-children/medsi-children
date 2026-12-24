@@ -250,3 +250,39 @@ details.patient-psychology[open] .patient-psychology-chevron {transform:rotate(2
 [data-staff-theme="night"] .patient-quick-walk {background:#25483b;color:#9ae0b8}
 [data-staff-theme="night"] .patient-quick-psych {background:#382f50;color:#c8b7fa}
 @media(max-width:360px){.patient-quick-tabs{gap:4px}.patient-quick-tab{gap:3px;font-size:12px}.patient-quick-tab svg{width:15px;height:15px}}
+
+/* Two independent services, one compact patient card. */
+.patient-neurology {display:grid;gap:4px;min-width:0}
+.patient-neuro-line {display:grid;grid-template-columns:minmax(0,1fr) auto 32px;align-items:center;gap:8px;min-height:34px;padding:3px 7px;background:color-mix(in srgb,currentColor 4%,transparent);border-radius:8px}
+.patient-neuro-line .patient-eeg-status {font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.patient-neuro-completion {font-size:11px;font-weight:650;color:var(--patient-meter-color,currentColor);white-space:nowrap}
+.patient-neuro-empty {grid-column:2/4;text-align:right;opacity:.5;padding-right:4px}
+.patient-neuro-line .patient-eeg-check {width:30px;height:30px}
+@media(max-width:360px){.patient-neuro-line{gap:4px;padding-inline:5px}.patient-quick-eeg svg{display:none}}
+
+
+
+/* Neurologist quick list: one compact row per child, one status per service. */
+#patientList.patient-list-neurology {grid-template-columns:minmax(0,1fr)}
+.patient-neuro-matrix {min-width:0;display:grid;gap:10px}
+.patient-neuro-table {width:100%;table-layout:fixed;border-spacing:0;border:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:12px;overflow:hidden;background:color-mix(in srgb,currentColor 1%,transparent);font-size:13px}
+.patient-neuro-table thead {background:color-mix(in srgb,currentColor 7%,transparent)}
+.patient-neuro-table th,.patient-neuro-table td {padding:4px 7px;text-align:center;vertical-align:middle}
+.patient-neuro-table thead th {height:34px;font-weight:750}
+.patient-neuro-table th:first-child {width:58%;text-align:left;padding-left:12px;overflow-wrap:anywhere}
+.patient-neuro-table tbody th,.patient-neuro-table tbody td {height:38px;border-top:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+.patient-neuro-name {font-size:14px;font-weight:700;line-height:1.2}
+.patient-neuro-cell {position:relative}
+.patient-neuro-cell .patient-eeg-check,.patient-neuro-symbol {width:26px;height:26px;margin:auto;display:inline-grid;place-items:center;vertical-align:middle;font-size:18px;line-height:1;border-radius:50%;box-sizing:border-box}
+.patient-neuro-cell .patient-eeg-check {position:relative;border:1.6px solid #aebbc3;background:transparent}
+.patient-neuro-cell .patient-eeg-check::before {content:"";position:absolute;inset:-6px -10px}
+.patient-neuro-cell .patient-eeg-checked,.patient-neuro-done {color:#16834b;background:#e1f3e9;border:1.5px solid #6dbd95;font-weight:700}
+.patient-neuro-pending {border:1.6px solid #aebbc3;background:transparent}
+.patient-neuro-absent {color:#91a3ad}
+.patient-neuro-unknown {background:color-mix(in srgb,currentColor 9%,transparent);color:#718892;font-size:14px;font-weight:750}
+.patient-neuro-legend {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;padding:0 8px;font-size:12px;color:inherit;opacity:.88}
+.patient-neuro-legend-item {display:flex;align-items:center;gap:7px;white-space:nowrap}
+.patient-neuro-legend-item .patient-neuro-symbol {width:20px;height:20px;font-size:14px;flex:none;margin:0}
+[data-staff-theme="night"] .patient-neuro-cell .patient-eeg-checked,[data-staff-theme="night"] .patient-neuro-done {background:#25483b;color:#9ae0b8;border-color:#6dbd95}
+[data-staff-theme="night"] .patient-neuro-unknown {color:#aebfc6}
+@media(max-width:350px){.patient-neuro-table{font-size:12px}.patient-neuro-name{font-size:12px}.patient-neuro-table th:first-child{width:54%;padding-left:8px}.patient-neuro-table th,.patient-neuro-table td{padding-inline:4px}.patient-neuro-legend{font-size:11px;gap:6px 7px}}

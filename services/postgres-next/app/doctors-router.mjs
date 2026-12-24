@@ -74,9 +74,9 @@ export function createDoctorsRouter(services, env) {
     ok:true,
     patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:false,includeWalkPermissions:true}))
       .filter(patient=>!patient.hidden)
-      .map(({id,childName,parents,admission,discharge,dischargeSource,eegPlanned,eegCompleted,walkAllowed,psychologySessions,psychologyStatus})=>({
+      .map(({id,childName,parents,admission,discharge,dischargeSource,eegPlanned,eegCompleted,neuroPlanned,neuroCompleted,walkAllowed,psychologySessions,psychologyStatus})=>({
         id,childName,parents:parents||[],admission,discharge,dischargeSource,eegPlanned:eegPlanned??null,
-        eegCompleted:eegCompleted??null,eegEditable:eegPlanned===true&&!!admission,walkAllowed:walkAllowed===true,walkEditable:true,editable:false,hideable:false,
+        eegCompleted:eegCompleted??null,eegEditable:eegPlanned===true&&!!admission,neuroPlanned:neuroPlanned??null,neuroCompleted:neuroCompleted??null,neuroEditable:neuroPlanned===true&&!!admission,walkAllowed:walkAllowed===true,walkEditable:true,editable:false,hideable:false,
         ...(req.verifiedEducator&&Array.isArray(psychologySessions)?{psychologySessions,...(psychologyStatus?{psychologyStatus}:{})}:{})
       }))
   })));
@@ -91,6 +91,17 @@ export function createDoctorsRouter(services, env) {
     const auth=token&&token.length<=8192?await services.sessions?.verifyWorker?.(token):null;
     if(auth?.role!=='educator'||auth.preview)return fail(res,401,'Войдите в панель воспитателей.');
     return saveEeg(req,res,'educator');
+  }));
+  const saveNeuro=async(req,res,role)=>{
+    if(!['doctor','administrator','educator'].includes(role))return fail(res,403,'Недостаточно прав.');
+    const result=await roster.setNeuroCompleted(req.body?.patientId,req.body?.completed,role);
+    return result.ok?res.json(result):fail(res,result.status,result.message);
+  };
+  router.post('/educator-neuro-completion',run(async(req,res)=>{
+    const token=String(req.get('X-Medsi-Chat-Session')||'');
+    const auth=token&&token.length<=8192?await services.sessions?.verifyWorker?.(token):null;
+    if(auth?.role!=='educator'||auth.preview)return fail(res,401,'Войдите в панель воспитателей.');
+    return saveNeuro(req,res,'educator');
   }));
   const saveWalk=async(req,res,role)=>{
     if(!['doctor','administrator','educator'].includes(role))return fail(res,403,'Недостаточно прав.');
@@ -163,13 +174,15 @@ export function createDoctorsRouter(services, env) {
   router.get('/diagnostics',run(()=>({ok:true,sync:services.doctorsPlans?.diagnostics()||null})));
   router.get('/patients',run(async(req)=>({ok:true,
     patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:req.query.includeHidden==='1',includeSyncDiagnostics:req.staffRole==='administrator',includeWalkPermissions:req.canReadPsychologyCounts===true})).map(patient=>{
-      const {eegPlanned,eegCompleted,walkAllowed,psychologySessions,psychologists,psychologyStatus,registryName,...base}=patient;
+      const {eegPlanned,eegCompleted,neuroPlanned,neuroCompleted,walkAllowed,psychologySessions,psychologists,psychologyStatus,registryName,...base}=patient;
       const {syncIssue,diskWriteStatus,...visible}=base;
       const row=req.staffRole==='administrator'?{...base}:{...visible};
       if(req.canReadPsychologyCounts===true){
         const canMark=['doctor','administrator'].includes(req.staffRole)&&!patient.hidden;
         row.eegPlanned=eegPlanned??null;row.eegCompleted=eegCompleted??null;
         row.eegEditable=canMark&&eegPlanned===true&&!!patient.admission;
+        row.neuroPlanned=neuroPlanned??null;row.neuroCompleted=neuroCompleted??null;
+        row.neuroEditable=canMark&&neuroPlanned===true&&!!patient.admission;
         row.walkAllowed=walkAllowed===true;row.walkEditable=canMark;
       }
       if(req.canReadPsychologyCounts===true&&['doctor','administrator'].includes(req.staffRole)&&patient.hideable&&!patient.hidden){row.nameEditable=true;if(registryName)row.registryName=registryName;}
@@ -184,6 +197,10 @@ export function createDoctorsRouter(services, env) {
   router.post('/eeg-completion',run(async(req,res)=>{
     if(!req.canReadPsychologyCounts)return fail(res,403,'Недостаточно прав.');
     return saveEeg(req,res,req.staffRole);
+  }));
+  router.post('/neuro-completion',run(async(req,res)=>{
+    if(!req.canReadPsychologyCounts)return fail(res,403,'Недостаточно прав.');
+    return saveNeuro(req,res,req.staffRole);
   }));
   router.post('/walk-permission',run(async(req,res)=>{
     if(!req.canReadPsychologyCounts)return fail(res,403,'Недостаточно прав.');

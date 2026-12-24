@@ -8,6 +8,7 @@ import AdmZip from 'adm-zip';
 import express from 'express';
 import pg from 'pg';
 import {createPostgresSql} from '../src/connection.mjs';
+import {createDoctorsDiskSnapshot,doctorRosterKey,doctorPatientKey} from '../app/doctors-disk-snapshot.mjs';
 import {createDoctorsRouter} from '../app/doctors-router.mjs';
 import {calendarDate,validateWardEvent,wardEventOccurrence,createWardCalendar,validateWardShift,defaultEducatorShifts,defaultStaffShifts} from '../app/ward-calendar.mjs';
 import {createSessionService,signCompatibleWorkerSession} from '../app/session-auth.mjs';
@@ -236,7 +237,7 @@ test('doctor routes require authorization; doctor cookie cannot publish psychoth
   assert.equal(administratorCard.syncIssue.reason,'noPlan');
   assert.equal(administratorCard.eegPlanned,false);
   assert.equal(administratorCard.walkAllowed,false);assert.equal(administratorCard.walkEditable,true);
-  for(const [token,expected] of [['synthetic-doctor',{id:'synthetic',eegPlanned:false,eegCompleted:null,eegEditable:false,walkAllowed:false,walkEditable:true}],['synthetic-psychologist',{id:'synthetic',eegPlanned:false,eegCompleted:null,eegEditable:false,walkAllowed:false,walkEditable:false}]]){
+  for(const [token,expected] of [['synthetic-doctor',{id:'synthetic',eegPlanned:false,eegCompleted:null,eegEditable:false,neuroPlanned:null,neuroCompleted:null,neuroEditable:false,walkAllowed:false,walkEditable:true}],['synthetic-psychologist',{id:'synthetic',eegPlanned:false,eegCompleted:null,eegEditable:false,neuroPlanned:null,neuroCompleted:null,neuroEditable:false,walkAllowed:false,walkEditable:false}]]){
     const response=await fetch(base+'/patients',{headers:{'X-Medsi-Chat-Session':token}});
     assert.deepEqual((await response.json()).patients,[expected]);
   }
@@ -1133,7 +1134,7 @@ test('educator shortcut is authenticated separately and exposes only read-only v
   assert.deepEqual(listCalls,[{refresh:true,includeHidden:false,includeWalkPermissions:true}]);
   assert.deepEqual((await response.json()).patients,[{
     id:'fixture-a',childName:'Test Patient',parents:[],admission:'2026-11-01',discharge:'2026-11-30',
-    dischargeSource:'doctor',eegPlanned:true,eegCompleted:null,eegEditable:true,walkAllowed:false,walkEditable:true,editable:false,hideable:false
+    dischargeSource:'doctor',eegPlanned:true,eegCompleted:null,eegEditable:true,neuroPlanned:null,neuroCompleted:null,neuroEditable:false,walkAllowed:false,walkEditable:true,editable:false,hideable:false
   }]);
   for(const endpoint of ['/session','/patients','/reports','/diagnostics','/parent-directory','/phones'])
     assert.equal((await fetch(base+endpoint,{headers})).status,401);
@@ -1424,7 +1425,7 @@ test('dated hospitalization subfolder is searched, old plans excluded and mismat
  const patient={id:'a',childName:'Тестов Пациент',episode:'2026-11-01'};
  const scan=async()=>{const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[patient]});await scanner.start();scanner.stop();return scanner.get(patient.id,patient.episode)};
  const correct=await scan();assert.equal(correct.discharge,'2026-11-20');assert.deepEqual(correct.targets.map(x=>x.path),[plan]);
- records.set(plan,book('05.11.2026-20.11.2026'));const mismatch=await scan();assert.equal(mismatch.reason,null);assert.equal(mismatch.planAdmission,'2026-11-05');assert.equal(mismatch.discharge,'2026-11-20');assert.equal(mismatch.targets[0].admission,'2026-11-05');
+ records.set(plan,eegBook('<c r="D15"><v>1</v></c>',{dates:'05.11.2026-20.11.2026',neuroTotal:'<c r="F14"><v>6000</v></c>'}));const mismatch=await scan();assert.equal(mismatch.reason,null);assert.equal(mismatch.planAdmission,'2026-11-05');assert.equal(mismatch.discharge,'2026-11-20');assert.equal(mismatch.targets[0].admission,'2026-11-05');assert.equal(mismatch.eegPlanned,true);assert.equal(mismatch.neuroPlanned,true);
  records.set(plan,book('ноябрь'));const malformed=await scan();assert.equal(malformed.reason,'unsupportedDateFormat');assert.equal(malformed.targets.length,0);
 });
 
@@ -1895,34 +1896,50 @@ test('a surname typo repeated in the folder and workbook needs two distinct comp
   assert.deepEqual(confirmed.targets,[]);
 });
 
-function eegBook(quantity,{header=true,label='3. Электроэнцефалография',discharge='2032-05-20'}={}){
-  const bytes=book('04.05.2032'+(discharge?' — '+discharge:''));
+function eegBook(quantity,{dates=null,neuroTotal=null,header=true,total='<c r="F15"><f>C15*D15</f><v>6000</v></c>',label='3. Электроэнцефалография',discharge='2032-05-20'}={}){
+  const bytes=book(dates??('04.05.2032'+(discharge?' — '+discharge:'')));
   const text=(ref,value)=>`<c r="${ref}" t="inlineStr"><is><t>${value}</t></is></c>`;
   return modifySyntheticBook(bytes,xml=>xml.replace('</sheetData>',
-    '<row r="8">'+text('B8','Программы и услуги')+(header?text('D8','Количество услуг'):'')+'</row>'+
+    '<row r="8">'+text('B8','Программы и услуги')+text('D8','Количество услуг')+(header?text('F8','Итого'):'')+'</row>'+
+    (neuroTotal===null?'':'<row r="14">'+text('B14','2. Консультация невролога')+'<c r="C14"><v>6000</v></c><c r="D14"><v>1</v></c>'+neuroTotal+'</row>')+
     '<row r="15">'+text('B15',label)+'<c r="C15"><v>6000</v></c>'+
-    (quantity??'')+'<c r="F15"><f>C15*D15</f><v>6000</v></c></row>'+
+    (quantity??'')+total+'</row>'+
     '<row r="81">'+text('B81','Комплекс диагностики (в том числе ЭЭГ)')+'<c r="D81"><v>1</v></c></row></sheetData>')
     .replace('</mergeCells>','<mergeCell ref="D8:E8"/><mergeCell ref="D15:E15"/></mergeCells>')).toBuffer();
 }
 
-test('EEG reads only the explicit service quantity, including a merged cell and an empty row',()=>{
-  const read=(q,opts)=>readPlanClinicalSummary(eegBook(q,opts)).eegPlanned;
-  assert.equal(read('<c r="D15"><v>1</v></c>'),true);
-  assert.equal(read('<c r="D15"><v>0</v></c>'),false);
-  assert.equal(read(''),false);
-  assert.equal(read('<c r="D15" t="inlineStr"><is><t>ЭЭГ</t></is></c>'),null);
-  assert.equal(read('<c r="D15"><f>A1</f><v>1</v></c>'),null);
-  assert.equal(read('<c r="D15"><v>1</v></c><c r="E15"><v>0</v></c>'),null);
-  assert.equal(read('<c r="D15"><v>1</v></c>',{header:false}),null);
-  assert.equal(read('<c r="D15"><v>1</v></c>',{label:'Комплекс с ЭЭГ'}),null);
-  assert.equal(read(null,{label:'ЭЭГ',discharge:null}),false);
+test('EEG reads only the total of the dedicated service, not price or quantity',()=>{
+  const read=(total,opts)=>readPlanClinicalSummary(eegBook('<c r="D15"><v>1</v></c>',{total,...opts})).eegPlanned;
+  assert.equal(read('<c r="F15"><v>6000</v></c>'),true);
+  assert.equal(read('<c r="F15"><f>C15*D15</f><v>6000</v></c>'),true);
+  assert.equal(read('<c r="F15"><v>0</v></c>'),false);
+  assert.equal(read('<c r="F15"><f>C15*D15</f><v>0</v></c>'),false);
+  assert.equal(read(''),false); // price=6000 and quantity=1, but total absent
+  assert.equal(read('<c r="F15"/>'),false);
+  assert.equal(read('<c r="F15" t="str"><f>IF(A1=0,"",6000)</f><v></v></c>'),false);
+  assert.equal(read('<c r="F15" t="inlineStr"><is><t>6 000,50</t></is></c>'),true);
+  assert.equal(read('<c r="F15" t="inlineStr"><is><t>ЭЭГ</t></is></c>'),null);
+  assert.equal(read('<c r="F15"><f>C15*D15</f></c>'),null);
+  assert.equal(read('<c r="F15" t="e"><v>#VALUE!</v></c>'),null);
+  assert.equal(read('<c r="F15"><v>6000</v></c>',{header:false}),null);
+  assert.equal(read('<c r="F15"><v>6000</v></c>',{label:'Комплекс с ЭЭГ'}),null);
+  assert.equal(read('',{label:'ЭЭГ',discharge:null}),false);
+  assert.equal(readPlanClinicalSummary(eegBook('<c r="D15"><v>0</v></c>')).eegPlanned,true);
+  assert.equal(readPlanClinicalSummary(eegBook('')).eegPlanned,true);
   const noEeg=modifySyntheticBook(eegBook('<c r="D15"><v>1</v></c>',{label:'Консультация'}),xml=>xml.replace('Комплекс диагностики (в том числе ЭЭГ)','Комплекс диагностики')).toBuffer();
   assert.equal(readPlanClinicalSummary(noEeg).eegPlanned,false);
   const noServiceHeader=modifySyntheticBook(noEeg,xml=>xml.replace('Программы и услуги','Неизвестный заголовок')).toBuffer();
   assert.equal(readPlanClinicalSummary(noServiceHeader).eegPlanned,null);
 });
 
+test('neurologist examination is independent of EEG and uses only its total',()=>{
+  const read=(neuroTotal,total)=>readPlanClinicalSummary(eegBook('<c r="D15"><v>1</v></c>',{neuroTotal,total}));
+  const one=read('<c r="F14"><v>6000</v></c>','');assert.equal(one.neuroPlanned,true);assert.equal(one.eegPlanned,false);
+  const two=read('','<c r="F15"><v>6000</v></c>');assert.equal(two.neuroPlanned,false);assert.equal(two.eegPlanned,true);
+  assert.equal(read('<c r="F14"><f>C14*D14</f><v>6000</v></c>','').neuroPlanned,true);
+  assert.equal(read('<c r="F14"><v>0</v></c>','').neuroPlanned,false);
+  assert.equal(read('<c r="F14" t="e"><v>#REF!</v></c>','').neuroPlanned,null);
+});
 test('EEG follows the current verified plan, with no guess for coincident conflicting copies',()=>{
   const episode='2032-05-04',base={admission:episode,rank:2,discharge:null};
   const no={...base,eegPlanned:false},yes={...base,eegPlanned:true};
@@ -1936,11 +1953,11 @@ test('EEG follows the current verified plan, with no guess for coincident confli
 test('EEG from a matched Disk plan without a discharge persists in the display snapshot',async()=>{
   const root='disk:/',folder=root+'Тестов Пациент',path=folder+'/План.xlsx',episode='2032-05-04';
   const patient={id:'synthetic',childName:'Тестов Пациент',episode,registry:true};
-  const bytes=eegBook('<c r="D15"><v>1</v></c>',{discharge:null});
-  const file={type:'file',path,name:'План.xlsx',sha256:hash(bytes)};
+  let bytes=eegBook('<c r="D15"><v>1</v></c>',{discharge:null});
+  const file=()=>({type:'file',path,name:'План.xlsx',sha256:hash(bytes)});
   let unavailable=false,now=Date.now();
-  const disk={list:async name=>name===root?[{type:'dir',name:'Тестов Пациент',path:folder}]:unavailable?Promise.reject(Error()):[file],
-    stat:async()=>file,download:async()=>bytes};
+  const disk={list:async name=>name===root?[{type:'dir',name:'Тестов Пациент',path:folder}]:unavailable?Promise.reject(Error()):[file()],
+    stat:async()=>file(),download:async()=>bytes};
   const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[patient],now:()=>now});
   try{
     await scanner.start();
@@ -1948,17 +1965,35 @@ test('EEG from a matched Disk plan without a discharge persists in the display s
     assert.equal((await scanner.readDisplay([patient])).dates.get(patient.id).eegPlanned,true);
     const newcomer={id:'new',childName:'Новый Пациент',episode};
     const changedRoster=await scanner.readDisplay([patient,newcomer]);
-    assert.deepEqual(changedRoster.dates.get(patient.id),{eegPlanned:true});
+    assert.deepEqual(changedRoster.dates.get(patient.id),{eegPlanned:true,neuroPlanned:false});
     assert.equal(changedRoster.dates.has(newcomer.id),false);
     assert.equal((await scanner.readDisplay([{...patient,episode:'2032-05-05'},newcomer])).dates.has(patient.id),false);
     assert.equal((await scanner.readDisplay([{...patient,childName:'Другой Пациент'},newcomer])).dates.has(patient.id),false);
     now+=31*60*1000;
     assert.equal((await scanner.readDisplay([patient,newcomer])).dates.has(patient.id),false);
+    bytes=eegBook('<c r="D15"><v>1</v></c>',{discharge:null,total:''});
+    now++;
+    await scanner.start();
+    assert.equal(scanner.get(patient.id,episode).eegPlanned,false);
+    assert.equal((await scanner.readDisplay([patient])).dates.get(patient.id).eegPlanned,false);
     unavailable=true;
     now++;
     await scanner.start();
     assert.equal((await scanner.readDisplay([patient])).dates.get(patient.id).eegPlanned,null);
   }finally{scanner.stop();}
+});
+
+test('legacy quantity-based snapshot keeps dates but does not report EEG before a fresh scan',async()=>{
+  const patient={id:'synthetic',childName:'Тестовый Пациент',episode:'2032-05-04'};
+  const now=Date.now(),rosterKey=doctorRosterKey([patient]);
+  const old={eegPlanned:true,discharge:'2032-05-20',checkedAt:now,patientKey:doctorPatientKey(patient)};
+  const sql=async parts=>parts.join('').includes('SELECT roster_key')?[[{roster_key:rosterKey,scan_started:now,dates:{[patient.id]:old}}]]:[[]];
+  const snapshot=createDoctorsDiskSnapshot({sql,env:{},now:()=>now});
+  const display=(await snapshot.forRoster([patient])).dates.get(patient.id);
+  assert.equal(display.discharge,old.discharge);
+  assert.equal(display.eegPlanned,null);
+  assert.equal((await snapshot.read(rosterKey))[patient.id].eegPlanned,null);
+  assert.equal((await snapshot.forRoster([patient,{id:'new',childName:'Другой Пациент',episode:patient.episode}])).dates.has(patient.id),false);
 });
 
 test('a personalized example with the current admission can supply EEG without a discharge',async()=>{
@@ -1982,7 +2017,7 @@ test('a personalized example with the current admission can supply EEG without a
 
 test('manual EEG completion accepts verified clinical staff and educators only',async t=>{
   const writes=[];
-  const services={sessions:{verifyWorker:async token=>['doctor','administrator','educator','psychologist'].includes(token)?{role:token}:null},doctorsRoster:{setEegCompleted:async(id,completed,role)=>{writes.push({id,completed,role});return {ok:true,eegCompleted:completed};}}};
+  const services={sessions:{verifyWorker:async token=>['doctor','administrator','educator','psychologist'].includes(token)?{role:token}:null},doctorsRoster:{setEegCompleted:async(id,completed,role)=>{writes.push({id,completed,role});return {ok:true,eegCompleted:completed};},setNeuroCompleted:async(id,completed,role)=>{writes.push({id,completed,role,service:'neuro'});return {ok:true,neuroCompleted:completed};}}};
   const app=express();app.use(createDoctorsRouter(services,{NEXT_SESSION_SECRET:'synthetic-secret'}));
   const server=app.listen(0,'127.0.0.1');t.after(()=>new Promise(resolve=>server.close(resolve)));await once(server,'listening');
   const base='http://127.0.0.1:'+server.address().port;
@@ -1994,8 +2029,43 @@ test('manual EEG completion accepts verified clinical staff and educators only',
   assert.equal((await mark('/educator-eeg-completion','doctor')).status,401);
   assert.equal((await mark('/educator-eeg-completion','parent')).status,401);
   assert.deepEqual(writes.map(x=>[x.role,x.completed]),[['doctor',true],['administrator',true],['educator',true],['educator',false]]);
+  for(const role of ['doctor','administrator'])assert.equal((await mark('/neuro-completion',role)).status,200);
+  assert.equal((await mark('/educator-neuro-completion','educator')).status,200);
+  assert.equal((await mark('/neuro-completion','psychologist')).status,403);
+  assert.equal((await mark('/educator-neuro-completion','parent')).status,401);
+  assert.deepEqual(writes.slice(4).map(x=>[x.role,x.service]),[['doctor','neuro'],['administrator','neuro'],['educator','neuro']]);
 });
 
+test('neurologist completion is persisted independently and only for planned current patients',async()=>{
+  const rows=[{key:'test-one|2032-05-04',childName:'Тест Первый',episode:'2032-05-04'},
+    {key:'test-two|2032-05-04',childName:'Тест Второй',episode:'2032-05-04'}];
+  const marks={eeg:new Map(),neuro:new Map()},hidden=new Set();
+  const sql=async(strings,...values)=>{
+    const query=strings.join('?');
+    if(query.includes('CREATE TABLE')||query.includes('SELECT patient_id,display_name'))return [[]];
+    if(query.includes('SELECT patient_id FROM doctor_hidden_patients'))return [[...hidden].map(patient_id=>({patient_id}))];
+    for(const key of ['eeg','neuro']){
+      if(query.includes('SELECT patient_id,completed FROM doctor_'+key+'_completion'))return [[...marks[key]].map(([patient_id,completed])=>({patient_id,completed}))];
+      if(query.includes('INSERT INTO doctor_'+key+'_completion')){marks[key].set(values[0],values[1]);return [[]];}
+    }
+    throw Error('Unexpected SQL');
+  };
+  const greenwood={configured:true,read:async()=>rows};
+  let planned=true;
+  const plans={dates:async()=>({eegPlanned:true,neuroPlanned:planned})};
+  const roster=createDoctorsRoster(sql,{NEXT_SESSION_SECRET:'synthetic-secret'},{greenwood,plans});
+  const [first,second]=await roster.list();
+  assert.equal((await roster.setNeuroCompleted(first.id,true,'doctor')).ok,true);
+  let [updated,other]=await roster.list();
+  assert.equal(updated.neuroCompleted,true);assert.equal(updated.eegCompleted,null);
+  assert.equal(other.id,second.id);assert.equal(other.neuroCompleted,null);
+  assert.equal((await roster.setEegCompleted(first.id,true,'educator')).ok,true);
+  assert.equal((await roster.setNeuroCompleted(first.id,false,'educator')).ok,true);
+  [updated]=await roster.list();assert.equal(updated.eegCompleted,true);assert.equal(updated.neuroCompleted,false);
+  assert.equal((await roster.setNeuroCompleted(first.id,true,'psychologist')).status,400);
+  planned=false;assert.equal((await roster.setNeuroCompleted(first.id,true,'doctor')).status,409);
+  planned=true;hidden.add(first.id);assert.equal((await roster.setNeuroCompleted(first.id,true,'doctor')).status,409);
+});
 test('walk permission defaults to denied, persists for all authorized roles and never crosses patient IDs',async t=>{
   let rows=[{key:'test-one|2026-12-01',childName:'Тест Первый',episode:'2026-12-01'},
     {key:'test-two|2026-12-01',childName:'Тест Второй',episode:'2026-12-01'}];

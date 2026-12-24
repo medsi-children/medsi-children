@@ -192,6 +192,21 @@ export function nearAdmission(plan,patient,options,identities,matcher){
   const owners=identities.filter(x=>matcher.matchesOptions(plan.patient,x.options));
   return owners.length===1&&owners[0].p.id===patient.id;
 }
+// A registry year typo can be corroborated by the actual treatment plan:
+// exact day/month, same explicit discharge, a plausible short stay, and a
+// literal identity unique among all active patients. Never alter the registry
+// key or authorize writes on the basis of this read-only correction.
+export function registryYearMismatch(plan,patient,options,identities,matcher){
+  if(!validIsoDate(plan.admission)||!validIsoDate(patient.episode)||!validIsoDate(plan.discharge)||
+    plan.discharge!==patient.registryDischarge||plan.admission===patient.episode||
+    plan.admission.slice(5)!==patient.episode.slice(5))return false;
+  const plannedDays=(Date.parse(plan.discharge)-Date.parse(plan.admission))/86400000;
+  const registryDays=(Date.parse(plan.discharge)-Date.parse(patient.episode))/86400000;
+  if(plannedDays<0||plannedDays>90||registryDays>=0&&registryDays<=90)return false;
+  if(!matcher.matchesOptions(plan.patient,options,{literal:true}))return false;
+  const owners=identities.filter(x=>matcher.matchesOptions(plan.patient,x.options));
+  return owners.length===1&&owners[0].p.id===patient.id;
+}
 export function candidateRootPlan(name,options){
   const tokens=fullName(name).match(/\p{L}+(?:-\p{L}+)*/gu)||[];
   return options.some(parts=>parts.slice(0,2).some(word=>word.length>=4&&tokens.includes(word)));
@@ -343,7 +358,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
         else if(candidates.length>12)result.status='ambiguousFolder';
         else{
           stats.matched++;
-          let plans=[];const near=[],monthMismatch=[],periodTypos=[],samplePlans=[],surnamePlans=[];
+          let plans=[];const near=[],monthMismatch=[],yearMismatch=[],periodTypos=[],samplePlans=[],surnamePlans=[];
           let unverified=0,strongUnverified=0,currentFolderParseReason=null;
           const unreadableRanks=[];
           const exactOwner=(name,path)=>{
@@ -412,6 +427,8 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
                   const owners=matchingOwners(d.patient,file.path,p.episode,true);
                   if(owners.length===1&&owners[0].p.id===p.id)monthMismatch.push(plan);
                   else{reportMismatch(owners,matchedFolder);unverified++;}
+                }else if(registryYearMismatch(d,p,options,identities,matcher)){
+                  yearMismatch.push(plan);increment(patientCounts,'registryYearMismatch');
                 }else if(nearAdmission(d,p,options,identities,matcher)){
                   near.push(plan);increment(patientCounts,'admissionOffOneDay');
                 }else if(inCurrentFolder){
@@ -449,14 +466,16 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           // exactly one stay and no exact-stay document contradicts it.
           let planAdmission=p.episode;
           const datedAdmissions=new Set(monthMismatch.map(t=>t.admission));
-          const episodeConflict=datedAdmissions.size>1||plans.length>0&&datedAdmissions.size>0;
+          const yearAdmissions=new Set(yearMismatch.map(t=>t.admission));
+          const episodeConflict=datedAdmissions.size>1||plans.length>0&&datedAdmissions.size>0||
+            yearAdmissions.size>1||yearMismatch.length>0&&(plans.length>0||datedAdmissions.size>0||near.length>0);
           if(!plans.length&&datedAdmissions.size===1){
             planAdmission=[...datedAdmissions][0];plans=[...monthMismatch];
             // An undated/root near-match is not a second episode when it has the same admission.
             for(let i=near.length-1;i>=0;i--)if(near[i].admission===planAdmission){plans.push(near[i]);near.splice(i,1);}
             monthMismatch.length=0;delete patientCounts.admissionOffOneDay;
           }
-          if(periodTypos.length===1&&!incomplete&&!unverified&&!near.length&&!datedAdmissions.size&&
+          if(periodTypos.length===1&&!yearMismatch.length&&!incomplete&&!unverified&&!near.length&&!datedAdmissions.size&&
             !patientCounts.currentFolderAdmissionMismatch&&!patientCounts.ambiguousIdentity&&!patientCounts.patientMismatch&&
             plans.length&&plans.every(t=>t.admission===p.episode&&t.discharge===p.registryDischarge)&&
             !patientCounts.otherEpisode){
@@ -467,7 +486,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           let confirmedSample=false,sampleReview=null;
           const eligibleSampleEeg=[];
           let sampleEegConflict=false;
-          if(!plans.length&&!periodTypos.length&&!near.length&&!datedAdmissions.size&&!incomplete&&
+          if(!plans.length&&!yearMismatch.length&&!periodTypos.length&&!near.length&&!datedAdmissions.size&&!incomplete&&
             !patientCounts.patientMismatch&&!patientCounts.ambiguousIdentity&&!strongUnverified&&
             samplePlans.length>0&&samplePlans.length<=8&&validIsoDate(p.registryDischarge)&&p.registryDischarge>=p.episode){
             let agreeing=0,conflict=false;
@@ -494,7 +513,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
             confirmedSample=agreeing>0&&!conflict;
             if(!confirmedSample&&reviews.size===1)[sampleReview]=reviews;
           }
-          const confirmedSurname=surnamePlans.length===1&&!plans.length&&!periodTypos.length&&!near.length&&
+          const confirmedSurname=surnamePlans.length===1&&!plans.length&&!yearMismatch.length&&!periodTypos.length&&!near.length&&
             !datedAdmissions.size&&!incomplete&&!strongUnverified&&!patientCounts.patientMismatch&&!patientCounts.ambiguousIdentity;
           if(confirmedSurname){
             const surname=/^\p{L}+(?:-\p{L}+)*/u.exec(p.childName.trim())?.[0];
@@ -502,6 +521,15 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           }
           result=confirmedSurname?{status:'verified',discharge:p.registryDischarge,kind:'surnameCorroborated'}:
             confirmedSample?{status:'verified',discharge:p.registryDischarge,kind:'sample'}:chooseReadOnlyPlan(plans);
+          const yearFinal=yearMismatch.some(t=>t.rank===3);
+          const yearUnreadable=strongUnverified&&(!yearFinal||unreadableRanks.some(r=>r>=3));
+          const yearCorroborated=!incomplete&&!episodeConflict&&!yearUnreadable&&!periodTypos.length&&
+            !plans.length&&!near.length&&!monthMismatch.length&&!surnamePlans.length&&yearAdmissions.size===1&&
+            !patientCounts.patientMismatch&&!patientCounts.ambiguousIdentity;
+          if(yearCorroborated){
+            planAdmission=[...yearAdmissions][0];
+            result={status:'admissionMismatch',discharge:null,candidateDischarge:p.registryDischarge,kind:'registryYearCorroborated'};
+          }
           if(episodeConflict)result={status:'conflict',discharge:null};
           if(incomplete)result={status:'incomplete',discharge:null};
           // Never override a verified exact-stay date or an exact-stay conflict.
@@ -519,7 +547,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           // An unreadable older/lower-priority document cannot supersede an
           // independently verified final plan for the current stay. A same
           // or higher-priority unreadable document still prevents a decision.
-          const verifiedFinal=plans.some(t=>t.rank===3&&t.admission===planAdmission&&(!t.discharge||t.discharge>=planAdmission));
+          const verifiedFinal=(yearCorroborated?yearMismatch:plans).some(t=>t.rank===3&&t.admission===planAdmission&&(!t.discharge||t.discharge>=planAdmission));
           const clinicalUnreadable=strongUnverified&&(!verifiedFinal||unreadableRanks.some(r=>r>=3));
           // Dates can disagree while service totals independently agree.
           // Keep the discharge conflict, but require the same verified stay
@@ -535,13 +563,15 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           const planned=field=>incomplete||clinicalUnreadable||periodTypos.length||episodeConflict?null:
             confirmedSurname?planEegConsensus(surnamePlans,field):
             eligibleSampleEeg.length&&!sampleEegConflict?planEegConsensus(eligibleSampleEeg,field):
+            yearCorroborated?choosePlanEeg(yearMismatch,planAdmission,field):
             corroboratedNear?choosePlanEeg(near,[...nearAdmissions][0],field):choosePlanEeg(plans,planAdmission,field);
           const dischargePlaceholder=plans.some(t=>t.dischargePlaceholder);
           const eegPlanned=planned('eegPlanned'),neuroPlanned=planned('neuroPlanned');
           result={...result,eegPlanned,neuroPlanned,dischargePlaceholder,sampleReview,episodeForCheck:planAdmission,planAdmission,monthSuggestion,targets:plans.map(({path,version,discharge,admission})=>({path,version,discharge,...(admission!==p.episode?{admission}:{})})).sort((a,b)=>a.path.localeCompare(b.path)),
-            writeReady:!incomplete&&!near.length&&!episodeConflict&&!periodTypos.length&&!confirmedSample&&!confirmedSurname&&!dischargePlaceholder,unverified,currentFolderParseReason,
+            writeReady:!incomplete&&!yearMismatch.length&&!near.length&&!episodeConflict&&!periodTypos.length&&!confirmedSample&&!confirmedSurname&&!dischargePlaceholder,unverified,currentFolderParseReason,
             ...(monthMismatch.length&&!plans.length?{foundAdmission:monthMismatch.sort((a,b)=>(Date.parse(b.created)||0)-(Date.parse(a.created)||0)||(Date.parse(b.modified)||0)-(Date.parse(a.modified)||0))[0].admission}:{}),
-            ...(near.length&&!plans.length?{foundAdmission:near[0].admission}:{})};
+            ...(near.length&&!plans.length?{foundAdmission:near[0].admission}:{}),
+            ...(yearCorroborated?{foundAdmission:planAdmission}:{})};
         }
         result.reason=periodTyposReason(result,patientCounts,autoRepair&&writer?.enabled);
         for(const [key,value] of Object.entries(patientCounts))counts[key]=(counts[key]||0)+value;

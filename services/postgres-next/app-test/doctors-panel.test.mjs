@@ -1992,6 +1992,26 @@ test('a one-day discrepancy with matching registry discharge can display service
   const mismatch=await scan({...patient,registryDischarge:'2032-05-21'});
   assert.equal(mismatch.eegPlanned,null);assert.equal(mismatch.neuroPlanned,null);
 });
+test('a corroborated registry year typo displays actual plan dates and services without changing the patient key or writing',async()=>{
+  const root='disk:/',folder=root+'Тестов Пациент',path=folder+'/План итог.xlsx';
+  const empty=opts=>eegBook('',{dates:'04.05.2032-20.05.2032',total:'',neuroTotal:'',...opts});
+  let bytes=empty({});
+  const file=()=>({type:'file',path,name:'План итог.xlsx',sha256:hash(bytes)});
+  const patient={id:'synthetic',childName:'Тестов Пациент',episode:'2029-05-04',registry:true,registryDischarge:'2032-05-20'};
+  const disk={list:async p=>p===root?[{type:'dir',name:'Тестов Пациент',path:folder}]:[file()],stat:async()=>file(),download:async()=>bytes,upload:async()=>assert.fail('registry year typo must not authorize writes')};
+  const scan=async(p,others=[])=>{const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[p,...others]});
+    try{await scanner.start();return {result:scanner.get(p.id,p.episode),display:(await scanner.readDisplay([p,...others])).dates.get(p.id)};}finally{scanner.stop();}};
+  const {result,display}=await scan(patient);
+  assert.equal(result.episode,patient.episode);assert.equal(result.planAdmission,'2032-05-04');
+  assert.equal(result.candidateDischarge,'2032-05-20');assert.equal(result.status,'admissionMismatch');
+  assert.equal(result.eegPlanned,false);assert.equal(result.neuroPlanned,false);assert.equal(result.writeReady,false);assert.deepEqual(result.targets,[]);
+  assert.equal(display.planAdmission,'2032-05-04');assert.equal(display.eegPlanned,false);assert.equal(display.neuroPlanned,false);
+  assert.equal((await scan({...patient,registryDischarge:'2032-05-21'})).result.eegPlanned,null);
+  assert.equal((await scan({...patient,episode:'2029-05-06'})).result.neuroPlanned,null);
+  assert.equal((await scan(patient,[{...patient,id:'duplicate',episode:'2031-05-04'}])).result.eegPlanned,null);
+  bytes=empty({dates:'04.05.2032-20.09.2032'});
+  assert.equal((await scan({...patient,registryDischarge:'2032-09-20'})).result.eegPlanned,null);
+});
 test('EEG follows the current verified plan, with no guess for coincident conflicting copies',()=>{
   const episode='2032-05-04',base={admission:episode,rank:2,discharge:null};
   const no={...base,eegPlanned:false},yes={...base,eegPlanned:true};

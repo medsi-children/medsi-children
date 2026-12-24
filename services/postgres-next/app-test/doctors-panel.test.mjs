@@ -1940,6 +1940,78 @@ test('neurologist examination is independent of EEG and uses only its total',()=
   assert.equal(read('<c r="F14"><v>0</v></c>','').neuroPlanned,false);
   assert.equal(read('<c r="F14" t="e"><v>#REF!</v></c>','').neuroPlanned,null);
 });
+test('a zero-day discharge placeholder does not hide independently verified clinical services',async()=>{
+  const bytes=eegBook('<c r="D15"><v>1</v></c>',{dates:'04.05.2032-00.05.2032',neuroTotal:'<c r="F14"><v>6000</v></c>'});
+  const summary=readPlanClinicalSummary(bytes,{allowReversed:true});
+  assert.equal(summary.admission,'2032-05-04');assert.equal(summary.discharge,null);
+  assert.equal(summary.dischargePlaceholder,true);assert.equal(summary.eegPlanned,true);assert.equal(summary.neuroPlanned,true);
+  assert.throws(()=>readPlanDates(bytes),/Invalid plan date/);
+  assert.throws(()=>updatePlanDischarge(bytes,'2032-05-20'),/Invalid plan date/);
+  for(const dates of ['00.05.2032-20.05.2032','04.05.2032-00.13.2032','04.05.2032-31.02.2032']){
+    assert.throws(()=>readPlanClinicalSummary(eegBook('',{dates})),/Invalid plan date/);
+  }
+  const root='disk:/',folder=root+'Тестов Пациент',path=folder+'/План.xlsx';
+  const patient={id:'synthetic',childName:'Тестов Пациент',episode:'2032-05-04',registry:true,registryDischarge:'2032-05-20'};
+  const item={type:'file',path,name:'План.xlsx',sha256:hash(bytes)};
+  const disk={list:async p=>p===root?[{type:'dir',name:'Тестов Пациент',path:folder}]:[item],stat:async()=>item,download:async()=>bytes,upload:async()=>assert.fail('read only')};
+  const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[patient]});
+  try{await scanner.start();const result=scanner.get(patient.id,patient.episode);
+    assert.equal(result.eegPlanned,true);assert.equal(result.neuroPlanned,true);assert.equal(result.discharge,null);
+    assert.equal(result.reason,'dischargePlaceholder');assert.equal(result.writeReady,false);
+    const display=(await scanner.readDisplay([patient])).dates.get(patient.id);
+    assert.equal(display.eegPlanned,true);assert.equal(display.neuroPlanned,true);
+  }finally{scanner.stop();}
+});
+test('clinical consensus is independent of conflicting discharge dates and lower-priority unreadable plans',async()=>{
+  const root='disk:/',folder=root+'Тестов Пациент',final=folder+'/План итог.xlsx',other=folder+'/План второй итог.xlsx',old=folder+'/План предварительный.xlsx';
+  const empty=opts=>eegBook('<c r="D15"><v>1</v></c>',{total:'',neuroTotal:'',...opts});
+  const records=new Map([[final,empty({})],[old,empty({dates:'ошибка'})]]);
+  const patient={id:'synthetic',childName:'Тестов Пациент',episode:'2032-05-04',registry:true,registryDischarge:'2032-05-20'};
+  const item=path=>({type:'file',path,name:path.split('/').at(-1),sha256:hash(records.get(path))});
+  const disk={list:async p=>p===root?[{type:'dir',name:'Тестов Пациент',path:folder}]:[...records.keys()].map(item),stat:async p=>item(p),download:async p=>records.get(p)};
+  const scan=async()=>{const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[patient]});
+    try{await scanner.start();return scanner.get(patient.id,patient.episode);}finally{scanner.stop();}};
+  const first=await scan();assert.equal(first.eegPlanned,false);assert.equal(first.neuroPlanned,false);
+  records.set(other,empty({discharge:'2032-05-21'}));
+  const conflict=await scan();assert.equal(conflict.status,'conflict');assert.equal(conflict.discharge,null);assert.equal(conflict.eegPlanned,false);assert.equal(conflict.neuroPlanned,false);
+  records.set(other,eegBook('',{discharge:'2032-05-21',neuroTotal:''}));
+  const disagree=await scan();assert.equal(disagree.eegPlanned,null);assert.equal(disagree.neuroPlanned,false);
+  records.set(other,empty({dates:'ошибка'}));const unknown=await scan();assert.equal(unknown.eegPlanned,null);assert.equal(unknown.neuroPlanned,null);
+});
+test('a one-day discrepancy with matching registry discharge can display services but never authorize a write',async()=>{
+  const root='disk:/',folder=root+'Тестов Пациент',path=folder+'/План итог.xlsx';
+  const bytes=eegBook('',{dates:'05.05.2032-20.05.2032',total:'',neuroTotal:''});
+  const item={type:'file',path,name:'План итог.xlsx',sha256:hash(bytes)};
+  const patient={id:'synthetic',childName:'Тестов Пациент',episode:'2032-05-04',registry:true,registryDischarge:'2032-05-20'};
+  const disk={list:async p=>p===root?[{type:'dir',name:'Тестов Пациент',path:folder}]:[item],stat:async()=>item,download:async()=>bytes};
+  const scan=async p=>{const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[p]});
+    try{await scanner.start();return scanner.get(p.id,p.episode);}finally{scanner.stop();}};
+  const result=await scan(patient);
+  assert.equal(result.status,'admissionMismatch');assert.equal(result.discharge,null);assert.deepEqual(result.targets,[]);
+  assert.equal(result.writeReady,false);assert.equal(result.eegPlanned,false);assert.equal(result.neuroPlanned,false);
+  const mismatch=await scan({...patient,registryDischarge:'2032-05-21'});
+  assert.equal(mismatch.eegPlanned,null);assert.equal(mismatch.neuroPlanned,null);
+});
+test('a corroborated registry year typo displays actual plan dates and services without changing the patient key or writing',async()=>{
+  const root='disk:/',folder=root+'Тестов Пациент',path=folder+'/План итог.xlsx';
+  const empty=opts=>eegBook('',{dates:'04.05.2032-20.05.2032',total:'',neuroTotal:'',...opts});
+  let bytes=empty({});
+  const file=()=>({type:'file',path,name:'План итог.xlsx',sha256:hash(bytes)});
+  const patient={id:'synthetic',childName:'Тестов Пациент',episode:'2029-05-04',registry:true,registryDischarge:'2032-05-20'};
+  const disk={list:async p=>p===root?[{type:'dir',name:'Тестов Пациент',path:folder}]:[file()],stat:async()=>file(),download:async()=>bytes,upload:async()=>assert.fail('registry year typo must not authorize writes')};
+  const scan=async(p,others=[])=>{const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[p,...others]});
+    try{await scanner.start();return {result:scanner.get(p.id,p.episode),display:(await scanner.readDisplay([p,...others])).dates.get(p.id)};}finally{scanner.stop();}};
+  const {result,display}=await scan(patient);
+  assert.equal(result.episode,patient.episode);assert.equal(result.planAdmission,'2032-05-04');
+  assert.equal(result.candidateDischarge,'2032-05-20');assert.equal(result.status,'admissionMismatch');
+  assert.equal(result.eegPlanned,false);assert.equal(result.neuroPlanned,false);assert.equal(result.writeReady,false);assert.deepEqual(result.targets,[]);
+  assert.equal(display.planAdmission,'2032-05-04');assert.equal(display.eegPlanned,false);assert.equal(display.neuroPlanned,false);
+  assert.equal((await scan({...patient,registryDischarge:'2032-05-21'})).result.eegPlanned,null);
+  assert.equal((await scan({...patient,episode:'2029-05-06'})).result.neuroPlanned,null);
+  assert.equal((await scan(patient,[{...patient,id:'duplicate',episode:'2031-05-04'}])).result.eegPlanned,null);
+  bytes=empty({dates:'04.05.2032-20.09.2032'});
+  assert.equal((await scan({...patient,registryDischarge:'2032-09-20'})).result.eegPlanned,null);
+});
 test('EEG follows the current verified plan, with no guess for coincident conflicting copies',()=>{
   const episode='2032-05-04',base={admission:episode,rank:2,discharge:null};
   const no={...base,eegPlanned:false},yes={...base,eegPlanned:true};

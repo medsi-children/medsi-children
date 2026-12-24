@@ -46,6 +46,17 @@ function repairDateToken(token,expected,other,field){
   return token.replace(/\d+/g,part=>order[index++]===component?String(wanted[component]).padStart(part.length,'0'):part);
 }
 
+// A zero day is used as an explicit unknown-discharge placeholder in
+// clinical templates. It is not a date, and must never be written back.
+function unknownDischargeDay(token){
+  if(typeof token!=='string')return false;
+  const compact=token.replace(/\s/gu,'');
+  const match=/^00[./](\d{1,2})[./](\d{4})$/.exec(compact)||/^(\d{4})-(\d{2})-00$/.exec(compact);
+  if(!match)return false;
+  const [year,month]=compact.includes('-')?[match[1],match[2]]:[match[2],match[1]];
+  return validIsoDate(year+'-'+month.padStart(2,'0')+'-01');
+}
+
 function toIso(date) {
   if (!date) return null;
   if(validIsoDate(date))return date;
@@ -261,9 +272,10 @@ function inspectSheet(zip,workbook,sheet,allowReversed,repair,includeEeg){
     if(textDate&&!match)throw planError('unsupportedDateFormat','Unsupported plan date range');
     try{
       const admission=match?toIso(match[2]):nativeDate(zip,workbook,cell,raw);
-      const discharge=match?toIso(match[5]):null;
+      const dischargePlaceholder=Boolean(includeEeg&&match&&unknownDischargeDay(match[5]));
+      const discharge=dischargePlaceholder?null:match?toIso(match[5]):null;
       if(discharge&&discharge<admission&&!allowReversed)throw Error('Invalid plan date order');
-      return {admission,discharge,match};
+      return {admission,discharge,match,...(dischargePlaceholder?{dischargePlaceholder:true}:{})};
     }catch(error){throw planError('unsupportedDateFormat',error.message);}
   };
   if(combined&&(admissionCell||dischargeCell))throw planError('ambiguousPlanFields','Ambiguous combined and separate date fields');
@@ -287,8 +299,8 @@ export function readPlanDates(bytes,options) {
 }
 
 export function readPlanClinicalSummary(bytes,{allowReversed=false}={}){
-  const {admission,discharge,patient,eegPlanned,neuroPlanned}=inspect(bytes,{allowReversed,includeEeg:true});
-  return {admission,discharge,patient,eegPlanned,neuroPlanned};
+  const {admission,discharge,patient,eegPlanned,neuroPlanned,dischargePlaceholder}=inspect(bytes,{allowReversed,includeEeg:true});
+  return {admission,discharge,patient,eegPlanned,neuroPlanned,...(dischargePlaceholder?{dischargePlaceholder:true}:{})};
 }
 
 export function repairPlanPeriod(bytes,admission,discharge){

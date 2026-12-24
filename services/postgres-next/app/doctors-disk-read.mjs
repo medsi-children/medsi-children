@@ -31,6 +31,7 @@ const identityHints=['givenNameDiffers','surnameLooksSimilar','patronymicDiffers
 const parseReasons=['ambiguousPlanSheet','ambiguousPlanFields','missingPlanFields','formulaPlanDate','unsupportedDateFormat','invalidPlan'];
 function periodTyposReason(result,counts,autoRepair){
   if(result.kind==='sample'||result.kind==='surnameCorroborated')return null;
+  if(result.dischargePlaceholder&&result.status!=='incomplete'&&result.status!=='conflict'&&!result.discharge)return 'dischargePlaceholder';
   if(result.sampleReview&&counts.templatePlan&&result.status!=='incomplete'&&result.status!=='conflict')return result.sampleReview;
   if(counts.periodTypo&&result.status!=='incomplete'&&result.status!=='conflict'){
     return autoRepair?'periodRepairPending':'periodNeedsReview';
@@ -344,6 +345,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           stats.matched++;
           let plans=[];const near=[],monthMismatch=[],periodTypos=[],samplePlans=[],surnamePlans=[];
           let unverified=0,strongUnverified=0,currentFolderParseReason=null;
+          const unreadableRanks=[];
           const exactOwner=(name,path)=>{
             if(!matcher.matchesOptions(name,options,{literal:true}))return false;
             const owners=matchingOwners(name,path,p.episode,true);
@@ -399,7 +401,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
               }
               const folderMonth=hospitalizationFolderMonth(file.path);
               const inCurrentFolder=folderMonth===p.episode?.slice(0,7);
-              if(parsed.invalid){if(matchedFolder)strongUnverified++;increment(patientCounts,'invalidPlan');if(parsed.reason!=='invalidPlan')increment(patientCounts,parsed.reason);if(inCurrentFolder)currentFolderParseReason=parsed.reason;unverified++;continue;}
+              if(parsed.invalid){if(matchedFolder){strongUnverified++;unreadableRanks.push(rank(file.name));}increment(patientCounts,'invalidPlan');if(parsed.reason!=='invalidPlan')increment(patientCounts,parsed.reason);if(inCurrentFolder)currentFolderParseReason=parsed.reason;unverified++;continue;}
               const d=parsed.dates;
               const plan={...d,path:file.path,version,rank:rank(file.name),created:file.created,
                 modified:file.modified,nameDate:fileDate(file.name)};
@@ -514,12 +516,30 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           const expected=suggested.size===1?[...suggested][0]:null;
           const monthSuggestion=expected&&!incomplete&&!near.length&&!monthMismatch.length&&!unverified&&result.status!=='conflict'&&plans.every(t=>!t.discharge||t.discharge<planAdmission||t.discharge===expected)?{original:reversed[0].discharge,date:expected}:null;
           if(periodTypos.length)increment(patientCounts,'periodTypo');
-          const planned=field=>incomplete||strongUnverified||periodTypos.length||episodeConflict||result.status==='conflict'?null:
+          // An unreadable older/lower-priority document cannot supersede an
+          // independently verified final plan for the current stay. A same
+          // or higher-priority unreadable document still prevents a decision.
+          const verifiedFinal=plans.some(t=>t.rank===3&&t.admission===planAdmission&&(!t.discharge||t.discharge>=planAdmission));
+          const clinicalUnreadable=strongUnverified&&(!verifiedFinal||unreadableRanks.some(r=>r>=3));
+          // Dates can disagree while service totals independently agree.
+          // Keep the discharge conflict, but require the same verified stay
+          // and consensus among the current versions for each service.
+          // The existing nearAdmission gate requires a unique literal
+          // identity and a one-day difference. Matching the registry's
+          // explicit discharge independently corroborates that stay for
+          // service display only. Do not adopt a date or create write targets.
+          const nearAdmissions=new Set(near.map(t=>t.admission));
+          const corroboratedNear=!plans.length&&near.length>0&&nearAdmissions.size===1&&
+            !unverified&&!strongUnverified&&!monthMismatch.length&&!sampleEegConflict&&
+            validIsoDate(p.registryDischarge)&&near.every(t=>t.discharge===p.registryDischarge);
+          const planned=field=>incomplete||clinicalUnreadable||periodTypos.length||episodeConflict?null:
             confirmedSurname?planEegConsensus(surnamePlans,field):
-            eligibleSampleEeg.length&&!sampleEegConflict?planEegConsensus(eligibleSampleEeg,field):choosePlanEeg(plans,planAdmission,field);
+            eligibleSampleEeg.length&&!sampleEegConflict?planEegConsensus(eligibleSampleEeg,field):
+            corroboratedNear?choosePlanEeg(near,[...nearAdmissions][0],field):choosePlanEeg(plans,planAdmission,field);
+          const dischargePlaceholder=plans.some(t=>t.dischargePlaceholder);
           const eegPlanned=planned('eegPlanned'),neuroPlanned=planned('neuroPlanned');
-          result={...result,eegPlanned,neuroPlanned,sampleReview,episodeForCheck:planAdmission,planAdmission,monthSuggestion,targets:plans.map(({path,version,discharge,admission})=>({path,version,discharge,...(admission!==p.episode?{admission}:{})})).sort((a,b)=>a.path.localeCompare(b.path)),
-            writeReady:!incomplete&&!near.length&&!episodeConflict&&!periodTypos.length&&!confirmedSample&&!confirmedSurname,unverified,currentFolderParseReason,
+          result={...result,eegPlanned,neuroPlanned,dischargePlaceholder,sampleReview,episodeForCheck:planAdmission,planAdmission,monthSuggestion,targets:plans.map(({path,version,discharge,admission})=>({path,version,discharge,...(admission!==p.episode?{admission}:{})})).sort((a,b)=>a.path.localeCompare(b.path)),
+            writeReady:!incomplete&&!near.length&&!episodeConflict&&!periodTypos.length&&!confirmedSample&&!confirmedSurname&&!dischargePlaceholder,unverified,currentFolderParseReason,
             ...(monthMismatch.length&&!plans.length?{foundAdmission:monthMismatch.sort((a,b)=>(Date.parse(b.created)||0)-(Date.parse(a.created)||0)||(Date.parse(b.modified)||0)-(Date.parse(a.modified)||0))[0].admission}:{}),
             ...(near.length&&!plans.length?{foundAdmission:near[0].admission}:{})};
         }

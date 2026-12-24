@@ -57,7 +57,7 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
     if(result.dischargeSource==='google'&&scan?.reason==='sampleDischargeMissing')result.dischargeOnlyInRegistry=true;
     const observedIssue=['reversedDischarge','currentFolderAdmissionMismatch','admissionMismatch','patientMismatch','ambiguousIdentity','templatePlan','unmatchedCandidate',
       'givenNameDiffers','surnameLooksSimilar','patronymicDiffers','sampleUnreadable','sampleIdentityUnverified','samplePeriodDiffers','periodRepairPending','periodNeedsReview','planConflict','ambiguousPlanSheet','ambiguousPlanFields','missingPlanFields','formulaPlanDate','unsupportedDateFormat','invalidPlan',
-      'noFolder','noPlan','otherEpisode','unsupportedFile','diskDenied','diskRateLimited','diskNetwork','diskResourceMissing','fileTooLarge','scanLimit','nestedFolderLimit','folderLimit','missingHash','fileRead','folderRead','diskReadFailed','nameUnrecognized','ambiguousFolder'].includes(scan?.reason);
+      'dischargePlaceholder','noFolder','noPlan','otherEpisode','unsupportedFile','diskDenied','diskRateLimited','diskNetwork','diskResourceMissing','fileTooLarge','scanLimit','nestedFolderLimit','folderLimit','missingHash','fileRead','folderRead','diskReadFailed','nameUnrecognized','ambiguousFolder'].includes(scan?.reason);
     const drift=manual&&status==='synced'&&scan?.writeResult==='dateChanged';
     const failure=diskRead?.failure?.();
     const reasonForRead=failure?.reason||scan?.writeError||(observedIssue?scan.reason:null);

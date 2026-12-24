@@ -111,21 +111,21 @@ const identityLabel=/^(?:Ф\.?\s*И\.?\s*О\.?\s*(?:пациента|реб[её
 const rangeLabel=/^(?:Период пребывания в стационаре|Сроки госпитализации|Дата\s*,\s*время|Дата и время|Дата\s*\/\s*время|Дата\s+и\s+время\s+госпитализации|Период госпитализации|Срок госпитализации|Даты госпитализации|Дата поступления\s*[-–—/]\s*(?:дата\s*)?выписки)$/iu;
 const admissionLabel=/^Дата\s+(?:поступления(?: в стационар)?|госпитализации)(?:\s*[,;]\s*время)?$/iu;
 const dischargeLabel=/^(?:Планируемая\s+дата\s+выписки|Дата\s+(?:планируемой\s+)?выписки|Предполагаемая\s+дата\s+выписки)$/iu;
-// Extract only the quantity on the dedicated EEG service row. The price,
-// total and descriptions of larger packages cannot establish a reservation.
-function readEegQuantity(document,cells,value){
+// A template can list an EEG price and quantity even when the service is not
+// ordered. Only a positive amount in the dedicated service row’s Total counts.
+function readEegTotal(document,cells,value){
   const service=/^(?:\d+\s*[.)]\s*)?(?:электроэнцефалография(?:\s*\(ээг\))?|ээг)\s*[.]?$/iu;
-  const quantity=/^(?:количество|кол[.\s-]*во)\s+услуг(?:\s*\(шт\.?\))?$/iu;
+  const total=/^итого(?:\s*\(руб\.?\))?$/iu;
   const services=cells.filter(cell=>!list(cell,'f').length&&service.test(labelText(value(cell))));
   if(!services.length){
     // A readable service table with no EEG mention has no planned EEG.
     // Unrecognized EEG labels/complex packages and missing headers remain unknown.
     if(cells.some(cell=>/(?:ээг|электроэнцефалограф)/iu.test(labelText(value(cell)))))return null;
     const serviceHeaders=cells.filter(cell=>!list(cell,'f').length&&/^(?:программы и услуги|наименование услуг|наименование программы и услуги)$/iu.test(labelText(value(cell))));
-    const quantityHeaders=cells.filter(cell=>!list(cell,'f').length&&quantity.test(labelText(value(cell))));
+    const totalHeaders=cells.filter(cell=>!list(cell,'f').length&&total.test(labelText(value(cell))));
     return serviceHeaders.some(cell=>{
       const a=cellAddress(cell.getAttribute('r'));
-      return a&&quantityHeaders.some(header=>{
+      return a&&totalHeaders.some(header=>{
         const b=cellAddress(header.getAttribute('r'));
         return b&&b.row===a.row&&b.column>a.column;
       });
@@ -135,7 +135,7 @@ function readEegQuantity(document,cells,value){
   const position=cellAddress(services[0].getAttribute('r'));
   if(!position)return null;
   const headers=cells.flatMap(cell=>{
-    if(list(cell,'f').length||!quantity.test(labelText(value(cell))))return [];
+    if(list(cell,'f').length||!total.test(labelText(value(cell))))return [];
     const address=cellAddress(cell.getAttribute('r'));
     return address&&address.row<position.row&&address.column>position.column?[address]:[];
   }).sort((a,b)=>b.row-a.row);
@@ -150,14 +150,18 @@ function readEegQuantity(document,cells,value){
   for(const cell of cells){
     const a=cellAddress(cell.getAttribute('r'));
     if(!a||a.row!==position.row||a.column<first.column||a.column>right)continue;
-    if(list(cell,'f').length||['e','b','d'].includes(cell.getAttribute('t')))return null;
+    const type=cell.getAttribute('t');
+    if(['e','b','d'].includes(type))return null;
     const raw=value(cell).trim();
+    // Excel formulas with a cached result are valid. A formula with no
+    // calculated result is unknown, not an empty/unscheduled service.
+    if(list(cell,'f').length&&(!list(cell,'v').length||!raw&&type!=='str'))return null;
     if(raw)entries.push(raw);
   }
   if(!entries.length)return false;
-  if(entries.length!==1||!/^\d+(?:[.,]0+)?$/u.test(entries[0]))return null;
-  const number=Number(entries[0].replace(',','.'));
-  return Number.isSafeInteger(number)?number>0:null;
+  if(entries.length!==1||!/^(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)(?:[.,]\d+)?$/u.test(entries[0]))return null;
+  const number=Number(entries[0].replace(/[ \u00a0\u202f]/gu,'').replace(',','.'));
+  return Number.isFinite(number)?number>0:null;
 }
 
 function inspect(bytes,{allowReversed=false,repair=null,includeEeg=false}={}) {
@@ -244,7 +248,7 @@ function inspectSheet(zip,workbook,sheet,allowReversed,repair,includeEeg){
     return {zip,workbook,document,path,dates:startCorrect&&separate?dischargeCell:cell,
       admission:repair.admission,discharge:repair.discharge,patient:identity,replacement};
   }
-  const eegPlanned=includeEeg?readEegQuantity(document,cells,value):null;
+  const eegPlanned=includeEeg?readEegTotal(document,cells,value):null;
   const readDate=(cell,allowEmpty=false)=>{
     if(!cell)throw planError('missingPlanFields','Missing plan date cell');
     if(list(cell,'f').length)throw planError('formulaPlanDate','Formula plan date cell');

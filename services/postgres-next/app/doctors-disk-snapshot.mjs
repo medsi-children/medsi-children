@@ -3,6 +3,10 @@ import {createHash} from 'node:crypto';
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const MAX_AGE_MS=24*60*60*1000;
 const EEG_ROSTER_FALLBACK_MS=30*60*1000;
+const EEG_RULE='total-v1';
+// Old persisted results were based on quantity. Keep dates, but never display
+// those EEG flags until a scan has checked the actual Total column.
+const currentEeg=value=>value.eegRule===EEG_RULE?value:{...value,eegPlanned:null};
 export const doctorPatientKey=patient=>digest([patient.id,patient.childName,patient.episode,...(patient.registryName?[patient.registryName]:[])]);
 
 export function doctorRosterKey(patients){
@@ -31,10 +35,11 @@ export function createDoctorsDiskSnapshot({sql,env,now}){
   }
   async function read(rosterKey){
     const snapshot=await loadSnapshot();
-    return snapshot?.rosterKey===rosterKey?snapshot.dates:{};
+    return snapshot?.rosterKey===rosterKey?Object.fromEntries(Object.entries(snapshot.dates).map(([id,value])=>[id,currentEeg(value)])):{};
   }
 
   async function publish(rosterKey,scanStarted,dates){
+    dates=Object.fromEntries(Object.entries(dates).map(([id,value])=>[id,{...value,eegRule:EEG_RULE}]));
     if(!local||scanStarted>local.scanStarted)local={rosterKey,scanStarted,dates};
     if(!sql)return;
     await prepare();
@@ -56,7 +61,7 @@ export function createDoctorsDiskSnapshot({sql,env,now}){
       const dates=new Map();
       for(const patient of patients){
         const value=snapshot?.dates?.[patient.id];
-        if(value?.patientKey===doctorPatientKey(patient)&&typeof value.eegPlanned==='boolean'&&
+        if(value?.patientKey===doctorPatientKey(patient)&&value.eegRule===EEG_RULE&&typeof value.eegPlanned==='boolean'&&
           value.checkedAt>=at-EEG_ROSTER_FALLBACK_MS)dates.set(patient.id,{eegPlanned:value.eegPlanned});
       }
       return {key,dates};
@@ -65,7 +70,7 @@ export function createDoctorsDiskSnapshot({sql,env,now}){
     const cutoff=at-MAX_AGE_MS;
     return {key,dates:new Map(Object.entries(dates).flatMap(([id,value])=>{
       const fresh=value.checkedAt>=cutoff,scanFresh=value.scan?.checkedAt>=cutoff;
-      if(fresh)return [[id,{...value,...(!scanFresh?{scan:undefined}:{})}]];
+      if(fresh)return [[id,{...currentEeg(value),...(!scanFresh?{scan:undefined}:{})}]];
       return scanFresh?[[id,{scan:value.scan}]]:[];
     }))};
   }

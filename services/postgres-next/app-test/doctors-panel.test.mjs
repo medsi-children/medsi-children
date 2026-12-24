@@ -8,6 +8,7 @@ import AdmZip from 'adm-zip';
 import express from 'express';
 import pg from 'pg';
 import {createPostgresSql} from '../src/connection.mjs';
+import {createDoctorsDiskSnapshot,doctorRosterKey,doctorPatientKey} from '../app/doctors-disk-snapshot.mjs';
 import {createDoctorsRouter} from '../app/doctors-router.mjs';
 import {calendarDate,validateWardEvent,wardEventOccurrence,createWardCalendar,validateWardShift,defaultEducatorShifts,defaultStaffShifts} from '../app/ward-calendar.mjs';
 import {createSessionService,signCompatibleWorkerSession} from '../app/session-auth.mjs';
@@ -1895,28 +1896,35 @@ test('a surname typo repeated in the folder and workbook needs two distinct comp
   assert.deepEqual(confirmed.targets,[]);
 });
 
-function eegBook(quantity,{header=true,label='3. Электроэнцефалография',discharge='2032-05-20'}={}){
+function eegBook(quantity,{header=true,total='<c r="F15"><f>C15*D15</f><v>6000</v></c>',label='3. Электроэнцефалография',discharge='2032-05-20'}={}){
   const bytes=book('04.05.2032'+(discharge?' — '+discharge:''));
   const text=(ref,value)=>`<c r="${ref}" t="inlineStr"><is><t>${value}</t></is></c>`;
   return modifySyntheticBook(bytes,xml=>xml.replace('</sheetData>',
-    '<row r="8">'+text('B8','Программы и услуги')+(header?text('D8','Количество услуг'):'')+'</row>'+
+    '<row r="8">'+text('B8','Программы и услуги')+text('D8','Количество услуг')+(header?text('F8','Итого'):'')+'</row>'+
     '<row r="15">'+text('B15',label)+'<c r="C15"><v>6000</v></c>'+
-    (quantity??'')+'<c r="F15"><f>C15*D15</f><v>6000</v></c></row>'+
+    (quantity??'')+total+'</row>'+
     '<row r="81">'+text('B81','Комплекс диагностики (в том числе ЭЭГ)')+'<c r="D81"><v>1</v></c></row></sheetData>')
     .replace('</mergeCells>','<mergeCell ref="D8:E8"/><mergeCell ref="D15:E15"/></mergeCells>')).toBuffer();
 }
 
-test('EEG reads only the explicit service quantity, including a merged cell and an empty row',()=>{
-  const read=(q,opts)=>readPlanClinicalSummary(eegBook(q,opts)).eegPlanned;
-  assert.equal(read('<c r="D15"><v>1</v></c>'),true);
-  assert.equal(read('<c r="D15"><v>0</v></c>'),false);
-  assert.equal(read(''),false);
-  assert.equal(read('<c r="D15" t="inlineStr"><is><t>ЭЭГ</t></is></c>'),null);
-  assert.equal(read('<c r="D15"><f>A1</f><v>1</v></c>'),null);
-  assert.equal(read('<c r="D15"><v>1</v></c><c r="E15"><v>0</v></c>'),null);
-  assert.equal(read('<c r="D15"><v>1</v></c>',{header:false}),null);
-  assert.equal(read('<c r="D15"><v>1</v></c>',{label:'Комплекс с ЭЭГ'}),null);
-  assert.equal(read(null,{label:'ЭЭГ',discharge:null}),false);
+test('EEG reads only the total of the dedicated service, not price or quantity',()=>{
+  const read=(total,opts)=>readPlanClinicalSummary(eegBook('<c r="D15"><v>1</v></c>',{total,...opts})).eegPlanned;
+  assert.equal(read('<c r="F15"><v>6000</v></c>'),true);
+  assert.equal(read('<c r="F15"><f>C15*D15</f><v>6000</v></c>'),true);
+  assert.equal(read('<c r="F15"><v>0</v></c>'),false);
+  assert.equal(read('<c r="F15"><f>C15*D15</f><v>0</v></c>'),false);
+  assert.equal(read(''),false); // price=6000 and quantity=1, but total absent
+  assert.equal(read('<c r="F15"/>'),false);
+  assert.equal(read('<c r="F15" t="str"><f>IF(A1=0,"",6000)</f><v></v></c>'),false);
+  assert.equal(read('<c r="F15" t="inlineStr"><is><t>6 000,50</t></is></c>'),true);
+  assert.equal(read('<c r="F15" t="inlineStr"><is><t>ЭЭГ</t></is></c>'),null);
+  assert.equal(read('<c r="F15"><f>C15*D15</f></c>'),null);
+  assert.equal(read('<c r="F15" t="e"><v>#VALUE!</v></c>'),null);
+  assert.equal(read('<c r="F15"><v>6000</v></c>',{header:false}),null);
+  assert.equal(read('<c r="F15"><v>6000</v></c>',{label:'Комплекс с ЭЭГ'}),null);
+  assert.equal(read('',{label:'ЭЭГ',discharge:null}),false);
+  assert.equal(readPlanClinicalSummary(eegBook('<c r="D15"><v>0</v></c>')).eegPlanned,true);
+  assert.equal(readPlanClinicalSummary(eegBook('')).eegPlanned,true);
   const noEeg=modifySyntheticBook(eegBook('<c r="D15"><v>1</v></c>',{label:'Консультация'}),xml=>xml.replace('Комплекс диагностики (в том числе ЭЭГ)','Комплекс диагностики')).toBuffer();
   assert.equal(readPlanClinicalSummary(noEeg).eegPlanned,false);
   const noServiceHeader=modifySyntheticBook(noEeg,xml=>xml.replace('Программы и услуги','Неизвестный заголовок')).toBuffer();
@@ -1936,11 +1944,11 @@ test('EEG follows the current verified plan, with no guess for coincident confli
 test('EEG from a matched Disk plan without a discharge persists in the display snapshot',async()=>{
   const root='disk:/',folder=root+'Тестов Пациент',path=folder+'/План.xlsx',episode='2032-05-04';
   const patient={id:'synthetic',childName:'Тестов Пациент',episode,registry:true};
-  const bytes=eegBook('<c r="D15"><v>1</v></c>',{discharge:null});
-  const file={type:'file',path,name:'План.xlsx',sha256:hash(bytes)};
+  let bytes=eegBook('<c r="D15"><v>1</v></c>',{discharge:null});
+  const file=()=>({type:'file',path,name:'План.xlsx',sha256:hash(bytes)});
   let unavailable=false,now=Date.now();
-  const disk={list:async name=>name===root?[{type:'dir',name:'Тестов Пациент',path:folder}]:unavailable?Promise.reject(Error()):[file],
-    stat:async()=>file,download:async()=>bytes};
+  const disk={list:async name=>name===root?[{type:'dir',name:'Тестов Пациент',path:folder}]:unavailable?Promise.reject(Error()):[file()],
+    stat:async()=>file(),download:async()=>bytes};
   const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[patient],now:()=>now});
   try{
     await scanner.start();
@@ -1954,11 +1962,29 @@ test('EEG from a matched Disk plan without a discharge persists in the display s
     assert.equal((await scanner.readDisplay([{...patient,childName:'Другой Пациент'},newcomer])).dates.has(patient.id),false);
     now+=31*60*1000;
     assert.equal((await scanner.readDisplay([patient,newcomer])).dates.has(patient.id),false);
+    bytes=eegBook('<c r="D15"><v>1</v></c>',{discharge:null,total:''});
+    now++;
+    await scanner.start();
+    assert.equal(scanner.get(patient.id,episode).eegPlanned,false);
+    assert.equal((await scanner.readDisplay([patient])).dates.get(patient.id).eegPlanned,false);
     unavailable=true;
     now++;
     await scanner.start();
     assert.equal((await scanner.readDisplay([patient])).dates.get(patient.id).eegPlanned,null);
   }finally{scanner.stop();}
+});
+
+test('legacy quantity-based snapshot keeps dates but does not report EEG before a fresh scan',async()=>{
+  const patient={id:'synthetic',childName:'Тестовый Пациент',episode:'2032-05-04'};
+  const now=Date.now(),rosterKey=doctorRosterKey([patient]);
+  const old={eegPlanned:true,discharge:'2032-05-20',checkedAt:now,patientKey:doctorPatientKey(patient)};
+  const sql=async parts=>parts.join('').includes('SELECT roster_key')?[[{roster_key:rosterKey,scan_started:now,dates:{[patient.id]:old}}]]:[[]];
+  const snapshot=createDoctorsDiskSnapshot({sql,env:{},now:()=>now});
+  const display=(await snapshot.forRoster([patient])).dates.get(patient.id);
+  assert.equal(display.discharge,old.discharge);
+  assert.equal(display.eegPlanned,null);
+  assert.equal((await snapshot.read(rosterKey))[patient.id].eegPlanned,null);
+  assert.equal((await snapshot.forRoster([patient,{id:'new',childName:'Другой Пациент',episode:patient.episode}])).dates.has(patient.id),false);
 });
 
 test('a personalized example with the current admission can supply EEG without a discharge',async()=>{

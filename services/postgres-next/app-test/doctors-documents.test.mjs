@@ -319,15 +319,16 @@ test('legacy cached physician values are recovered from verified blocks on resta
 });
 
 test('document inventory combines current plan flag and verified folder result without a new disk read',async()=>{
- let now=1000000,planned=true,calls=0,broken=false;
- const path=folder+'/Обход профессора.docx',actual=book(p('Обход профессора')+p('Пациент: '+name)+p('Дата обхода: 20.02.2035'));
+ let now=1000000,planned=true,amount=6000,calls=0,broken=false;
+ const path=folder+'/Заключение профессора.docx',actual=book(p('Обход профессора')+p('Пациент: '+name)+p('Дата обхода: 20.02.2035'));
  const records=new Map();const disk={list:async p=>{calls++;return p===root?[{type:'dir',name,path:folder}]:[...records].map(([key,b])=>file(key,b));},stat:async p=>file(p,records.get(p)),download:async p=>{if(broken)throw Error('synthetic outage');return records.get(p);}};
- const svc=createDoctorsDocuments({env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic-secret',DOCTORS_DOCUMENT_INTERVAL_MS:60000},listPatients:async()=>[patient],disk,now:()=>now,diskRead:{get:(pid,episode)=>{assert.equal(pid,id);assert.equal(episode,patient.episode);return planned===null?null:{roundPlanned:planned};}}});
+ const svc=createDoctorsDocuments({env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic-secret',DOCTORS_DOCUMENT_INTERVAL_MS:60000},listPatients:async()=>[patient],disk,now:()=>now,diskRead:{get:(pid,episode)=>{assert.equal(pid,id);assert.equal(episode,patient.episode);return planned===null?null:{roundPlanned:planned,roundAmount:amount};}}});
  const round=async()=>{const before=calls;const type=(await svc.list(id)).types.find(x=>x.type==='round');assert.equal(calls,before);return type;};
- await svc.refreshAll();assert.equal((await round()).planned,true);assert.equal((await round()).status,'missing');
- planned=false;assert.equal((await round()).planned,false);planned=null;assert.equal((await round()).planned,null);
+ await svc.refreshAll();assert.equal((await round()).planned,true);assert.equal((await round()).status,'missing');assert.equal((await round()).amount,6000);
+ amount=12000;assert.equal((await round()).amount,12000,'new background plan amount is available even with unchanged cached inventory');
+ planned=false;assert.equal((await round()).planned,false);assert.equal((await round()).amount,0);planned=null;assert.equal((await round()).planned,null);assert.equal((await round()).amount,null);
  records.set(path,note('Другой Пациент'));await svc.refreshAll();assert.equal((await round()).status,'unverified');
  records.set(path,actual);broken=true;await svc.refreshAll();assert.equal((await round()).status,'unavailable');
- broken=false;planned=false;await svc.refreshAll();const confirmed=await round();assert.equal(confirmed.status,'available');assert.equal(confirmed.documents.length,1);
+ broken=false;planned=false;await svc.refreshAll();const confirmed=await round();assert.equal(confirmed.status,'available');assert.equal(confirmed.documents.length,1);assert.equal(confirmed.amount,0);
  records.delete(path);await svc.refreshAll();now+=61000;const stale=(await svc.list(id)).types.find(x=>x.type==='round');assert.equal(stale.status,'stale');
 });

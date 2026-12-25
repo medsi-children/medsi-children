@@ -1603,7 +1603,7 @@ test('professor rounds use the same section typography and preserve unfamiliar s
  assert.equal(nodes.find(n=>n.className==='patient-intake-title').textContent,'ЗАКЛЮЧЕНИЕ ПО КЛИНИЧЕСКОМУ ОБХОДУ ПРОФЕССОРА');
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-section-heading').map(n=>n.textContent),['ОСОБЕННОСТИ ДИНАМИКИ','ЗАКЛЮЧЕНИЕ']);
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-paragraph').map(n=>n.textContent),['Синтетический текст без изменений.',' Следующая исходная строка.']);
- for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=clinical-documents-8/);
+ for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=clinical-documents-9/);
 });
 
 test('orders preamble shows weight and height only as numeric values, without placeholders',()=>{
@@ -1623,15 +1623,16 @@ test('orders preamble shows weight and height only as numeric values, without pl
 });
 
 test('professor round tile explains absence precisely and never infers performance from the plan',()=>{
- const js=read('tutors/shared-patients.js'),start=js.indexOf('  function documentUnavailableLabel('),end=js.indexOf('  function documentInventory(',start);
+ const js=read('tutors/shared-patients.js'),start=js.indexOf('  function roundPlanLabel('),end=js.indexOf('  function documentInventory(',start);
  const label=new Function(js.slice(start,end)+';return documentUnavailableLabel;')();
- const round=(status,planned)=>label({type:'round',status,planned});
+ const round=(status,planned,amount)=>label({type:'round',status,planned,amount});
  assert.equal(round('missing',true),'Запланирован · результата пока нет');
+ assert.equal(round('missing',true,7250.5).replace(/\u00a0/g,' '),'Запланирован · 7 250,5 ₽ по плану · результата пока нет');
  assert.equal(round('missing',false),'Не запланирован');
  assert.match(round('missing',null),/План не подтверждён/);
  assert.equal(round('unverified',false),'Результат не подтверждён');
  assert.equal(round('unavailable',false),'Результат временно недоступен');
  assert.equal(round('stale',false),'Проверяем наличие результата');
- assert.match(js,/Результат доступен · /);
+ assert.match(js,/Результат доступен · /);assert.match(js,/Заключение профессора/);
  assert.equal(label({type:'intake',status:'missing'}),'Нет документа');
 });

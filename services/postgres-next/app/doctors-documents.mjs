@@ -25,7 +25,7 @@ const kindOf=name=>{
   if(/план/iu.test(name)&&(/\.xlsx$/iu.test(name)||/обслед|лечен|предв|^план[ ._]/iu.test(name)))return 'plan';
   if(/лист.*назначен|назначен.*лист/iu.test(name))return 'orders';
   if(/первичн.*осмотр|осмотр.*первичн/iu.test(name))return 'intake';
-  if(/(?:обход|заключени|консультаци|осмотр).*проф|проф.*(?:обход|заключени|консультаци|осмотр)/iu.test(name))return 'round';
+  if(/(?:обход|заключени|консультаци|осмотр|отч[её]т).*проф|проф.*(?:обход|заключени|консультаци|осмотр|отч[её]т)/iu.test(name))return 'round';
   return null;
 };
 function safeZip(bytes){
@@ -494,7 +494,8 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     if(view.status!=='ready')return view;
     const plan=diskRead?.get?.(current.patient.id,current.patient.episode);
     const planned=typeof plan?.roundPlanned==='boolean'?plan.roundPlanned:null;
-    return {...view,types:view.types.map(type=>type.type!=='round'?type:{...type,planned,
+    const amount=planned===true&&Number.isFinite(plan?.roundAmount)&&plan.roundAmount>0?plan.roundAmount:planned===false?0:null;
+    return {...view,types:view.types.map(type=>type.type!=='round'?type:{...type,planned,amount,
       ...(type.status==='missing'&&saved.refreshAt<=now()?{status:'stale'}:{})})};
   }
   async function list(patientId,access){

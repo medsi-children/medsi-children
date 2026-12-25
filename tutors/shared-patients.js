@@ -625,12 +625,7 @@
     return 'План не подтверждён · результата пока нет';
   }
   function treatingDoctorStatus(status){
-    return ({
-      pending:'Сохранено в боте. Обновляем план.',
-      partial:'Не все планы обновлены.',
-      needsReview:'План требует сверки.',
-      local:'Сохранено в боте. План не обновлён.'
-    })[status]||'';
+    return status==='local'?'Указан вручную':'';
   }
   function canEditTreatingDoctor(patient,state){
     return staffRole==='doctor'&&canEdit&&!patient.hidden&&state?.data?.doctorEditable===true;
@@ -677,15 +672,12 @@
       if(!input.reportValidity())return;
       save.disabled=true;cancel.disabled=true;input.disabled=true;feedback.textContent='';
       try{
-        const initial=documentLists.get(patient.id);
-        if(initial)initial.doctorWriteRevision=(initial.doctorWriteRevision||0)+1;
         const result=await request('/patient-treating-doctor',{body:{patientId:patient.id,doctor}});
         if(result?.ok!==true||typeof result.doctor!=='string'||!result.doctor.trim())throw Error('Не удалось сохранить лечащего врача.');
         const current=documentLists.get(patient.id);
         // Keep the accepted, authoritative value if the roster refreshed while
-        // the dialog was open. Do not invent a successful Disk write.
+        // the dialog was open. The override belongs to the bot only.
         if(current?.data){
-          current.doctorWriteRevision=(current.doctorWriteRevision||0)+1;
           current.data={...current.data,doctor:result.doctor,doctorWriteStatus:result.doctorWriteStatus};
           current.at=Date.now();
         }else documentLists.delete(patient.id);
@@ -729,23 +721,13 @@
     state.container=container;
     documentInventory(patient,container,state);
     const retryLoading=()=>{
-      const loading=state.data?.status==='loading',pendingWrite=state.data?.doctorWriteStatus==='pending';
-      if(!container.isConnected||(!loading&&!pendingWrite)||state.retryScheduled)return;
+      if(!container.isConnected||state.data?.status!=='loading'||state.retryScheduled)return;
       state.retryScheduled=true;
       setTimeout(()=>{
         state.retryScheduled=false;
         if(!state.container?.isConnected||documentLists.get(patient.id)!==state)return;
-        // Pending physician writes are observed from the app's cached API.
-        // Leave the acknowledged name visible while polling, not a spinner.
-        if(pendingWrite&&!loading){
-          const revision=state.doctorWriteRevision||0;
-          request('/patient-documents?patientId='+encodeURIComponent(patient.id)).then(data=>{
-            if(documentLists.get(patient.id)!==state)return;
-            if(revision===(state.doctorWriteRevision||0)){state.data=data;state.at=Date.now();}
-            if(state.container?.isConnected)loadPatientDocuments(patient,state.container);
-          }).catch(()=>{if(state.container?.isConnected)loadPatientDocuments(patient,state.container);});
-        }else {documentLists.delete(patient.id);loadPatientDocuments(patient,state.container);}
-      },loading?2200:10000);
+        documentLists.delete(patient.id);loadPatientDocuments(patient,state.container);
+      },2200);
     };
     if(state.promise&&!state.data&&!state.error)state.promise.then(()=>{if(container.isConnected){documentInventory(patient,container,state);retryLoading();}});
     else retryLoading();

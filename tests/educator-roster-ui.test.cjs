@@ -1698,7 +1698,7 @@ test('explicit quick-list back returns to cards, cached re-entry always opens th
  assert.match(read('doctors.html'),/id="patientQuickBack"[^>]*aria-label="Назад к списку пациентов"/);
 });
 
-test('treating physician editor is server-authorized, validates input and displays only acknowledged sync status',async()=>{
+test('treating physician editor is server-authorized, validates input and shows acknowledged local override without Disk sync',async()=>{
  const source=read('tutors/shared-patients.js');
  const rows=[{id:'sample',childName:'Синтетический Пациент',eegPlanned:false,walkAllowed:true,parents:[],admission:null,discharge:null,documentsAvailable:true}];
  for(const [role,canEdit,serverEditable] of [['doctor',true,true],['doctor',false,true],['doctor',true,false],['psychologist',true,true],['educator',true,true],['administrator',true,true]]){
@@ -1714,7 +1714,7 @@ test('treating physician editor is server-authorized, validates input and displa
   const panel=window.MedsiPatients.mount({staffRole:role,canEdit,request:async(path,options)=>{
    if(path.startsWith('/patients?'))return {patients:rows.map(p=>({...p}))};
    if(path.startsWith('/patient-documents?')){calls.push(path);return {status:'ready',doctor,doctorEditable:serverEditable,doctorWriteStatus:status,types:[]};}
-   writes.push([path,options.body]);doctor=options.body.doctor;status='pending';
+   writes.push([path,options.body]);doctor=options.body.doctor;status='local';
    return {ok:true,doctor,doctorWriteStatus:status};
   }});
   const all=item=>[item,...(item.children||[]).flatMap(all)],find=(item,predicate)=>all(item).find(predicate),list=()=>elements.get('patientList');
@@ -1733,11 +1733,9 @@ test('treating physician editor is server-authorized, validates input and displa
   assert.equal(dialog.open,false);
   assert.equal(find(list(),n=>n.tag==='strong'&&n.textContent==='Примеров А. Б.').textContent,'Примеров А. Б.');
   const badge=()=>find(list(),n=>n.className==='patient-document-doctor-status');
-  assert.equal(badge().dataset.status,'pending');
-  assert.match(badge().textContent,/Обновляем план/);
-  const poll=timers.find(t=>t.ms===10000);assert.ok(poll,'pending write gets a background cached status check');
-  status='partial';poll.fn();await Promise.resolve();await Promise.resolve();await Promise.resolve();
-  assert.equal(badge().dataset.status,'partial');assert.match(badge().textContent,/Не все планы обновлены/);
-  assert.equal(writes.length,1);assert.equal(calls.length,2);
+  assert.equal(badge().dataset.status,'local');
+  assert.match(badge().textContent,/Указан вручную/);
+  assert.equal(timers.some(t=>t.ms===10000),false,'local override must not start Disk sync polling');
+  assert.equal(writes.length,1);assert.equal(calls.length,1);
  }
 });

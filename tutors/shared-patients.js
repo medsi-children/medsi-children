@@ -611,7 +611,7 @@
     }catch(error){documentLists.delete(patient.id);reloadList=true;if(dialog.isConnected)status.textContent=error.message||'Документ временно недоступен.';}
   }
   function roundPlanLabel(type){
-    if(type.planned===true)return 'Запланирован'+(Number.isFinite(type.amount)&&type.amount>0?' · '+new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(type.amount)+' ₽ по плану':'');
+    if(type.planned===true)return 'Запланирован';
     if(type.planned===false)return 'Не запланирован';
     return 'План не подтверждён';
   }
@@ -641,8 +641,7 @@
         const doc=type.documents[i],row=node('button','patient-document-row');row.type='button';
         const symbol=node('span','patient-document-icon');symbol.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+documentIcons.documents+'</svg>';
         const resultLabel=type.type==='round'?'Заключение профессора':type.label;
-        const text=node('span','patient-document-label');text.append(node('strong','',resultLabel),node('small','',(type.type==='round'?'Результат доступен · ':'')+(doc.dateKind==='admission'?'Поступление ':doc.dateKind==='period'?'с ':doc.dateKind==='file'?'Файл от ':'')+dateText(doc.date)+(type.documents.length>1?' · '+(i+1)+' из '+type.documents.length:'')));
-        if(type.type==='round')text.append(node('small','',roundPlanLabel(type)));
+        const text=node('span','patient-document-label');text.append(node('strong','',resultLabel),node('small','',(type.type==='round'?'Выполнен · результат доступен · ':'')+(doc.dateKind==='admission'?'Поступление ':doc.dateKind==='period'?'с ':doc.dateKind==='file'?'Файл от ':'')+dateText(doc.date)+(type.documents.length>1?' · '+(i+1)+' из '+type.documents.length:'')));
         row.append(symbol,text,node('span','patient-document-arrow','›'));row.onclick=()=>openPatientDocument(patient,doc,resultLabel);group.append(row);
       }
       container.append(group);

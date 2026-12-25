@@ -1603,7 +1603,7 @@ test('professor rounds use the same section typography and preserve unfamiliar s
  assert.equal(nodes.find(n=>n.className==='patient-intake-title').textContent,'ЗАКЛЮЧЕНИЕ ПО КЛИНИЧЕСКОМУ ОБХОДУ ПРОФЕССОРА');
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-section-heading').map(n=>n.textContent),['ОСОБЕННОСТИ ДИНАМИКИ','ЗАКЛЮЧЕНИЕ']);
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-paragraph').map(n=>n.textContent),['Синтетический текст без изменений.',' Следующая исходная строка.']);
- for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=clinical-documents-9/);
+ for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=clinical-documents-10/);
 });
 
 test('orders preamble shows weight and height only as numeric values, without placeholders',()=>{
@@ -1627,12 +1627,28 @@ test('professor round tile explains absence precisely and never infers performan
  const label=new Function(js.slice(start,end)+';return documentUnavailableLabel;')();
  const round=(status,planned,amount)=>label({type:'round',status,planned,amount});
  assert.equal(round('missing',true),'Запланирован · результата пока нет');
- assert.equal(round('missing',true,7250.5).replace(/\u00a0/g,' '),'Запланирован · 7 250,5 ₽ по плану · результата пока нет');
+ assert.equal(round('missing',true,7250.5),'Запланирован · результата пока нет');
  assert.equal(round('missing',false),'Не запланирован');
  assert.match(round('missing',null),/План не подтверждён/);
  assert.equal(round('unverified',false),'Результат не подтверждён');
  assert.equal(round('unavailable',false),'Результат временно недоступен');
  assert.equal(round('stale',false),'Проверяем наличие результата');
- assert.match(js,/Результат доступен · /);assert.match(js,/Заключение профессора/);
+ assert.match(js,/Выполнен · результат доступен · /);assert.doesNotMatch(js,/₽ по плану/);assert.match(js,/Заключение профессора/);
  assert.equal(label({type:'intake',status:'missing'}),'Нет документа');
+});
+
+test('verified professor conclusion renders completed state and stays clickable even with no plan or legacy amount',()=>{
+ const js=read('tutors/shared-patients.js'),start=js.indexOf('  function roundPlanLabel('),end=js.indexOf('  function loadPatientDocuments(',start);
+ const node=(tag,className,textContent='')=>({tag,className,textContent,children:[],append(...children){this.children.push(...children)},replaceChildren(...children){this.children=children}});
+ const calls=[],render=new Function('node','documentIcons','dateText','openPatientDocument',js.slice(start,end)+';return documentInventory;')(node,{documents:''},()=> '22.02.2035',(...args)=>calls.push(args));
+ const patient={id:'synthetic'},container=node('div',''),doc={id:'synthetic-document',date:'2035-02-22',dateKind:'document'};
+ const all=n=>[n,...n.children.flatMap(all)],texts=n=>all(n).map(x=>x.textContent).filter(Boolean).join(' ');
+ for(const planned of [true,false,null]){
+  render(patient,container,{data:{status:'ready',types:[{type:'round',label:'Обход профессора',status:'available',planned,amount:7250.5,documents:[doc]}]}});
+  assert.match(texts(container),/Заключение профессора Выполнен · результат доступен · 22.02.2035/);
+  assert.doesNotMatch(texts(container),/Не запланирован|₽|7250|Запланирован/);
+  all(container).find(n=>n.tag==='button').onclick();assert.deepEqual(calls.at(-1),[patient,doc,'Заключение профессора']);
+ }
+ render(patient,container,{data:{status:'ready',types:[{type:'round',label:'Обход профессора',status:'missing',planned:true,amount:7250.5,documents:[]}]}});
+ assert.equal(texts(container),'Обход профессора Запланирован · результата пока нет');
 });

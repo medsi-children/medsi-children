@@ -268,8 +268,7 @@ function inspectSheet(zip,workbook,sheet,allowReversed,repair,includeEeg,allowPl
       admission:repair.admission,discharge:repair.discharge,patient:identity,replacement};
   }
   const eegPlanned=includeEeg?readServiceTotal(document,cells,value,EEG_SERVICE,/(?:ээг|электроэнцефалограф)/iu):null;
-  const roundAmount=includeEeg?readServiceAmount(document,cells,value,ROUND_SERVICE,/профессор|обход\s+проф|контроль\s+терапии/iu):null;
-  const roundPlanned=roundAmount===null?null:roundAmount>0;
+  const roundPlanned=includeEeg?readServiceTotal(document,cells,value,ROUND_SERVICE,/профессор|обход\s+проф|контроль\s+терапии/iu):null;
   const neuroPlanned=includeEeg?readServiceTotal(document,cells,value,NEURO_SERVICE,/(?:невролог)/iu):null;
   const readDate=(cell,allowEmpty=false)=>{
     if(!cell)throw planError('missingPlanFields','Missing plan date cell');
@@ -292,7 +291,7 @@ function inspectSheet(zip,workbook,sheet,allowReversed,repair,includeEeg,allowPl
   if(admissionCell&&dischargeCell){
     const first=readDate(admissionCell),last=readDate(dischargeCell,true);
     if(first.discharge||last.discharge||!allowReversed&&last.admission&&last.admission<first.admission)throw planError('unsupportedDateFormat','Invalid separate plan dates');
-    return {zip,workbook,document,path,dates:dischargeCell,match:last.match,admission:first.admission,discharge:last.admission,patient:identity,identityCell:patient,eegPlanned,neuroPlanned,roundPlanned,roundAmount,separate:true,...(last.dischargePlaceholder?{dischargePlaceholder:true}:{})};
+    return {zip,workbook,document,path,dates:dischargeCell,match:last.match,admission:first.admission,discharge:last.admission,patient:identity,identityCell:patient,eegPlanned,neuroPlanned,roundPlanned,separate:true,...(last.dischargePlaceholder?{dischargePlaceholder:true}:{})};
   }
   // An admission-only label can contain a date range in existing templates.
   const dates=combined||admissionCell;
@@ -300,7 +299,7 @@ function inspectSheet(zip,workbook,sheet,allowReversed,repair,includeEeg,allowPl
   const parsed=readDate(dates);
   // An explicitly admission-only value must never be expanded into a discharge range.
   const admissionOnly=!combined&&!parsed.discharge&&!parsed.match?.[4];
-  return {zip,workbook,document,path,dates,...parsed,patient:identity,identityCell:patient,eegPlanned,neuroPlanned,roundPlanned,roundAmount,admissionOnly};
+  return {zip,workbook,document,path,dates,...parsed,patient:identity,identityCell:patient,eegPlanned,neuroPlanned,roundPlanned,admissionOnly};
 }
 
 export function readPlanDates(bytes,options) {
@@ -309,8 +308,8 @@ export function readPlanDates(bytes,options) {
 }
 
 export function readPlanClinicalSummary(bytes,{allowReversed=false}={}){
-  const {admission,discharge,patient,eegPlanned,neuroPlanned,roundPlanned,roundAmount,dischargePlaceholder}=inspect(bytes,{allowReversed,includeEeg:true});
-  return {admission,discharge,patient,eegPlanned,neuroPlanned,roundPlanned,roundAmount,...(dischargePlaceholder?{dischargePlaceholder:true}:{})};
+  const {admission,discharge,patient,eegPlanned,neuroPlanned,roundPlanned,dischargePlaceholder}=inspect(bytes,{allowReversed,includeEeg:true});
+  return {admission,discharge,patient,eegPlanned,neuroPlanned,roundPlanned,...(dischargePlaceholder?{dischargePlaceholder:true}:{})};
 }
 
 export function repairPlanPeriod(bytes,admission,discharge){

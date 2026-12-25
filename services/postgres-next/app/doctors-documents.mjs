@@ -494,8 +494,7 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     if(view.status!=='ready')return view;
     const plan=diskRead?.get?.(current.patient.id,current.patient.episode);
     const planned=typeof plan?.roundPlanned==='boolean'?plan.roundPlanned:null;
-    const amount=planned===true&&Number.isFinite(plan?.roundAmount)&&plan.roundAmount>0?plan.roundAmount:planned===false?0:null;
-    return {...view,types:view.types.map(type=>type.type!=='round'?type:{...type,planned,amount,
+    return {...view,types:view.types.map(type=>type.type!=='round'?type:{...type,planned,
       ...(type.status==='missing'&&saved.refreshAt<=now()?{status:'stale'}:{})})};
   }
   async function list(patientId,access){

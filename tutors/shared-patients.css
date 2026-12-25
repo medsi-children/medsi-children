@@ -189,6 +189,8 @@ details.patient-psychology[open] .patient-psychology-chevron {transform:rotate(2
 .patient-meter-head {display:flex;justify-content:space-between;align-items:baseline;gap:6px;min-width:0}
 .patient-meter-label {font-weight:650;overflow-wrap:anywhere}
 .patient-meter-value {font-variant-numeric:tabular-nums;font-weight:650}
+.patient-service-count {white-space:nowrap;flex:none}
+.patient-meter-unknown-number {opacity:.60}
 .patient-meter-track {height:4px;border-radius:999px;background:color-mix(in srgb,currentColor 12%,transparent);overflow:hidden;grid-column:1/-1}
 .patient-meter-fill {display:block;height:100%;border-radius:inherit;background:var(--patient-meter-color, currentColor)}
 .patient-meter-yes {--patient-meter-color:#16834b}

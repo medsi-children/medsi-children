@@ -227,22 +227,27 @@
       summary.append(node('span','patient-psychology-caption','Занятия и консультации'),node('span','patient-psychology-chevron'));
       block.append(summary);content.className+=' patient-psychology-details';
     }
-    function counts(item){
-      if(item.needsReview)return item.done!=null?String(item.done)+' · сверка':'Сверка';
-      if(item.done!=null&&item.planned!=null)return item.done+'/'+item.planned;
-      if(item.done!=null)return String(item.done);
-      if(item.planned!=null)return 'План '+item.planned;
-      return '';
+    function serviceCounts(item){
+      const count=value=>Number.isInteger(value)&&value>=0?value:null;
+      // A disputed denominator cannot imply a completed plan. Keep the
+      // actual known completion, and never manufacture a progress total.
+      return {done:count(item.done),planned:item.needsReview?null:count(item.planned)};
     }
     function serviceProgress(item){
-      const valid=!item.needsReview&&Number.isFinite(item.done)&&Number.isFinite(item.planned)&&item.planned>0&&item.done>=0;
-      const state=valid?(item.done>=item.planned?'yes':'no'):'unknown';
+      const {done,planned}=serviceCounts(item);
+      const valid=done!==null&&planned!==null&&planned>0;
+      const state=valid?(done>=planned?'yes':'no'):'unknown';
       const box=node('div','patient-service-meter patient-meter-'+state);
       const head=node('div','patient-meter-head');
-      head.append(node('span','patient-meter-label',item.label),node('span','patient-meter-value',counts(item)));
+      const value=node('span','patient-meter-value patient-service-count');
+      const part=n=>node('span',n===null?'patient-meter-unknown-number':'',n===null?'?':String(n));
+      if(done!==null&&planned!==null)value.textContent=done+'/'+planned;
+      else value.append(part(done),node('span','','/'),part(planned));
+      value.ariaLabel='Выполнено: '+(done??'неизвестно')+'; план: '+(planned??'не указан или не подтверждён');
+      head.append(node('span','patient-meter-label',item.label),value);
       const track=node('div','patient-meter-track');
       const fill=node('span','patient-meter-fill');
-      fill.style.width=(valid?Math.min(100,100*item.done/item.planned):0)+'%';
+      fill.style.width=(valid?Math.min(100,100*done/planned):0)+'%';
       track.append(fill);box.append(head,track);
       return box;
     }
@@ -252,7 +257,8 @@
       const chips=node('div','patient-psychology-chips');
       for(const item of group.items){
         const chip=serviceProgress(item);
-        chip.title=group.psychologist+' · '+item.label+(item.needsReview?' · требуется сверка':item.remaining!=null?' · осталось '+item.remaining:item.done!=null?' · выполнено '+item.done:item.planned!=null?' · запланировано '+item.planned:'');
+        const {done,planned}=serviceCounts(item);
+        chip.title=group.psychologist+' · '+item.label+' · Выполнено: '+(done??'неизвестно')+' · План: '+(planned??(item.needsReview?'не подтверждён':'не указан'))+(planned!==null&&done!==null&&item.remaining!=null?' · Осталось: '+item.remaining:'');
         chips.append(chip);
       }
       compact.append(chips);content.append(compact);

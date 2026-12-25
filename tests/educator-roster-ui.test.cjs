@@ -1057,7 +1057,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=neurology-2/);
+  assert.match(html,/shared-patients\.css\?v=consultation-counter-1/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1264,7 +1264,7 @@ test('consultations show every provider and item; only the administrator card co
  const js=read('tutors/shared-patients.js'),start=js.indexOf('  function psychologyStrip('),end=js.indexOf('  function eegCheck(',start);
  const node=(tag,className,value)=>({tag,className,textContent:value||'',children:[],style:{},append(...items){this.children.push(...items)}});
  const openPsychology=new Set(),render=new Function('node','openPsychology',js.slice(start,end)+';return psychologyStrip;')(node,openPsychology);
- const flatten=n=>[n.textContent,...n.children.flatMap(flatten)].join(' ');
+ const flatten=n=>[n.textContent,...n.children.flatMap(flatten)].join(n.className.includes('patient-service-count')?'':' ');
  const person={id:'synthetic',psychologyStatus:'ready'};
  assert.equal(render({...person,psychologists:['Тестовый Психолог']}),null);
  assert.equal(render({...person,psychologySessions:[]}),null);
@@ -1276,20 +1276,37 @@ test('consultations show every provider and item; only the administrator card co
  for(const mode of ['expanded','quick']){
   const element=render(data,mode);assert.equal(element.tag,'div');
   const content=flatten(element).replace(/\s+/gu,' ').trim();
-  assert.match(content,/Первый специалист ИК 3\/8 КПТ 2 ОСР 0\/1 ПХИ План 1/);
+  assert.match(content,/Первый специалист ИК 3\/8 КПТ 2\/\? ОСР 0\/1 ПХИ \?\/1/);
   assert.match(content,/Второй специалист ИК 1\/4/);assert.doesNotMatch(content,/Без занятий|Психолог:|Психологи:|Всего/);
  }
  const collapsed=render(data,'collapsed');assert.equal(collapsed.tag,'details');assert.equal(collapsed.open,false);
  assert.equal(flatten(collapsed.children[0]).trim(),'Занятия и консультации');
  assert.match(flatten(collapsed.children[1]).replace(/\s+/gu,' '),/ИК 3\/8/);
  collapsed.open=true;collapsed.ontoggle();assert.ok(openPsychology.has(person.id));assert.equal(render(data,'collapsed').open,true);
- const only=render({...person,psychologySessions:[{psychologist:'Тестовый специалист',items:[{label:'ИК',done:0,planned:null,remaining:null}]}]});assert.match(flatten(only),/ИК 0/);
+ const only=render({...person,psychologySessions:[{psychologist:'Тестовый специалист',items:[{label:'ИК',done:0,planned:null,remaining:null}]}]});assert.match(flatten(only).replace(/\s+/gu,' '),/ИК 0\/\?/);
  const labeled={...person,psychologySessions:[{psychologist:'Тестовый специалист',items:[{label:'ИК',done:4,planned:6,remaining:2},{label:'Семейная консультация',done:1,planned:5,remaining:4}]}]};
  for(const mode of ['expanded','quick','collapsed']){
   const content=flatten(render(labeled,mode)).replace(/\s+/gu,' ').trim();
   assert.match(content,/ИК 4\/6 Семейная консультация 1\/5/);
  }
 
+ const uncertain={...person,psychologySessions:[{psychologist:'Тестовый специалист',items:[
+  {label:'КПТ-СС',done:7,planned:6,remaining:null,needsReview:true},
+  {label:'ИК',done:3,planned:null,remaining:null},
+  {label:'ОСР',done:null,planned:1,remaining:null},
+  {label:'ПХИ',done:null,planned:null,remaining:null,needsReview:true}
+ ]}]};
+ const allNodes=n=>[n,...n.children.flatMap(allNodes)];
+ for(const mode of ['expanded','quick','collapsed']){
+  const tree=render(uncertain,mode),content=flatten(tree).replace(/\s+/gu,' ').trim();
+  assert.match(content,/КПТ-СС 7\/\? ИК 3\/\? ОСР \?\/1 ПХИ \?\/\?/);
+  assert.doesNotMatch(content,/сверка|План 1/iu);
+  const nodes=allNodes(tree);
+  assert.equal(nodes.filter(n=>n.className==='patient-meter-unknown-number').length,5);
+  assert.ok(nodes.filter(n=>n.className.includes('patient-service-meter')).every(n=>n.className.includes('patient-meter-unknown')&&!n.title.includes('сверка')));
+  assert.ok(nodes.filter(n=>n.className==='patient-meter-fill').every(n=>n.style.width==='0%'));
+ }
+ assert.match(read('tutors/shared-patients.css'),/\.patient-meter-unknown-number\s*\{opacity:\.60\}/);
  assert.equal(render({psychologyStatus:'unavailable'}),null);
  assert.equal(render({}),null);
 });

@@ -142,6 +142,19 @@ test('Tatarinova uses its dedicated plan column while service and completed coun
  assert.equal(other[0].planned,null);
 });
 
+test('Tatarinova retains completion-only rows for each independently matched child',()=>{
+ const rows=parseConsultationRows([[...header,'ДОП ИНФА/ПЛАН'],['ДЕКАБРЬ 2026'],
+  ['Первый Условный','','09.12-25.12','ИК','3',''],
+  ['Второй Условный','','09.12-25.12','СЕМЕЙКА','1',''],
+  ['Третий Условный','','09.12-25.12','ИК','4','6']
+ ],'Екатерина Татаринова');
+ const matched=matchConsultations(['Первый','Второй','Третий'].map((name,i)=>({id:String(i),childName:name+' Условный',episode:'2026-12-09'})),rows);
+ assert.equal(matched.size,3);
+ assert.deepEqual([...matched.values()].map(p=>p.sessions[0].items.map(i=>[i.label,i.done,i.planned])),[
+  [['ИК',3,null]],[['Семейная консультация',1,null]],[['ИК',4,6]]
+ ]);
+});
+
 function gvizFixture(columns,rows){
  const labels=['ПАЦИЕНТ','АМБУЛАТОР','СТАЦИОНАР','УСЛУГА','СДЕЛАНО','ДОП.ИНФА'];
  return '/*O_o*/\ngoogle.visualization.Query.setResponse('+JSON.stringify({status:'ok',table:{cols:columns.map((id,i)=>({id,label:labels[i]})),rows:rows.map(row=>({c:row.map(v=>v==null?null:typeof v==='object'?v:{v})}))}})+');';

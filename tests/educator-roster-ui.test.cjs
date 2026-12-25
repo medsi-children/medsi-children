@@ -1057,7 +1057,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=clinical-documents-1/);
+  assert.match(html,/shared-patients\.css\?v=clinical-documents-2/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1366,7 +1366,7 @@ test('walk check preserves the last acknowledged state, blocks duplicate writes 
   assert.equal(panel.snapshot()[0].walkAllowed,false);
 });
 
-test('quick lists are only for educator/admin, clinical sections are inside each patient card',async()=>{
+test('doctors have a global neurology list and patient clinical sections; walking remains educator/admin only',async()=>{
  const source=read('tutors/shared-patients.js');
  const rows=[
   {id:'a',childName:'А Тест',eegPlanned:false,walkAllowed:false},
@@ -1374,11 +1374,11 @@ test('quick lists are only for educator/admin, clinical sections are inside each
   {id:'c',childName:'В Тест',eegPlanned:true,eegCompleted:false,neuroPlanned:true,neuroCompleted:false,walkAllowed:false},
   {id:'d',childName:'Г Тест',eegPlanned:true,eegCompleted:true,neuroPlanned:true,neuroCompleted:true,walkAllowed:true}
  ].map(p=>({...p,parents:[],admission:null,discharge:null,psychologyStatus:'ready',psychologySessions:[{psychologist:'Тестовый специалист',items:[{label:'ИК',planned:4,done:2}]}]}));
- for(const role of ['educator','doctor','psychologist','administrator','director']){
+ for(const [role,preview] of [['educator',false],['doctor',false],['doctor',true],['psychologist',false],['administrator',false],['director',false]]){
   const elements=new Map(),node=tag=>({tag,textContent:'',children:[],dataset:{},style:{},classList:{toggle(){}},attrs:{},append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items},setAttribute(k,v){this.attrs[k]=v}});
   const document={getElementById:id=>{if(!elements.has(id))elements.set(id,{...node(),value:'',scrollTop:0});return elements.get(id)},createElement:node,createTextNode:value=>value};
   const window={confirm:()=>true};new Function('window','document',source)(window,document);
-  const calls=[],editable=!['psychologist','director'].includes(role);
+  const calls=[],editable=!preview&&!['psychologist','director'].includes(role);
   const panel=window.MedsiPatients.mount({staffRole:role,request:async(path,options)=>{
    if(path.startsWith('/patients?'))return {patients:rows.map(p=>({...p,eegEditable:editable,neuroEditable:editable,walkEditable:editable}))};
    calls.push([path,options.body]);
@@ -1395,7 +1395,7 @@ test('quick lists are only for educator/admin, clinical sections are inside each
   assert.equal(find(list(),n=>n.className?.split(' ').includes('patient-walk-check')),undefined);
   assert.match(flatten(list()),/Выписка/);
   if(clinical){
-    assert.equal(tabs().length,0);
+    assert.equal(tabs().length,role==='doctor'?1:0);
     const card=list().children[2];
     const section=find(card,n=>n.className==='patient-clinical-segments');
     assert.deepEqual(section.children.map(c=>c.textContent),['Психолог','Невролог']);
@@ -1406,12 +1406,12 @@ test('quick lists are only for educator/admin, clinical sections are inside each
     assert.match(flatten(list().children[2]).replace(/\s+/gu,' '),/Тестовый специалист ИК 2\/4/);
     find(list().children[2],n=>n.className==='patient-clinical-segments').children[0].onclick();
     assert.equal(find(list().children[2],n=>n.className?.split(' ').includes('patient-psychology')),undefined);
-    continue;
+    if(role!=='doctor')continue;
   }
   if(role==='director'){assert.equal(tabs().length,0);continue;}
-  assert.equal(tabs().length,2);tabs()[0].onclick();
+  assert.equal(tabs().length,role==='doctor'?1:2);tabs()[0].onclick();
   const labels=()=>list().children.map(group=>group.children[0].children[0].textContent);
-  assert.match(flatten(tabs()[0]),/Невролог/);assert.match(flatten(tabs()[1]),/Прогулка/);
+  assert.match(flatten(tabs()[0]),/Невролог/);if(role!=='doctor')assert.match(flatten(tabs()[1]),/Прогулка/);
   const table=()=>list().children[0].children[0];
   const matrix=()=>table().children[1].children;
   const status=(row,col)=>matrix()[row].children[col].children[0];
@@ -1441,6 +1441,21 @@ test('quick lists are only for educator/admin, clinical sections are inside each
     assert.equal(panel.snapshot().find(p=>p.id==='c').neuroCompleted,true);
     assert.equal(calls.at(-1)[0],'/neuro-completion');
   }else{assert.equal(eeg,undefined);assert.equal(neuro,undefined);}
+  if(role==='doctor'){
+    tabs()[0].onclick();
+    const card=list().children[2];
+    const section=find(card,n=>n.className==='patient-clinical-segments');
+    section.children[1].onclick();
+    const updated=list().children[2];
+    if(editable){
+      assert.equal(find(updated,n=>n.dataset?.neuroService==='eeg').attrs['aria-pressed'],'true');
+      assert.equal(find(updated,n=>n.dataset?.neuroService==='neuro').attrs['aria-pressed'],'true');
+    }else{
+      assert.equal(calls.length,0);
+      assert.equal(find(updated,n=>n.dataset?.neuroService==='eeg'),undefined);
+    }
+    continue;
+  }
   tabs()[1].onclick();assert.deepEqual(labels(),['Можно гулять: да','Можно гулять: нет']);
   const walk=find(list().children[1],n=>n.className?.split(' ').includes('patient-walk-check'));
   if(editable){await walk.onclick();assert.match(flatten(list().children[0]),/А Тест/);assert.equal(calls.at(-1)[0],'/walk-permission');}else assert.equal(walk,undefined);

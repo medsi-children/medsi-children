@@ -1366,7 +1366,7 @@ test('walk check preserves the last acknowledged state, blocks duplicate writes 
   assert.equal(panel.snapshot()[0].walkAllowed,false);
 });
 
-test('doctors have a global neurology list and patient clinical sections; walking remains educator/admin only',async()=>{
+test('doctors have global neurology and walking lists plus individual clinical sections',async()=>{
  const source=read('tutors/shared-patients.js');
  const rows=[
   {id:'a',childName:'А Тест',eegPlanned:false,walkAllowed:false},
@@ -1395,7 +1395,7 @@ test('doctors have a global neurology list and patient clinical sections; walkin
   assert.equal(find(list(),n=>n.className?.split(' ').includes('patient-walk-check')),undefined);
   assert.match(flatten(list()),/Выписка/);
   if(clinical){
-    assert.equal(tabs().length,role==='doctor'?1:0);
+    assert.equal(tabs().length,role==='doctor'?2:0);
     const card=list().children[2];
     const section=find(card,n=>n.className==='patient-clinical-segments');
     assert.deepEqual(section.children.map(c=>c.textContent),['Психолог','Невролог']);
@@ -1409,9 +1409,9 @@ test('doctors have a global neurology list and patient clinical sections; walkin
     if(role!=='doctor')continue;
   }
   if(role==='director'){assert.equal(tabs().length,0);continue;}
-  assert.equal(tabs().length,role==='doctor'?1:2);tabs()[0].onclick();
+  assert.equal(tabs().length,2);tabs()[0].onclick();
   const labels=()=>list().children.map(group=>group.children[0].children[0].textContent);
-  assert.match(flatten(tabs()[0]),/Невролог/);if(role!=='doctor')assert.match(flatten(tabs()[1]),/Прогулка/);
+  assert.match(flatten(tabs()[0]),/Невролог/);assert.match(flatten(tabs()[1]),/Прогулка/);
   const table=()=>list().children[0].children[0];
   const matrix=()=>table().children[1].children;
   const status=(row,col)=>matrix()[row].children[col].children[0];
@@ -1454,12 +1454,12 @@ test('doctors have a global neurology list and patient clinical sections; walkin
       assert.equal(calls.length,0);
       assert.equal(find(updated,n=>n.dataset?.neuroService==='eeg'),undefined);
     }
-    continue;
+    find(updated,n=>n.className==='patient-clinical-segments').children[1].onclick();
   }
   tabs()[1].onclick();assert.deepEqual(labels(),['Можно гулять: да','Можно гулять: нет']);
   const walk=find(list().children[1],n=>n.className?.split(' ').includes('patient-walk-check'));
   if(editable){await walk.onclick();assert.match(flatten(list().children[0]),/А Тест/);assert.equal(calls.at(-1)[0],'/walk-permission');}else assert.equal(walk,undefined);
-  tabs()[1].onclick();assert.equal(psych(),undefined);
+  tabs()[1].onclick();if(role==='doctor')assert.ok(psych());else assert.equal(psych(),undefined);
   assert.equal(Boolean(find(list(),n=>n.className?.split(' ').includes('patient-eeg'))),false);
  }
 });

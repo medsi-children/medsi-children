@@ -1695,4 +1695,5 @@ test('explicit quick-list back returns to cards, cached re-entry always opens th
  assert.match(doctors,/if\(name==='screenPatients'\)\{\s*patientPanel\.beginView\(\)/);
  assert.match(educators,/const patientScreen=\$\('screenPatients'\);\s*panel\.beginView\(\)/);
  assert.match(source,/patientQuickBack[\s\S]*Назад к списку пациентов/);
+ assert.match(read('doctors.html'),/id="patientQuickBack"[^>]*aria-label="Назад к списку пациентов"/);
 });

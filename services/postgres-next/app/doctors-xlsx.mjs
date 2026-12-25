@@ -47,7 +47,8 @@ function repairDateToken(token,expected,other,field){
 }
 
 // A zero day is used as an explicit unknown-discharge placeholder in
-// clinical templates. It is not a date, and must never be written back.
+// clinical templates. It is not a date. Only an explicit saved doctor
+// discharge may replace this placeholder.
 function unknownDischargeDay(token){
   if(typeof token!=='string')return false;
   const compact=token.replace(/\s/gu,'');
@@ -176,26 +177,26 @@ function readServiceTotal(document,cells,value,service,mention){
   return Number.isFinite(number)?number>0:null;
 }
 
-function inspect(bytes,{allowReversed=false,repair=null,includeEeg=false}={}) {
+function inspect(bytes,{allowReversed=false,repair=null,includeEeg=false,allowPlaceholder=false}={}) {
   if (bytes.length > 16 * 1024 * 1024) throw new Error('Oversized XLSX');
   const zip = new AdmZip(bytes);
   const workbook = readXml(zip, 'xl/workbook.xml');
   const allSheets=list(workbook,'sheet');
   const sheets=allSheets.filter(s=>labelText(s.getAttribute('name')).toLocaleUpperCase('ru')==='ДЕТСКИЙ СТАЦИОНАР');
   if(sheets.length>1)throw planError('ambiguousPlanSheet','Ambiguous plan sheet');
-  if(sheets.length===1)return inspectSheet(zip,workbook,sheets[0],allowReversed,repair,includeEeg);
+  if(sheets.length===1)return inspectSheet(zip,workbook,sheets[0],allowReversed,repair,includeEeg,allowPlaceholder);
   if(repair)return {patient:''};
   // Alternate sheet names: require exactly one sheet with explicit patient and date fields.
   const candidates=[],errors=[];
   for(const sheet of allSheets.slice(0,32)){
-    try{const parsed=inspectSheet(zip,workbook,sheet,allowReversed,repair,includeEeg);if(parsed.patient)candidates.push(parsed);}
+    try{const parsed=inspectSheet(zip,workbook,sheet,allowReversed,repair,includeEeg,allowPlaceholder);if(parsed.patient)candidates.push(parsed);}
     catch(error){errors.push(error);}
   }
   if(candidates.length===1&&allSheets.length<=32)return candidates[0];
   if(candidates.length>1||allSheets.length>32)throw planError('ambiguousPlanSheet','Ambiguous plan sheet');
   throw errors.find(e=>e.planCode&&e.planCode!=='missingPlanFields')||planError('missingPlanFields','Missing plan sheet or fields');
 }
-function inspectSheet(zip,workbook,sheet,allowReversed,repair,includeEeg){
+function inspectSheet(zip,workbook,sheet,allowReversed,repair,includeEeg,allowPlaceholder){
   const id = sheet.getAttributeNS(REL, 'id');
   const relationships = readXml(zip, 'xl/_rels/workbook.xml.rels');
   const link = list(relationships, 'Relationship', PACKAGE).find(r => r.getAttribute('Id') === id);
@@ -271,8 +272,9 @@ function inspectSheet(zip,workbook,sheet,allowReversed,repair,includeEeg){
     const match=textDate?RANGE.exec(value(cell)):null;
     if(textDate&&!match)throw planError('unsupportedDateFormat','Unsupported plan date range');
     try{
+      if(allowEmpty&&(includeEeg||allowPlaceholder)&&match&&!match[4]&&unknownDischargeDay(match[2]))return {admission:null,discharge:null,match,dischargePlaceholder:true};
       const admission=match?toIso(match[2]):nativeDate(zip,workbook,cell,raw);
-      const dischargePlaceholder=Boolean(includeEeg&&match&&unknownDischargeDay(match[5]));
+      const dischargePlaceholder=Boolean((includeEeg||allowPlaceholder)&&match&&unknownDischargeDay(match[5]));
       const discharge=dischargePlaceholder?null:match?toIso(match[5]):null;
       if(discharge&&discharge<admission&&!allowReversed)throw Error('Invalid plan date order');
       return {admission,discharge,match,...(dischargePlaceholder?{dischargePlaceholder:true}:{})};
@@ -282,7 +284,7 @@ function inspectSheet(zip,workbook,sheet,allowReversed,repair,includeEeg){
   if(admissionCell&&dischargeCell){
     const first=readDate(admissionCell),last=readDate(dischargeCell,true);
     if(first.discharge||last.discharge||!allowReversed&&last.admission&&last.admission<first.admission)throw planError('unsupportedDateFormat','Invalid separate plan dates');
-    return {zip,workbook,document,path,dates:dischargeCell,match:last.match,admission:first.admission,discharge:last.admission,patient:identity,identityCell:patient,eegPlanned,neuroPlanned,separate:true};
+    return {zip,workbook,document,path,dates:dischargeCell,match:last.match,admission:first.admission,discharge:last.admission,patient:identity,identityCell:patient,eegPlanned,neuroPlanned,separate:true,...(last.dischargePlaceholder?{dischargePlaceholder:true}:{})};
   }
   // An admission-only label can contain a date range in existing templates.
   const dates=combined||admissionCell;
@@ -335,8 +337,8 @@ export function repairPlanSurname(bytes,{expectedPatient,surname,admission,disch
   return {bytes:updated,patient};
 }
 
-export function updatePlanDischarge(bytes, date, {allowNative=false,allowReversed=false}={}) {
-  const plan = inspect(bytes,{allowReversed});
+export function updatePlanDischarge(bytes, date, {allowNative=false,allowReversed=false,allowPlaceholder=false}={}) {
+  const plan = inspect(bytes,{allowReversed,allowPlaceholder});
   if (!validIsoDate(date) || date < plan.admission) throw new Error('Invalid discharge date');
   if (date === plan.discharge) return bytes;
   if(plan.admissionOnly)throw planError('missingPlanFields','Missing separate discharge field');
@@ -345,7 +347,7 @@ export function updatePlanDischarge(bytes, date, {allowNative=false,allowReverse
     const cell=plan.dates,raw=list(cell,'v')[0]?.textContent||'',type=cell.getAttribute('t');
     if(plan.match){
       const [,prefix,original,time,,, ,suffix]=plan.match;
-      const formatted=validIsoDate(original)?date:date.split('-').reverse().join(original.includes('/')?'/':'.');
+      const formatted=/^\d{4}-\d{2}-\d{2}$/.test(original)?date:date.split('-').reverse().join(original.includes('/')?'/':'.');
       return writePlanText(plan,prefix+formatted+time+suffix,date);
     }
     if(raw){
@@ -372,7 +374,7 @@ export function updatePlanDischarge(bytes, date, {allowNative=false,allowReverse
   const [, prefix, start, startTime, separator, , endTime, suffix] = plan.match||
     ['', '',plan.admission.split('-').reverse().join('.'),'','–','','',''];
   const end=plan.match?.[5]||start;
-  const formatted=validIsoDate(end)?date:date.split('-').reverse().join(end.includes('/')?'/':'.');
+  const formatted=/^\d{4}-\d{2}-\d{2}$/.test(end)?date:date.split('-').reverse().join(end.includes('/')?'/':'.');
   const replacement = prefix+start+startTime+(separator || '–')+formatted+(endTime || '')+suffix;
   return writePlanText(plan,replacement,date);
 }

@@ -2322,3 +2322,28 @@ test('manual discharge fills a missing plan day despite a corroborated registry 
     assert.equal(after.diskWriteStatus,'synced');assert.equal(after.syncIssue,undefined);assert.deepEqual(writes,[path,path]);
   }
 });
+
+test('professor round plan uses the Total column, not quantity; unknown entries never mean unplanned',()=>{
+ const read=(total,opts)=>readPlanClinicalSummary(eegBook('<c r="D15"><v>1</v></c>',{total,label:'3. Обход профессора',...opts})).roundPlanned;
+ assert.equal(read('<c r="F15"><v>6000</v></c>'),true);
+ assert.equal(read('<c r="F15"><f>C15*D15</f><v>6000</v></c>'),true);
+ assert.equal(read(''),false);assert.equal(read('<c r="F15"><v>0</v></c>'),false);
+ assert.equal(read('<c r="F15"><f>C15*D15</f></c>'),null);
+ assert.equal(read('<c r="F15" t="e"><v>#VALUE!</v></c>'),null);
+ assert.equal(read('<c r="F15"><v>6000</v></c>',{header:false}),null);
+ assert.equal(read('<c r="F15"><v>6000</v></c>',{label:'Комплекс с обходом профессора'}),null);
+ assert.equal(read('<c r="F15"><v>6000</v></c>',{label:'Консультация невролога'}),false);
+});
+
+test('professor round uses the current verified final plan, never the older preliminary or an unreadable final file',async()=>{
+ const root='disk:/',folder=root+'Тестов Пациент',patient={id:'synthetic-round',childName:'Тестов Пациент',episode:'2032-05-04',registryDischarge:'2032-05-20'};
+ const pre=folder+'/План предварительный.xlsx',final=folder+'/План итоговый.xlsx';
+ const bytes=total=>eegBook('<c r="D15"><v>1</v></c>',{label:'Обход профессора',total});
+ const records=new Map([[pre,bytes('<c r="F15"><v>6000</v></c>')],[final,bytes('')]]);
+ const item=path=>({type:'file',path,name:path.split('/').at(-1),sha256:hash(records.get(path))});
+ const disk={list:async path=>path===root?[{type:'dir',name:'Тестов Пациент',path:folder}]:[...records.keys()].map(item),stat:async p=>item(p),download:async p=>records.get(p)};
+ const scan=async()=>{const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[patient]});try{await scanner.start();return scanner.get(patient.id,patient.episode);}finally{scanner.stop();}};
+ assert.equal((await scan()).roundPlanned,false);
+ records.set(final,bytes('<c r="F15"><v>6000</v></c>'));assert.equal((await scan()).roundPlanned,true);
+ records.set(final,Buffer.from('bad synthetic workbook'));assert.equal((await scan()).roundPlanned,null);
+});

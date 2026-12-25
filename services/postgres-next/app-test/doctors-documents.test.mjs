@@ -47,13 +47,13 @@ test('inventory exposes only current verified documents and refuses a changed fi
  const records=new Map([[intake,note()],[orders,doses],[wrong,note('Другой Пациент')],[history,note(name,'14.02.2034')]]);
  const disk={list:async path=>path===root?[{type:'dir',name,path:folder}]:[...records].map(([p,b])=>file(p,b)),stat:async p=>file(p,records.get(p)),download:async p=>records.get(p)};
  const svc=createDoctorsDocuments({env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic-secret'},listPatients:async()=>[patient],disk});
- const list=await svc.list(id);assert.equal(list.status,'ready');assert.equal(list.doctor,'Тестовый врач');
+ await svc.refreshAll();const list=await svc.list(id);assert.equal(list.status,'ready');assert.equal(list.doctor,'Тестовый врач');
  const intakeList=list.types.find(x=>x.type==='intake');assert.equal(intakeList.documents.length,1);assert.equal(list.types.find(x=>x.type==='round').status,'unverified');
  assert.doesNotMatch(JSON.stringify(list),/Тестовый абзац|Другой Пациент|disk:\//u);
  const docId=intakeList.documents[0].id;
  assert.equal((await svc.read(id,docId)).blocks.at(-1).text,'Тестовый абзац: сохраняется дословно.');
  assert.equal(await svc.read(id,'x'.repeat(43)),null);
- records.set(intake,note('Другой Пациент'));assert.equal(await svc.read(id,docId),null);
+ records.set(intake,note('Другой Пациент'));await svc.refreshAll();assert.equal(await svc.read(id,docId),null);
 });
 test('clinical document routes are limited to verified doctors and psychologists, or administrator verified read-only clinical view, not direct admin, educator or shared cookies',async t=>{
  const roles={d:{role:'doctor'},p:{role:'psychologist'},a:{role:'administrator'},e:{role:'educator'},preview:{role:'doctor',preview:true}};
@@ -101,10 +101,11 @@ test('background document cache warms the inventory, reuses versioned content, a
  assert.deepEqual(lists[0],lists[1]);
  assert.deepEqual(counts,{root:1,folder:1,download:2,stat:2});
  const opened=await svc.read(id,docId);
+ assert.equal(typeof opened.syncedAt,'string');
  assert.equal(opened.blocks.at(-1).text,'Тестовый абзац: сохраняется дословно.');
- assert.deepEqual(counts,{root:1,folder:1,download:2,stat:3});
+ assert.deepEqual(counts,{root:1,folder:1,download:2,stat:2});
  time+=300001;await svc.refreshAll();
- assert.deepEqual(counts,{root:2,folder:2,download:2,stat:3});
+ assert.deepEqual(counts,{root:2,folder:2,download:2,stat:2});
  records.set(intake,book(p('Первичный осмотр')+p('Пациент: '+name)+p('Дата осмотра: 14.02.2035')+p('Обновлено.')));
  await svc.refreshAll();
  assert.equal(counts.download,3);
@@ -114,7 +115,58 @@ test('background document cache warms the inventory, reuses versioned content, a
  assert.equal((await svc.read(id,freshId)).blocks.at(-1).text,'Обновлено.');
  all=[patient,{...patient,id:'b'.repeat(43)}];
  assert.equal(await svc.read(id,freshId),null,'a new namesake invalidates previously verified content');
- const inventory=await svc.list(id);assert.equal(inventory.status,'ambiguous');
+ await svc.refreshAll();const inventory=await svc.list(id);assert.equal(inventory.status,'ambiguous');
  active=[];all=[];await svc.refreshAll();
  assert.equal(await svc.read(id,freshId),null);
+});
+
+test('visit date and birth date in one Word paragraph are not confused; undated intake uses current file date only',()=>{
+ const mixed=book('<w:p><w:r><w:t>Дата осмотра: 14.02.2035</w:t><w:br/><w:t>Пациент: '+name+', 07.06.2020 г.р.</w:t></w:r></w:p>'+p('Синтетическое примечание'));
+ const context={kind:'intake',patient,patients:[patient],matcher:createDoctorNameMatcher([]),folder:name,admission:patient.episode,discharge:patient.registryDischarge,file:{name:'Первичный осмотр.docx',created:'2035-02-14',modified:'2035-02-15'}};
+ assert.equal(verifyMedicalDocument({...context,bytes:mixed}).dateKind,'document');
+ const undated=book(p('Первичный осмотр')+p('Пациент: '+name)+p('Лечащий врач: Тестовый врач'));
+ const result=verifyMedicalDocument({...context,bytes:undated});
+ assert.equal(result.dateKind,'file');assert.equal(result.doctor,'Тестовый врач');
+ assert.equal(verifyMedicalDocument({...context,bytes:undated,file:{...context.file,created:'2034-02-14'}}),null);
+ assert.equal(verifyMedicalDocument({...context,bytes:note(name,'14.02.2034')}),null,'explicit conflicting date cannot fall back to file timestamp');
+});
+
+test('clinical documents use the same verified persisted admission as the roster',async()=>{
+ const actual={...patient,episode:'2032-02-14'},path=folder+'/Консультация профессора.docx';
+ const bytes=book(p('Консультация профессора')+p('Пациент: '+name)+p('Дата консультации: 20.02.2035'));
+ const disk={list:async p=>p===root?[{type:'dir',name,path:folder}]:[file(path,bytes)],stat:async()=>file(path,bytes),download:async()=>bytes};
+ const display={dates:new Map([[id,{planAdmission:patient.episode}]])};
+ const svc=createDoctorsDocuments({env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic-secret'},listPatients:async()=>[actual],disk,
+  diskRead:{readDisplay:async rows=>{assert.equal(rows[0].episode,'2032-02-14');return display;}},
+  getPatientDates:async(p,verified)=>{assert.equal(verified,display);return {admission:verified.dates.get(p.id).planAdmission,discharge:patient.registryDischarge};}});
+ await svc.refreshAll();const list=await svc.list(id);
+ assert.equal(list.types.find(x=>x.type==='round').documents.length,1);
+});
+
+test('cold inventory does not await Disk, and warm document opens without any Disk access',async()=>{
+ const path=folder+'/Первичный осмотр.docx',bytes=note();
+ let release,downloads=0,stats=0;
+ const blocker=new Promise(resolve=>{release=resolve;});
+ const disk={list:async p=>{await blocker;return p===root?[{type:'dir',name,path:folder}]:[file(path,bytes)];},
+  stat:async()=>{stats++;return file(path,bytes);},download:async()=>{downloads++;return bytes;}};
+ const svc=createDoctorsDocuments({env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic-secret'},listPatients:async()=>[patient],disk});
+ const loading=await svc.list(id);assert.equal(loading.status,'loading');assert.equal(downloads,0);
+ release();await svc.refreshAll();
+ const list=await svc.list(id);assert.equal(list.status,'ready');
+ const docId=list.types.find(x=>x.type==='intake').documents[0].id;
+ const before={downloads,stats};
+ await svc.read(id,docId);await svc.read(id,docId);await svc.list(id);
+ assert.deepEqual({downloads,stats},before);
+});
+
+test('different checksum algorithms in Disk listing and stat verify the same bytes; failed transfer is not a missing file',async()=>{
+ const path=folder+'/Первичный осмотр.docx',round=folder+'/Обход профессора.docx',bytes=note();
+ const disk={list:async p=>p===root?[{type:'dir',name,path:folder}]:[
+  {path,name:path.split('/').at(-1),type:'file',md5:createHash('md5').update(bytes).digest('hex')},
+  file(round,bytes)],stat:async p=>file(p,bytes),
+  download:async p=>{if(p===round)throw Error('synthetic outage');return bytes;}};
+ const svc=createDoctorsDocuments({env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic-secret'},listPatients:async()=>[patient],disk});
+ await svc.refreshAll();const list=await svc.list(id);
+ assert.equal(list.types.find(x=>x.type==='intake').documents.length,1);
+ assert.equal(list.types.find(x=>x.type==='round').status,'unavailable');
 });

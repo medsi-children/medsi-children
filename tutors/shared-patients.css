@@ -349,3 +349,20 @@ button.patient-document-row:hover {background:#f1f8f8;border-radius:9px}
 .patient-document-table-wrap {width:100%;touch-action:pan-x pan-y}
 .patient-document-preamble {display:flex;flex-wrap:wrap;gap:6px;margin-bottom:9px}
 .patient-document-preamble span {padding:7px 9px;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:8px;background:#edf4f7;color:#325b68;font-size:12px;line-height:1.35}
+
+/* Compact document-shaped examination plans; preserve the worksheet order. */
+.patient-plan {display:grid;min-width:0;gap:6px;overflow-wrap:anywhere}
+.patient-plan .patient-plan-sheet {margin:0 0 4px;font-size:15px}
+.patient-plan .patient-plan-section {margin:8px 0 3px;padding:8px 10px;background:#edf5f5;border-radius:8px;font-size:14px;color:#2c737c}
+.patient-plan-note {display:flex;flex-wrap:wrap;gap:4px 10px;padding:4px 3px;font-size:13px;white-space:pre-wrap;min-width:0}
+.patient-plan-note:has(.patient-plan-section) {display:block;padding:0}
+.patient-plan-item {min-width:0;display:grid;gap:6px;padding:8px 4px;border-bottom:1px solid #e1ecee}
+.patient-plan-service {margin:0;font-size:14px;font-weight:650;display:flex;align-items:baseline;gap:6px;line-height:1.35;white-space:pre-wrap;color:inherit;min-width:0}
+.patient-plan-number {color:#68919a;font-size:12px;flex:none}
+.patient-plan-values {display:flex;flex-wrap:wrap;gap:5px;margin:0;min-width:0}
+.patient-plan-value {display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 7px;background:#f0f6f7;border-radius:8px;padding:5px 8px;min-width:0;max-width:100%;font-size:12px;white-space:pre-wrap}
+.patient-plan-value dt {color:#63828b}
+.patient-plan-value dd {margin:0;color:#254653;font-weight:700}
+.patient-plan-extra {min-width:0;font-size:13px;white-space:pre-wrap}
+
+.patient-document-synced {width:100%;font-size:11px;color:#6b8791}

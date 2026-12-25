@@ -186,7 +186,10 @@ test('clinical document access reuses a healthy recent roster but refuses stale 
   assert.deepEqual(await roster.currentVisible({requireHealthy:true}),[]);
   assert.equal(requests,1);
   hidden=[];now+=30000;unavailable=true;
+  assert.equal((await roster.currentVisible({requireHealthy:true,cacheOnly:true})).length,1);
+  assert.equal(requests,1,'opening documents must not reach Google');
   await assert.rejects(roster.currentVisible({requireHealthy:true}),/Greenwood unavailable/);
+  await assert.rejects(roster.currentVisible({requireHealthy:true,cacheOnly:true}),/Greenwood unavailable/);
   assert.equal((await roster.currentVisible()).length,1,'ordinary roster has its existing fallback');
   assert.equal(requests,2);
 });

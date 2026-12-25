@@ -25,7 +25,7 @@ const kindOf=name=>{
   if(/план/iu.test(name)&&(/\.xlsx$/iu.test(name)||/обслед|лечен|предв|^план[ ._]/iu.test(name)))return 'plan';
   if(/лист.*назначен|назначен.*лист/iu.test(name))return 'orders';
   if(/первичн.*осмотр|осмотр.*первичн/iu.test(name))return 'intake';
-  if(/обход.*проф|проф.*обход/iu.test(name))return 'round';
+  if(/(?:обход|заключени|консультаци|осмотр).*проф|проф.*(?:обход|заключени|консультаци|осмотр)/iu.test(name))return 'round';
   return null;
 };
 function safeZip(bytes){
@@ -197,16 +197,20 @@ const datesIn=text=>[...String(text).matchAll(/(?<!\d)(?:(\d{1,2})[./](\d{1,2})[
  .map(m=>m[4]?[m[4],m[5],m[6]].join('-'):[m[3],m[2].padStart(2,'0'),m[1].padStart(2,'0')].join('-')).filter(validIsoDate);
 function wordDates(blocks,kind){
   const found=[];
-  for(const b of blocks.slice(0,45)){
+  for(const [index,b] of blocks.slice(0,45).entries()){
     if(b.kind==='paragraph'){
-      const line=b.text.trim();
-      if(/^дата\s*(?:осмотра|обследования|обхода|консультации|посещения|проведения|поступления|:)/iu.test(line)&&!/^дата\s*рождения/iu.test(line))found.push(...datesIn(line));
-      if(/^(?:обход\s+профессора|первичный.*осмотр)/iu.test(line))found.push(...datesIn(line));
-      if(/^\d{1,2}[./]\d{1,2}[./]\d{4}(?:\s|$)/u.test(line))found.push(...datesIn(line));
+      // A single Word paragraph can contain explicit line breaks between the
+      // visit date and the birth date. Never interpret the latter as a visit.
+      for(const value of b.text.split('\n')){
+        const line=value.trim();
+        if(/^дата\s*(?:осмотра|обследования|обхода|консультации|посещения|проведения|поступления|:)/iu.test(line)&&!/^дата\s*рождения/iu.test(line))found.push(...datesIn(line));
+        else if(/^(?:обход\s+профессора|первичный.*осмотр)/iu.test(line))found.push(...datesIn(line));
+        else if(index<8&&/^\d{1,2}[./]\d{1,2}[./]\d{4}(?:\s+(?:в\s*)?\d{1,2}:\d{2})?\s*$/u.test(line))found.push(...datesIn(line));
+      }
     }else if(kind==='orders'){
       for(const row of b.rows.slice(0,5))if(row.some(c=>/препарат\s*[/\\]?\s*дата/iu.test(c.text)))found.push(...row.flatMap(c=>datesIn(c.text)));
     }else{
-      for(const row of b.rows.slice(0,7))if(row.some(c=>/^дата\s*(?:осмотра|обхода|обследования|:)/iu.test(c.text)))found.push(...row.flatMap(c=>datesIn(c.text)));
+      for(const row of b.rows.slice(0,7))if(row.some(c=>/^дата\s*(?:осмотра|обхода|обследования|:)/iu.test(c.text)))found.push(...row.filter(c=>!/(?:дата\s*рождения|г\.\s*р\.)/iu.test(c.text)).flatMap(c=>datesIn(c.text)));
     }
   }
   return [...new Set(found)].sort();
@@ -248,10 +252,10 @@ export function verifyMedicalDocument({bytes,file,kind,patient,patients,matcher,
   // Some professor notes contain only the patient's birth date, not the
   // encounter date. Use two agreeing current-course file timestamps only
   // for those notes, clearly label the displayed date as the FILE date.
-  if(!dates.length&&kind==='round'){
+  if(!dates.length&&['round','intake'].includes(kind)){
     const created=String(file.created||'').slice(0,10),modified=String(file.modified||'').slice(0,10);
     if(within(modified,admission,end)&&(within(created,admission,end)||hospitalizationFolderMonth(file.path)===admission.slice(0,7)))
-      return {blocks,date:modified,doctor:null,extension,dateKind:'file'};
+      return {blocks,date:modified,doctor:kind==='intake'?treatingDoctor(blocks,true):null,extension,dateKind:'file'};
     return null;
   }
   if(!dates.length||!dates.some(d=>within(d,admission,end)))return null;
@@ -263,7 +267,7 @@ export function verifyMedicalDocument({bytes,file,kind,patient,patients,matcher,
 export function createDoctorsDocuments({env,listPatients,listActivePatients=listPatients,nameVariants,diskRead,getPatientDates,disk,now=Date.now}){
   const root=env.DOCTORS_DISK_ROOT,source=validDiskRoot(root)&&(disk||(env.DOCTORS_DISK_TOKEN?createDoctorsDisk(env.DOCTORS_DISK_TOKEN):null));
   // Clinical content stays in a bounded, process-local cache, never in public
-  // storage or logs. A version check on open prevents displaying a changed file.
+  // storage or logs. Only the background worker checks and downloads versions.
   const cache=new Map(),pending=new Map(),secret=env.NEXT_SESSION_SECRET;
   const interval=Math.min(900000,Math.max(60000,Number(env.DOCTORS_DOCUMENT_INTERVAL_MS)||300000));
   const maxAge=interval*3,maxBytes=48*1024*1024;
@@ -281,18 +285,19 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     while(cache.size>=100||cacheBytes+entry.size>maxBytes)forget(cache.keys().next().value);
     cache.set(key,entry);cacheBytes+=entry.size;
   }
-  async function base(){
-    const [patients,variants]=await Promise.all([listPatients({requireHealthy:true}),nameVariants?.list()||{items:[]}]);
+  async function base(cacheOnly=false){
+    const [patients,variants]=await Promise.all([listPatients({requireHealthy:true,cacheOnly}),nameVariants?.list()||{items:[]}]);
     const signature=fingerprint([patients.map(p=>[p.id,p.episode,p.childName,p.registryName]).sort((a,b)=>a[0].localeCompare(b[0])),variants.items]);
-    return {patients,matcher:createDoctorNameMatcher(variants.items),signature};
+    const display=await diskRead?.readDisplay?.(patients);
+    return {patients,matcher:createDoctorNameMatcher(variants.items),signature,display};
   }
   async function context(patientId,shared){
     if(!enabled)return {status:'unavailable'};
     if(typeof patientId!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(patientId))return {status:'missing'};
-    const {patients,matcher,signature}=shared||await base();
+    const {patients,matcher,signature,display}=shared||await base(true);
     const patient=patients.find(p=>p.id===patientId&&p.registry);
     if(!patient||!validIsoDate(patient.episode))return {status:'missing'};
-    const plan=diskRead?.get(patient.id,patient.episode),clinical=await getPatientDates?.(patient);
+    const plan=diskRead?.get?.(patient.id,patient.episode),clinical=await getPatientDates?.(patient,display);
     const admission=validIsoDate(clinical?.admission)?clinical.admission:validIsoDate(plan?.planAdmission)?plan.planAdmission:patient.episode;
     const discharge=clinical?.discharge||plan?.discharge||patient.registryDischarge;
     return {status:'ready',patient,patients,matcher,admission,discharge,plan,signature:fingerprint([signature,patientId,admission,discharge,plan?.writeReady?plan.targets?.map(t=>t.path):null])};
@@ -332,9 +337,13 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
   const sameFile=(a,b)=>a.path===b.path&&a.name===b.name&&diskVersion(a)===diskVersion(b)&&diskVersion(a)&&a.created===b.created&&a.modified===b.modified;
   async function inspect(ctx,file){
     const version=diskVersion(file);if(!version)return null;
-    const bytes=await source.download(file.path);
-    if(!sameFile(file,await source.stat(file.path))||!verifyDiskBytes(bytes,version))return null;
-    const doc=verifyMedicalDocument({bytes,file,kind:file.kind,...ctx,folder:ctx.folder.name});
+    const bytes=await source.download(file.path),current=await source.stat(file.path);
+    // Disk listings and individual stat responses may advertise different
+    // checksum types. Verify the actual bytes against both, not the strings
+    // against each other; a changed file still cannot pass.
+    if(current.path!==file.path||current.name!==file.name||!verifyDiskBytes(bytes,version)||!verifyDiskBytes(bytes,diskVersion(current)))return null;
+    const verifiedFile={...file,created:current.created||file.created,modified:current.modified||file.modified};
+    const doc=verifyMedicalDocument({bytes,file:verifiedFile,kind:file.kind,...ctx,folder:ctx.folder.name});
     if(!doc)return null;
     return {file,version,doc,metadata:{id:id(ctx.patient,file,version),type:file.kind,date:doc.date,extension:doc.extension,dateKind:doc.dateKind}};
   }
@@ -349,15 +358,18 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     }
     const task=(async()=>{
       const resolved=chooseFolder(ctx,folders||await rootFolders());
-      if(resolved.status!=='ready'){forget(key);return empty(resolved.status);}
+      if(resolved.status!=='ready'){
+        const view=empty(resolved.status);
+        store(key,{view,results:[],signature:ctx.signature,folder:null,expires:now()+maxAge,refreshAt:now()+interval,syncedAt:now()});return view;
+      }
       const files=await candidates(resolved),previous=cache.get(key);
       const old=previous?.signature===ctx.signature&&previous.folder===resolved.folder.path?previous.results:[];
-      const results=[];
+      const results=[],failed=new Set();
       for(let i=0;i<files.length;i+=3){
         const group=await Promise.all(files.slice(i,i+3).map(async f=>{
           const existing=old.find(x=>x.file.kind===f.kind&&sameFile(x.file,f));
           if(existing)return existing;
-          try{return await inspect(resolved,f);}catch{return null;}
+          try{return await inspect(resolved,f);}catch{failed.add(f.path);return null;}
         }));
         results.push(...group.filter(Boolean));
       }
@@ -365,42 +377,44 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
       const types=DOCUMENT_TYPES.map(([type,label])=>{
         const documents=results.filter(x=>x.metadata.type===type).map(x=>x.metadata);
         const unverified=files.filter(f=>f.kind===type).length>documents.length;
-        return {type,label,documents,status:documents.length?'available':unverified?'unverified':'missing'};
+        return {type,label,documents,status:documents.length?'available':files.some(f=>f.kind===type&&failed.has(f.path))?'unavailable':unverified?'unverified':'missing'};
       });
       const doctor=results.find(r=>r.metadata.type==='final'&&r.doc.doctor)?.doc.doctor||results.find(r=>r.metadata.type==='intake'&&r.doc.doctor)?.doc.doctor||results.find(r=>r.metadata.type==='plan'&&r.doc.doctor)?.doc.doctor||null;
-      const view={status:'ready',types,doctor};
+      const syncedAt=now(),view={status:'ready',types,doctor,syncedAt:new Date(syncedAt).toISOString()};
       // Never retain an oversized snapshot in the bounded process cache.
-      store(key,{view,results,signature:ctx.signature,folder:resolved.folder.path,expires:now()+maxAge,refreshAt:now()+interval});
+      store(key,{view,results,signature:ctx.signature,folder:resolved.folder.path,expires:syncedAt+maxAge,refreshAt:syncedAt+(failed.size?Math.min(interval,30000):interval),syncedAt});
       return view;
     })().finally(()=>pending.delete(key));
     pending.set(key,{signature:ctx.signature,task});return task;
+  }
+  // The HTTP entry points never await a Disk operation. On a cold start or
+  // changed identity, queue a background refresh and return the loading state.
+  // Read only a complete verified snapshot, with its explicit freshness time.
+  function queue(ctx){
+    if(!pending.has(ctx.patient.id))void refresh(ctx).catch(()=>{});
   }
   async function list(patientId){
     const ctx=await context(patientId);
     if(ctx.status!=='ready'){forget(patientId);return empty(ctx.status);}
     const saved=cache.get(patientId);
     if(saved?.signature===ctx.signature&&saved.expires>now()){
-      if(saved.refreshAt<=now())void refresh(ctx).catch(()=>{});
+      if(saved.refreshAt<=now())queue(ctx);
       return saved.view;
     }
-    forget(patientId);
-    return refresh(ctx);
+    forget(patientId);queue(ctx);
+    return empty('loading');
   }
   async function read(patientId,documentId){
     if(typeof documentId!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(documentId))return null;
     const ctx=await context(patientId);
     if(ctx.status!=='ready'){forget(patientId);return null;}
-    let saved=cache.get(patientId);
+    const saved=cache.get(patientId);
     if(!saved||saved.expires<=now()||saved.signature!==ctx.signature){
-      forget(patientId);await refresh(ctx);saved=cache.get(patientId);
+      forget(patientId);queue(ctx);return null;
     }
-    if(!saved||saved.signature!==ctx.signature)return null;
+    if(saved.refreshAt<=now())queue(ctx);
     const match=saved.results.find(f=>f.metadata.id===documentId);if(!match)return null;
-    // One cheap metadata request, not another download or a rescan of the root.
-    if(!sameFile(match.file,await source.stat(match.file.path))){
-      forget(patientId);void refresh(ctx).catch(()=>{});return null;
-    }
-    return {...match.metadata,blocks:match.doc.blocks,doctor:match.doc.doctor,
+    return {...match.metadata,blocks:match.doc.blocks,doctor:match.doc.doctor,syncedAt:new Date(saved.syncedAt).toISOString(),
       originalUrl:'https://disk.yandex.ru/client/disk/'+match.file.path.slice(6).split('/').slice(0,-1).map(encodeURIComponent).join('/')+'%7Cselect/disk/'+match.file.path.slice(6).split('/').map(encodeURIComponent).join('/')};
   }
   async function refreshAll(){

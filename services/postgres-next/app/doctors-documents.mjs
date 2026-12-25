@@ -245,6 +245,15 @@ export function verifyMedicalDocument({bytes,file,kind,patient,patients,matcher,
   const names=namesFrom(entries(blocks));
   if(!names.length||!names.every(name=>owner(name,patient,patients,matcher,folder)))return null;
   const dates=wordDates(blocks,kind),end=endDate(admission,discharge);
+  // Some professor notes contain only the patient's birth date, not the
+  // encounter date. Use two agreeing current-course file timestamps only
+  // for those notes, clearly label the displayed date as the FILE date.
+  if(!dates.length&&kind==='round'){
+    const created=String(file.created||'').slice(0,10),modified=String(file.modified||'').slice(0,10);
+    if(within(modified,admission,end)&&(within(created,admission,end)||hospitalizationFolderMonth(file.path)===admission.slice(0,7)))
+      return {blocks,date:modified,doctor:null,extension,dateKind:'file'};
+    return null;
+  }
   if(!dates.length||!dates.some(d=>within(d,admission,end)))return null;
   // A weekly sheet can extend past discharge, but a sheet wholly from an old
   // course is never exposed. Other clinical notes must have a current date.

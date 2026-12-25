@@ -346,3 +346,5 @@ button.patient-document-row:hover {background:#f1f8f8;border-radius:9px}
 .patient-document-content,.patient-document-body {grid-template-columns:minmax(0,1fr)}
 .patient-document-table-block {min-width:0;max-width:100%}
 .patient-document-table-wrap {width:100%;touch-action:pan-x pan-y}
+.patient-document-preamble {display:flex;flex-wrap:wrap;gap:6px;margin-bottom:9px}
+.patient-document-preamble span {padding:7px 9px;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:8px;background:#edf4f7;color:#325b68;font-size:12px;line-height:1.35}

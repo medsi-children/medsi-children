@@ -75,3 +75,10 @@ test('clinical document routes are limited to verified doctors and psychologists
  assert.equal(previewCard.documentsAvailable,true);assert.equal(previewCard.editable,false);assert.equal(previewCard.neuroEditable,false);
  assert.equal((await fetch(base+'/discharge',{method:'POST',headers:{'X-Medsi-Chat-Session':'eye-doctor','content-type':'application/json'},body:'{}'})).status,401);
 });
+test('undated professor note may use an explicitly labelled current file date, but not an older file',()=>{
+ const bytes=book(p('Обход профессора')+p('Пациент: '+name+', 14.02.2020 г.р.')+p('Синтетическое заключение.'));
+ const ctx={bytes,kind:'round',patient,patients:[patient],matcher:createDoctorNameMatcher([]),folder:name,admission:patient.episode,discharge:patient.registryDischarge};
+ assert.equal(verifyMedicalDocument({...ctx,file:{name:'Обход профессора.docx',created:'2034-02-14T05:00:00Z',modified:'2035-02-20T08:00:00Z'}}),null);
+ const result=verifyMedicalDocument({...ctx,file:{name:'Обход профессора.docx',created:'2035-02-20T05:00:00Z',modified:'2035-02-20T08:00:00Z'}});
+ assert.equal(result.dateKind,'file');assert.equal(result.date,'2035-02-20');
+});

@@ -1390,7 +1390,7 @@ test('quick lists are only for educator/admin, clinical sections are inside each
   const psych=()=>find(list(),n=>n.className?.split(' ').includes('patient-psychology'));
   await panel.loadPatients();
   const clinical=['doctor','psychologist'].includes(role);
-  assert.equal(psych(),undefined);
+  if(clinical)assert.equal(psych().tag,'div');else assert.equal(psych(),undefined);
   assert.equal(Boolean(find(list(),n=>n.className?.split(' ').includes('patient-eeg'))),false);
   assert.equal(find(list(),n=>n.className?.split(' ').includes('patient-walk-check')),undefined);
   assert.match(flatten(list()),/Выписка/);
@@ -1398,14 +1398,14 @@ test('quick lists are only for educator/admin, clinical sections are inside each
     assert.equal(tabs().length,0);
     const card=list().children[2];
     const section=find(card,n=>n.className==='patient-clinical-segments');
-    assert.deepEqual(section.children.map(c=>c.textContent),['Невролог','Психолог']);
-    section.children[0].onclick();
+    assert.deepEqual(section.children.map(c=>c.textContent),['Психолог','Невролог']);
+    section.children[1].onclick();
     assert.ok(find(list().children[2],n=>n.className?.split(' ').includes('patient-eeg')));
     const refreshed=find(list().children[2],n=>n.className==='patient-clinical-segments');
-    refreshed.children[1].onclick();
+    refreshed.children[0].onclick();
     assert.match(flatten(list().children[2]).replace(/\s+/gu,' '),/Тестовый специалист ИК 2\/4/);
-    find(list().children[2],n=>n.className==='patient-clinical-segments').children[1].onclick();
-    assert.equal(psych(),undefined);
+    find(list().children[2],n=>n.className==='patient-clinical-segments').children[0].onclick();
+    assert.equal(find(list().children[2],n=>n.className?.split(' ').includes('patient-psychology')),undefined);
     continue;
   }
   if(role==='director'){assert.equal(tabs().length,0);continue;}

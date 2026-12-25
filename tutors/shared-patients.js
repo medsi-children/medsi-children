@@ -367,14 +367,32 @@
     const table=node('table','patient-document-table'+(orders?' patient-document-orders':''));
     if(block.title)table.append(node('caption','',block.title));
     const tbody=node('tbody'),coverage=new Map();
-    for(let i=0;i<block.rows.length;i++){
+    const headerIndex=orders?block.rows.findIndex(row=>row.some(cell=>/препарат\s*[/\\]?\s*дата/iu.test(cell.text))):-1;
+    let rows=block.rows,preamble=[];
+    if(headerIndex>0&&rows.slice(0,headerIndex).every((row,i)=>row.every(cell=>i+(Number(cell.rowSpan)||1)<=headerIndex))){
+      for(const row of rows.slice(0,headerIndex))for(const cell of row){
+        const kept=String(cell.text??'').split('\n').map(line=>{
+          const value=line.trim();
+          if(/^лист\s+назначений\s*$/iu.test(value))return '';
+          if(/^(?:пациент(?:ка)?|ф\s*\.?\s*и\s*\.?\s*о\s*\.?)(?:\s|:)/iu.test(value)){
+            // Preserve a date in an identity cell, but do not repeat the name.
+            return value.match(/\d{1,2}[./]\d{1,2}[./]\d{4}|\d{4}-\d{2}-\d{2}/gu)?.join(' · ')||'';
+          }
+          return value;
+        }).filter(Boolean).join('\n');
+        if(kept)preamble.push(kept);
+      }
+      rows=rows.slice(headerIndex);
+    }
+    const headerRows=headerIndex>0&&rows===block.rows?headerIndex+2:headerIndex>=0?2:3;
+    for(let i=0;i<rows.length;i++){
       const row=node('tr');let column=0;
-      for(let j=0;j<block.rows[i].length;j++){
+      for(let j=0;j<rows[i].length;j++){
         while((coverage.get(column)||0)>i)column++;
-        const cell=block.rows[i][j],text=String(cell.text??'');
-        const el=node(orders&&i<3?'th':'td','');
+        const cell=rows[i][j],text=String(cell.text??'');
+        const el=node(orders&&i<headerRows?'th':'td','');
         el.colSpan=Math.min(128,Math.max(1,Number(cell.colSpan)||1));el.rowSpan=Math.min(1500,Math.max(1,Number(cell.rowSpan)||1));
-        if(orders&&i<4&&Object.hasOwn(dayIcons,text.trim()))el.append(docIcon(text.trim()));
+        if(orders&&i<headerRows&&Object.hasOwn(dayIcons,text.trim()))el.append(docIcon(text.trim()));
         else el.textContent=text;
         if(orders&&column===0&&el.colSpan===1)el.classList.add('patient-document-fixed');
         if(el.rowSpan>1)for(let k=column;k<column+el.colSpan;k++)coverage.set(k,i+el.rowSpan);
@@ -383,7 +401,9 @@
       tbody.append(row);
     }
     table.append(tbody);wrapper.append(table);
-    const outer=node('div','patient-document-table-block');outer.append(wrapper);
+    const outer=node('div','patient-document-table-block');
+    if(preamble.length){const top=node('div','patient-document-preamble');for(const text of preamble)top.append(node('span','',text));outer.append(top);}
+    outer.append(wrapper);
     if(orders){
       const legend=node('div','patient-document-legend');
       for(const [mark,[label]] of Object.entries(dayIcons)){const item=node('span');item.append(docIcon(mark),node('span','',label));legend.append(item);}outer.append(legend);
@@ -403,7 +423,7 @@
       const doc=data?.document;if(!doc||!Array.isArray(doc.blocks))throw Error('Не удалось прочитать документ.');
       content.replaceChildren();
       const summary=node('div','patient-document-summary');
-      summary.append(node('span','',(doc.dateKind==='admission'?'Поступление: ':doc.dateKind==='period'?'Начало периода: ':'Дата: ')+dateText(doc.date)),node('span','patient-document-format',doc.extension==='xlsx'?'Excel':'Word'));
+      summary.append(node('span','',(doc.dateKind==='admission'?'Поступление: ':doc.dateKind==='period'?'Начало периода: ':doc.dateKind==='file'?'Дата файла: ':'Дата: ')+dateText(doc.date)),node('span','patient-document-format',doc.extension==='xlsx'?'Excel':'Word'));
       if(doc.doctor)summary.append(node('strong','',doc.doctor));content.append(summary);
       const body=node('div','patient-document-body');
       for(const block of doc.blocks){
@@ -433,7 +453,7 @@
       }else for(let i=0;i<type.documents.length;i++){
         const doc=type.documents[i],row=node('button','patient-document-row');row.type='button';
         const symbol=node('span','patient-document-icon');symbol.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+documentIcons.documents+'</svg>';
-        const text=node('span','patient-document-label');text.append(node('strong','',type.label),node('small','',(doc.dateKind==='admission'?'Поступление ':doc.dateKind==='period'?'с ':'')+dateText(doc.date)+(type.documents.length>1?' · '+(i+1)+' из '+type.documents.length:'')));
+        const text=node('span','patient-document-label');text.append(node('strong','',type.label),node('small','',(doc.dateKind==='admission'?'Поступление ':doc.dateKind==='period'?'с ':doc.dateKind==='file'?'Файл от ':'')+dateText(doc.date)+(type.documents.length>1?' · '+(i+1)+' из '+type.documents.length:'')));
         row.append(symbol,text,node('span','patient-document-arrow','›'));row.onclick=()=>openPatientDocument(patient,doc,type.label);group.append(row);
       }
       container.append(group);
@@ -452,11 +472,11 @@
   }
   function patientClinicalTabs(patient){
     const outer=node('div','patient-clinical-tabs'),tabs=node('div','patient-clinical-segments'),content=node('div','patient-clinical-content');
-    const options=[...(patient.documentsAvailable?[['documents','Документы']]:[]),['eeg','Невролог'],['psych','Психолог']];
-    const active=patientPanels.get(patient.id);
+    const options=[['psych','Психолог'],['eeg','Невролог'],...(patient.documentsAvailable?[['documents','Документы']]:[])];
+    const active=patientPanels.has(patient.id)?patientPanels.get(patient.id):'psych';
     for(const [key,label] of options){
       const button=node('button','patient-clinical-segment',label);button.type='button';button.setAttribute('aria-expanded',String(active===key));
-      button.onclick=()=>{if(patientPanels.get(patient.id)===key)patientPanels.delete(patient.id);else patientPanels.set(patient.id,key);renderPatients();};
+      button.onclick=()=>{patientPanels.set(patient.id,active===key?null:key);renderPatients();};
       tabs.append(button);
     }
     outer.append(tabs);

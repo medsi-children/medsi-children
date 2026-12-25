@@ -445,7 +445,20 @@
         wrapper.append(line);continue;
       }
       const prefix=cells.filter(c=>c.column<serviceColumn);
-      const values=cells.filter(c=>c!==main&&!prefix.includes(c));
+      const fieldAt=c=>headers.find(h=>h.column<=c.column&&c.column<h.column+h.span);
+      const isQuantity=h=>/^(?:количество(?:\s+услуг)?|кол-во(?:\s+услуг)?)$/iu.test(h?.text.trim()||'');
+      const isTotal=h=>/^итого$/iu.test(h?.text.trim()||'');
+      const isPrice=h=>/^(?:цена(?:\s+за\s+единицу)?|стоимость\s+(?:единицы|одной\s+услуги)|тариф)$/iu.test(h?.text.trim()||'');
+      const isZero=c=>/^[+-]?0+(?:[.,]0+)?$/u.test(c.text.trim().replace(/\s/gu,''));
+      const isNumericPrice=c=>/^[+-]?\d[\d\s]*(?:[.,]\d+)?\s*(?:₽|руб\.?|р\.?)?$/iu.test(c.text.trim());
+      let values=cells.filter(c=>c!==main&&!prefix.includes(c));
+      // A price alone is not an assigned service. The worksheet's quantity
+      // and actual "Итого" are authoritative; never invent or calculate totals.
+      const hasQuantity= headers.some(isQuantity),hasTotal=headers.some(isTotal);
+      const hasAssignedValue=values.some(c=>(isQuantity(fieldAt(c))||isTotal(fieldAt(c)))&&!isZero(c));
+      if(hasQuantity&&hasTotal&&!hasAssignedValue){
+        values=values.filter(c=>!(isPrice(fieldAt(c))&&isNumericPrice(c))&&!((isQuantity(fieldAt(c))||isTotal(fieldAt(c)))&&isZero(c)));
+      }
       const item=node('article','patient-plan-item');
       const heading=node('h4','patient-plan-service');
       for(const c of prefix)heading.append(node('span','patient-plan-number',c.text));
@@ -453,7 +466,7 @@
       if(values.length){
         const measures=node('dl','patient-plan-values');
         for(const c of values){
-          const field=headers.find(h=>h.column<=c.column&&c.column<h.column+h.span);
+          const field=fieldAt(c);
           // Never invent a column label or treat a blank as zero.
           if(field){const pair=node('div','patient-plan-value');pair.append(node('dt','',field.text),node('dd','',c.text));measures.append(pair);}
           else measures.append(node('div','patient-plan-extra',c.text));
@@ -461,6 +474,73 @@
         item.append(measures);
       }
       wrapper.append(item);
+    }
+    return wrapper;
+  }
+  // Word exams vary between styled headings, bold inline prefixes and
+  // literal uppercase section names. Keep the source text and its order;
+  // formatting changes only how the text is grouped on screen.
+  function documentIntake(blocks){
+    const wrapper=node('div','patient-intake');
+    const sectionNames=/^(?:жалобы(?: и анамнез(?: заболевания)?)?|анамнез(?: заболевания| жизни)?|(?:аллергологический|эпидемиологический|семейный) анамнез|наследственность|(?:объективный|психический|психопатологический|соматический|неврологический) статус|состояние при поступлении|(?:предварительный|клинический|основной|сопутствующий) диагноз|диагноз(?: предварительный| клинический)?|обоснование диагноза|дифференциальная диагностика|(?:план|результаты|данные) обследования|план лечения|обследование|лечение|терапия|рекомендации|назначения|заключение|динамика|цель госпитализации)(?:[ \t]*[.:])?(?=$|\s)/iu;
+    const fieldName=/^(?:пациент(?:ка)?|ф\s*\.?\s*и\s*\.?\s*о\s*\.?|дата(?: осмотра| рождения| поступления)?|лечащий врач|врач|возраст|отделение|палата)[ \t]*:/iu;
+    const titleName=/^первичный\s+осмотр(?=$|[\s:.,])/iu;
+    const isCaps=text=>text.length<=96&&!text.includes('\n')&&!/\d/u.test(text)&&/[А-ЯЁ]{5}/u.test(text)&&text===text.toLocaleUpperCase('ru')&&/^[А-ЯЁA-Z\s()«»"–—-]+[.:]?$/u.test(text);
+    const headingTitle=text=>text.trim().replace(/[.:]+$/u,'').trimEnd().toLocaleUpperCase('ru');
+    let card=null,content=null,started=false;
+    const makeCard=(heading=null,intro=false)=>{
+      card=node('section','patient-intake-card'+(intro?' patient-intake-intro':''));
+      if(heading!==null)card.append(node('h3','patient-intake-section-heading',headingTitle(heading)));
+      content=node('div','patient-intake-content');
+      card.append(content);wrapper.append(card);
+      return content;
+    };
+    const ensure=()=>content||makeCard(null,!started);
+    // Keep every character. Break only genuinely long prose at existing
+    // sentence boundaries, avoiding initials and common short abbreviations.
+    function prose(text){
+      if(!text)return;
+      let start=0;
+      for(const match of text.matchAll(/[.!?](?:[ \t\u00a0]+)(?=[А-ЯЁA-Z])/gu)){
+        const end=match.index+match[0].length;
+        if(end-start<360)continue;
+        if(match[0][0]==='.'&&/(?:^|\s)(?:[А-ЯЁA-Z]|[а-яё]{1,2}|др|рис|табл|см|мин|мг|мл|мм|руб)\.$/iu.test(text.slice(Math.max(start,match.index-18),match.index+1)))continue;
+        ensure().append(node('p','patient-intake-paragraph',text.slice(start,end)));
+        start=end;
+      }
+      if(start<text.length)ensure().append(node('p','patient-intake-paragraph',text.slice(start)));
+    }
+    function field(text,match){
+      const p=node('p','patient-intake-field');
+      p.append(node('strong','',text.slice(0,match[0].length)),node('span','',text.slice(match[0].length)));
+      ensure().append(p);
+    }
+    for(const block of blocks){
+      if(block.kind==='table'&&Array.isArray(block.rows)){ensure().append(documentTable(block,false));continue;}
+      if(block.kind==='notice'){ensure().append(node('p','patient-document-notice',block.text));continue;}
+      if(block.kind!=='paragraph')continue;
+      const text=String(block.text??'');
+      if(!text.trim()){if(text)prose(text);continue;}
+      // Use explicit source metadata before heuristics. The top-page identity
+      // fields are rendered as labelled lines, rather than a dozen headings.
+      const identity=fieldName.exec(text);
+      if(identity&&!started){field(text,identity);continue;}
+      if(!started&&titleName.test(text.trim())){ensure().append(node('h3','patient-intake-title',headingTitle(text)));continue;}
+      const known=sectionNames.exec(text);
+      let heading=null;
+      if(block.headingPrefix&&text.startsWith(block.headingPrefix)&&block.headingPrefix.trim())heading=block.headingPrefix;
+      else if(known&&(known[0].trim().length===text.trim().length||/[.:]$/u.test(known[0])))heading=known[0];
+      else if((block.heading&&!identity)||isCaps(text.trim())){
+        if(!started&&!known&&!isCaps(text.trim())){ensure().append(node('h3','patient-intake-title',headingTitle(text)));continue;}
+        heading=text;
+      }
+      if(heading!==null){
+        started=true;makeCard(heading);
+        if(heading.length<text.length)prose(text.slice(heading.length));
+        continue;
+      }
+      if(identity){field(text,identity);continue;}
+      prose(text);
     }
     return wrapper;
   }
@@ -481,8 +561,9 @@
       if(doc.doctor)summary.append(node('strong','',doc.doctor));
       if(doc.syncedAt&&Number.isFinite(Date.parse(doc.syncedAt)))summary.append(node('span','patient-document-synced','Обновлено: '+new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(doc.syncedAt))));
       content.append(summary);
-      const body=node('div','patient-document-body');
-      for(const block of doc.blocks){
+      const body=node('div','patient-document-body'+(doc.type==='intake'?' patient-document-intake':''));
+      if(doc.type==='intake')body.append(documentIntake(doc.blocks));
+      else for(const block of doc.blocks){
         if(block.kind==='paragraph'){
           if(block.headingPrefix&&block.text.startsWith(block.headingPrefix)){body.append(node('h3','',block.headingPrefix.trim()),node('p','',block.text.slice(block.headingPrefix.length).trimStart()));}
           else body.append(node(block.heading?'h3':'p','',block.text));

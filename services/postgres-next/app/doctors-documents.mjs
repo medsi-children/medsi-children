@@ -178,7 +178,14 @@ export function readMedicalDocument(bytes,extension){
   return blocks;
 }
 const entries=blocks=>blocks.flatMap(b=>b.kind==='paragraph'?[b.text]:b.kind==='table'?b.rows.flatMap(row=>row.map(c=>c.text)):[]).flatMap(text=>String(text).split('\n'));
-const normalizedName=value=>String(value||'').trim().match(/^([\p{L}-]+(?:[ \t]+[\p{L}-]+){1,2})/u)?.[1]||'';
+function normalizedName(value){
+  const text=String(value||'').trim();
+  // Preserve the dots, otherwise a legitimate surname and initials is
+  // truncated to a one-letter given name that the shared matcher rejects.
+  const initials=/^([\p{L}-]{2,})[ \t]+(\p{L})\s*\.\s*(?:(\p{L})\s*\.)?/u.exec(text);
+  if(initials)return initials[1]+' '+initials[2]+'.'+(initials[3]?' '+initials[3]+'.':'');
+  return text.match(/^([\p{L}-]+(?:[ \t]+[\p{L}-]+){1,2})/u)?.[1]||'';
+}
 function namesFrom(lines){
   const found=[];
   for(let i=0;i<lines.length;i++){
@@ -264,18 +271,21 @@ export function verifyMedicalDocument({bytes,file,kind,patient,patients,matcher,
   if(kind!=='orders'&&dates.some(d=>!within(d,admission,end)))return null;
   return {blocks,date:dates.find(d=>within(d,admission,end)),doctor:kind==='intake'?treatingDoctor(blocks,true):null,extension,dateKind:kind==='orders'?'period':'document'};
 }
-export function createDoctorsDocuments({env,listPatients,listActivePatients=listPatients,nameVariants,diskRead,getPatientDates,disk,now=Date.now}){
+export function createDoctorsDocuments({env,listPatients,listActivePatients=listPatients,nameVariants,diskRead,getPatientDates,disk,persistence=null,now=Date.now}){
   const root=env.DOCTORS_DISK_ROOT,source=validDiskRoot(root)&&(disk||(env.DOCTORS_DISK_TOKEN?createDoctorsDisk(env.DOCTORS_DISK_TOKEN):null));
-  // Clinical content stays in a bounded, process-local cache, never in public
-  // storage or logs. Only the background worker checks and downloads versions.
-  const cache=new Map(),pending=new Map(),secret=env.NEXT_SESSION_SECRET;
+  // Clinical content stays in a bounded process cache and optional encrypted
+  // disposable PostgreSQL snapshots. Only background work reads Disk.
+  const cache=new Map(),pending=new Map(),queued=new Set(),retryAt=new Map(),secret=env.NEXT_SESSION_SECRET;
   const interval=Math.min(900000,Math.max(60000,Number(env.DOCTORS_DOCUMENT_INTERVAL_MS)||300000));
   const maxAge=interval*3,maxBytes=48*1024*1024;
   let timer=null,stopped=true,sweep=null,cacheBytes=0;
   let rootListing=null,rootExpires=0,rootPending=null;
+  let latestMatcher=createDoctorNameMatcher([]),hydrating=null;
   const enabled=Boolean(source&&secret);
   function id(patient,file,version){return createHmac('sha256',secret).update(JSON.stringify([patient.id,patient.episode,file.path,version])).digest('base64url');}
   const fingerprint=value=>createHmac('sha256',secret).update(JSON.stringify(value)).digest('hex');
+  const identity=patient=>fingerprint([patient.id,patient.episode,patient.childName,patient.registryName||'']);
+  function matchesPatient(matcher,patient,other){return [patient.childName,patient.registryName].filter(Boolean).some(value=>matcher.matchesOptions(value,patientNameOptions(other)))||[other.childName,other.registryName].filter(Boolean).some(value=>matcher.matchesOptions(value,patientNameOptions(patient)));}
   function forget(key){const old=cache.get(key);if(old){cacheBytes-=old.size;cache.delete(key);}}
   function store(key,entry){
     forget(key);
@@ -285,22 +295,43 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     while(cache.size>=100||cacheBytes+entry.size>maxBytes)forget(cache.keys().next().value);
     cache.set(key,entry);cacheBytes+=entry.size;
   }
+  async function publish(key,entry){
+    store(key,entry);
+    if(persistence&&cache.get(key)===entry)try{await persistence.save(key,entry);}catch{console.warn('MEDSI_DOCUMENT_CACHE_SAVE_UNAVAILABLE');}
+  }
+  async function hydrate(){
+    if(!persistence)return;
+    if(!hydrating)hydrating=(async()=>{
+      try{
+        const [entries,variants]=await Promise.all([persistence.load(),nameVariants?.list()||{items:[]}]);
+        latestMatcher=createDoctorNameMatcher(variants.items);
+        for(const [key,entry] of entries)if(!cache.has(key))store(key,entry);
+      }
+      catch{console.warn('MEDSI_DOCUMENT_CACHE_RESTORE_UNAVAILABLE');}
+    })();
+    return hydrating;
+  }
   async function base(cacheOnly=false){
     const [patients,variants]=await Promise.all([listPatients({requireHealthy:true,cacheOnly}),nameVariants?.list()||{items:[]}]);
-    const signature=fingerprint([patients.map(p=>[p.id,p.episode,p.childName,p.registryName]).sort((a,b)=>a[0].localeCompare(b[0])),variants.items]);
+    const aliases=fingerprint(variants.items),matcher=createDoctorNameMatcher(variants.items);
+    latestMatcher=matcher;
     const display=await diskRead?.readDisplay?.(patients);
-    return {patients,matcher:createDoctorNameMatcher(variants.items),signature,display};
+    return {patients,matcher,aliases,display};
   }
   async function context(patientId,shared){
     if(!enabled)return {status:'unavailable'};
     if(typeof patientId!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(patientId))return {status:'missing'};
-    const {patients,matcher,signature,display}=shared||await base(true);
+    const {patients,matcher,aliases,display}=shared||await base(true);
     const patient=patients.find(p=>p.id===patientId&&p.registry);
     if(!patient||!validIsoDate(patient.episode))return {status:'missing'};
     const plan=diskRead?.get?.(patient.id,patient.episode),clinical=await getPatientDates?.(patient,display);
     const admission=validIsoDate(clinical?.admission)?clinical.admission:validIsoDate(plan?.planAdmission)?plan.planAdmission:patient.episode;
     const discharge=clinical?.discharge||plan?.discharge||patient.registryDischarge;
-    return {status:'ready',patient,patients,matcher,admission,discharge,plan,signature:fingerprint([signature,patientId,admission,discharge,plan?.writeReady?plan.targets?.map(t=>t.path):null])};
+    // Unrelated roster changes and transient plan scanner state must not
+    // evict existing documents. Only this person's identity, course, and
+    // potentially confusable names participate in the verification key.
+    const relevant=patients.filter(p=>p.id===patientId||matchesPatient(matcher,patient,p)).map(identity).sort();
+    return {status:'ready',patient,patients,matcher,admission,discharge,plan,identity:identity(patient),signature:fingerprint([aliases,relevant,admission,discharge])};
   }
   async function rootFolders(force=false){
     if(rootPending)return rootPending;
@@ -360,7 +391,7 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
       const resolved=chooseFolder(ctx,folders||await rootFolders());
       if(resolved.status!=='ready'){
         const view=empty(resolved.status);
-        store(key,{view,results:[],signature:ctx.signature,folder:null,expires:now()+maxAge,refreshAt:now()+interval,syncedAt:now()});return view;
+        await publish(key,{view,results:[],identity:ctx.identity,signature:ctx.signature,folder:null,expires:now()+maxAge,refreshAt:now()+interval,syncedAt:now()});return view;
       }
       const files=await candidates(resolved),previous=cache.get(key);
       const old=previous?.signature===ctx.signature&&previous.folder===resolved.folder.path?previous.results:[];
@@ -382,37 +413,63 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
       const doctor=results.find(r=>r.metadata.type==='final'&&r.doc.doctor)?.doc.doctor||results.find(r=>r.metadata.type==='intake'&&r.doc.doctor)?.doc.doctor||results.find(r=>r.metadata.type==='plan'&&r.doc.doctor)?.doc.doctor||null;
       const syncedAt=now(),view={status:'ready',types,doctor,syncedAt:new Date(syncedAt).toISOString()};
       // Never retain an oversized snapshot in the bounded process cache.
-      store(key,{view,results,signature:ctx.signature,folder:resolved.folder.path,expires:syncedAt+maxAge,refreshAt:syncedAt+(failed.size?Math.min(interval,30000):interval),syncedAt});
+      await publish(key,{view,results,identity:ctx.identity,signature:ctx.signature,folder:resolved.folder.path,expires:syncedAt+maxAge,refreshAt:syncedAt+(failed.size?Math.min(interval,30000):interval),syncedAt});
       return view;
     })().finally(()=>pending.delete(key));
     pending.set(key,{signature:ctx.signature,task});return task;
   }
-  // The HTTP entry points never await a Disk operation. On a cold start or
-  // changed identity, queue a background refresh and return the loading state.
-  // Read only a complete verified snapshot, with its explicit freshness time.
-  function queue(ctx){
-    if(!pending.has(ctx.patient.id))void refresh(ctx).catch(()=>{});
+  // The HTTP entry points read a validated snapshot. Only the lightweight
+  // current roster/visibility check runs on navigation; no clinical plan
+  // reconciliation, names dictionary lookup, scanner state, or Disk calls.
+  function queue(patientId){
+    if(queued.has(patientId)||pending.has(patientId)||(retryAt.get(patientId)||0)>now())return;
+    queued.add(patientId);
+    void (async()=>{
+      try{
+        const ctx=await context(patientId);
+        if(ctx.status==='ready')await refresh(ctx);
+      }catch{retryAt.set(patientId,now()+15000);}
+      finally{queued.delete(patientId);}
+    })();
   }
-  async function list(patientId){
-    const ctx=await context(patientId);
-    if(ctx.status!=='ready'){forget(patientId);return empty(ctx.status);}
+  async function accessFor(patientId,access){
+    if(!enabled||typeof patientId!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(patientId))return null;
+    if(access)return access.patient?.id===patientId?access:null;
+    const patients=await listPatients({requireHealthy:true,cacheOnly:true});
+    const patient=patients.find(p=>p.id===patientId&&p.registry);
+    return patient?{patient,patients}:null;
+  }
+  function readable(saved,access){
+    if(!saved||!access||saved.expires<=now()||saved.identity!==identity(access.patient))return false;
+    if(!saved.results.length)return true; // status-only snapshots reveal no clinical content
+    // A new name collision must not expose an old snapshot to an ambiguous
+    // identity. The verified episode-scoped roster ID itself never migrates.
+    if(access.patients.some(p=>p.id!==access.patient.id&&matchesPatient(latestMatcher,access.patient,p)))return false;
+    if(saved.folder){
+      const name=saved.folder.split('/').at(-1);
+      const competing=access.patients.some(p=>p.id!==access.patient.id&&latestMatcher.matchesOptions(name,patientNameOptions(p)));
+      if(competing)return false;
+    }
+    return true;
+  }
+  async function list(patientId,access){
+    const current=await accessFor(patientId,access);
+    if(!current){forget(patientId);return empty('missing');}
     const saved=cache.get(patientId);
-    if(saved?.signature===ctx.signature&&saved.expires>now()){
-      if(saved.refreshAt<=now())queue(ctx);
+    if(readable(saved,current)){
+      if(saved.refreshAt<=now())queue(patientId);
       return saved.view;
     }
-    forget(patientId);queue(ctx);
+    forget(patientId);queue(patientId);
     return empty('loading');
   }
-  async function read(patientId,documentId){
+  async function read(patientId,documentId,access){
     if(typeof documentId!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(documentId))return null;
-    const ctx=await context(patientId);
-    if(ctx.status!=='ready'){forget(patientId);return null;}
-    const saved=cache.get(patientId);
-    if(!saved||saved.expires<=now()||saved.signature!==ctx.signature){
-      forget(patientId);queue(ctx);return null;
+    const current=await accessFor(patientId,access),saved=cache.get(patientId);
+    if(!readable(saved,current)){
+      forget(patientId);if(current)queue(patientId);return null;
     }
-    if(saved.refreshAt<=now())queue(ctx);
+    if(saved.refreshAt<=now())queue(patientId);
     const match=saved.results.find(f=>f.metadata.id===documentId);if(!match)return null;
     return {...match.metadata,blocks:match.doc.blocks,doctor:match.doc.doctor,syncedAt:new Date(saved.syncedAt).toISOString(),
       originalUrl:'https://disk.yandex.ru/client/disk/'+match.file.path.slice(6).split('/').slice(0,-1).map(encodeURIComponent).join('/')+'%7Cselect/disk/'+match.file.path.slice(6).split('/').map(encodeURIComponent).join('/')};
@@ -421,17 +478,22 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     if(!enabled)return;
     if(sweep)return sweep;
     sweep=(async()=>{
+      await hydrate();
       const active=await listActivePatients({requireHealthy:true}),activeIds=new Set(active.filter(p=>p.registry&&validIsoDate(p.episode)).map(p=>p.id));
       for(const key of cache.keys())if(!activeIds.has(key))forget(key);
+      if(persistence)try{await persistence.prune(activeIds);}catch{console.warn('MEDSI_DOCUMENT_CACHE_PRUNE_UNAVAILABLE');}
       if(!activeIds.size)return;
       const [shared,folders]=await Promise.all([base(),rootFolders(true)]);
-      // Sequential patients and at most three document downloads at a time,
-      // so the ordinary plan sync and user requests are not starved.
-      for(const key of activeIds){
-        const ctx=await context(key,shared);
-        if(ctx.status!=='ready'){forget(key);continue;}
-        try{await refresh(ctx,folders);}catch{/* isolate one unavailable folder */}
-      }
+      // Two patients concurrently, at most three document transfers each.
+      // Keep old verified inventory available throughout the refresh.
+      const keys=[...activeIds];
+      for(let i=0;i<keys.length;i+=2)await Promise.all(keys.slice(i,i+2).map(async key=>{
+        try{
+          const ctx=await context(key,shared);
+          if(ctx.status!=='ready'){forget(key);return;}
+          await refresh(ctx,folders);
+        }catch{/* isolate one unavailable folder */}
+      }));
     })().finally(()=>{sweep=null;});
     return sweep;
   }
@@ -439,7 +501,7 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     try{await refreshAll();}catch{console.warn('MEDSI_DOCUMENT_SYNC_UNAVAILABLE');}
     finally{if(!stopped){timer=setTimeout(cycle,interval);timer.unref?.();}}
   }
-  function start(){if(!enabled||!stopped)return;stopped=false;timer=setTimeout(cycle,1000);timer.unref?.();}
+  function start(){if(!enabled||!stopped)return;stopped=false;void hydrate();timer=setTimeout(cycle,100);timer.unref?.();}
   function stop(){stopped=true;if(timer)clearTimeout(timer);timer=null;}
   return {enabled,list,read,refreshAll,start,stop};
 }

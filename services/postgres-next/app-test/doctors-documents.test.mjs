@@ -170,3 +170,100 @@ test('different checksum algorithms in Disk listing and stat verify the same byt
  assert.equal(list.types.find(x=>x.type==='intake').documents.length,1);
  assert.equal(list.types.find(x=>x.type==='round').status,'unavailable');
 });
+
+test('warm document navigation skips dates, dictionary and plan snapshot lookups; unrelated roster changes reuse downloads',async()=>{
+ const path=folder+'/Первичный осмотр.docx',bytes=note();
+ const counts={download:0,dates:0,variants:0,display:0,roster:0};
+ let patients=[patient];
+ const disk={list:async p=>p===root?[{type:'dir',name,path:folder}]:[file(path,bytes)],stat:async()=>file(path,bytes),download:async()=>{counts.download++;return bytes;}};
+ const svc=createDoctorsDocuments({env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic-secret'},
+  listPatients:async()=>{counts.roster++;return patients;},disk,
+  nameVariants:{list:async()=>{counts.variants++;return {items:[]};}},diskRead:{readDisplay:async()=>{counts.display++;return null;}},
+  getPatientDates:async()=>{counts.dates++;return {admission:patient.episode,discharge:patient.registryDischarge};}});
+ await svc.refreshAll();
+ const before={...counts},access={patient,patients};
+ const inventory=await svc.list(id,access),docId=inventory.types.find(x=>x.type==='intake').documents[0].id;
+ assert.ok(await svc.read(id,docId,access));
+ assert.deepEqual(counts,before,'warm HTTP route already checked roster; no additional lookups');
+ patients=[patient,{...patient,id:'b'.repeat(43),childName:'Другой Ребёнок'}];
+ await svc.refreshAll();
+ assert.equal(counts.download,before.download,'unrelated new child cannot invalidate verified document versions');
+ const second={patient,patients};
+ assert.ok(await svc.read(id,docId,second));
+});
+
+test('verified snapshots can be restored after restart without waiting for a Disk scan',async()=>{
+ const path=folder+'/Первичный осмотр.docx',bytes=note(),saved=new Map();
+ let diskCalls=0,unavailable=false;
+ const disk={list:async p=>{diskCalls++;if(unavailable)throw Error('synthetic unavailable');return p===root?[{type:'dir',name,path:folder}]:[file(path,bytes)];},stat:async()=>file(path,bytes),download:async()=>bytes};
+ const persistence={load:async()=>[...saved],save:async(k,v)=>saved.set(k,structuredClone(v)),prune:async()=>{}};
+ const options={env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic-secret'},listPatients:async()=>[patient],disk,persistence};
+ const first=createDoctorsDocuments(options);await first.refreshAll();
+ const inventory=await first.list(id),docId=inventory.types.find(x=>x.type==='intake').documents[0].id;
+ unavailable=true;const second=createDoctorsDocuments(options);second.start();
+ await new Promise(resolve=>setImmediate(resolve));second.stop();
+ const calls=diskCalls;
+ assert.equal((await second.list(id)).status,'ready');
+ assert.ok(await second.read(id,docId));assert.equal(diskCalls,calls);
+});
+
+test('durable clinical cache encrypts payload, binds it to scope and patient, and rejects tampering',async()=>{
+ const {createDocumentCache}=await import('../app/doctors-document-cache.mjs');
+ let rows=[];
+ const sql=async(strings,...args)=>{
+   const query=strings.join('?');
+   if(/CREATE TABLE/.test(query))return [[]];
+   if(/INSERT INTO/.test(query)){rows=[{scope:args[0],patient_id:args[1],payload:args[4]}];return [[]];}
+   if(/SELECT patient_id,payload/.test(query))return [rows.filter(row=>row.scope===args[0])];
+   if(/DELETE FROM/.test(query)){rows=rows.filter(row=>args[2].includes(row.patient_id));return [[]];}
+   throw Error('unexpected synthetic query');
+ };
+ const env={NEXT_SESSION_SECRET:'synthetic-secret',DOCTORS_DISK_ROOT:root},now=()=>1000000;
+ const svc=createDocumentCache({sql,env,now});
+ const entry={identity:'identity',signature:'signature',expires:now()+1000,syncedAt:now(),view:{status:'ready'},results:[{text:'PRIVATE SYNTHETIC CONTENT'}]};
+ await svc.save(id,entry);assert.doesNotMatch(rows[0].payload,/PRIVATE|SYNTHETIC/);
+ assert.deepEqual(await svc.load(),[[id,entry]]);
+ assert.deepEqual(await createDocumentCache({sql,env:{...env,DOCTORS_DISK_TOKEN:'another-account'},now}).load(),[]);
+ const original=rows[0].payload;rows[0].patient_id='b'.repeat(43);assert.deepEqual(await svc.load(),[]);
+ rows[0].patient_id=id;rows[0].payload=original.slice(0,-12)+'AAAAAAAAAAAA';assert.deepEqual(await svc.load(),[]);
+ await svc.prune(new Set());assert.deepEqual(rows,[]);
+});
+
+test('professor note accepts explicit surname and initials only when uniquely tied to the current child',()=>{
+ const full={...patient,childName:'Примеров Тестовый Отчественный'};
+ const ctx={kind:'round',patient:full,patients:[full],matcher:createDoctorNameMatcher([]),folder:full.childName,admission:patient.episode,discharge:patient.registryDischarge,file:{name:'Обход профессора.docx'}};
+ for(const text of ['Пациент: Примеров Т. О.','Ф.И.О. пациента Примеров Т.О.']){
+  const bytes=book(p('Обход профессора')+p(text)+p('Дата обхода: 20.02.2035'));
+  assert.ok(verifyMedicalDocument({...ctx,bytes}));
+  assert.equal(verifyMedicalDocument({...ctx,bytes,patients:[full,{...full,id:'b'.repeat(43),childName:'Примеров Тимур Олегович'}]}),null);
+ }
+});
+
+test('encrypted document snapshots round-trip in isolated PostgreSQL and are pruned on discharge', {skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT},async t=>{
+ const {createDocumentCache}=await import('../app/doctors-document-cache.mjs');
+ const {createPostgresSql}=await import('../src/connection.mjs');
+ const {default:pg}=await import('pg');
+ const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),database:process.env.PGDATABASE||'postgres',max:2});
+ t.after(()=>pool.end());const sql=createPostgresSql(pool);
+ const {randomUUID}=await import('node:crypto'),env={NEXT_SESSION_SECRET:'synthetic-'+randomUUID(),DOCTORS_DISK_ROOT:'disk:/medsi-doctors-test'};
+ const svc=createDocumentCache({sql,env});
+ const entry={identity:'synthetic-identity',signature:'synthetic-signature',expires:Date.now()+60000,syncedAt:Date.now(),view:{status:'ready'},results:[{text:'PRIVATE SYNTHETIC CONTENT'}]};
+ await svc.save(id,entry);assert.deepEqual(await svc.load(),[[id,entry]]);
+ await svc.prune(new Set([id]));assert.deepEqual(await svc.load(),[[id,entry]]);
+ await svc.prune(new Set());assert.deepEqual(await svc.load(),[]);
+});
+
+test('document access uses one lightweight query against a cached roster and refuses hidden or absent children',async()=>{
+ const {createDoctorsRoster}=await import('../app/doctors-roster.mjs');
+ const row={key:'тестов пациент|2035-02-14',childName:'Тестов Пациент',episode:'2035-02-14'};
+ const env={NEXT_SESSION_SECRET:'synthetic-secret'};
+ const {createHmac}=await import('node:crypto'),target=createHmac('sha256',env.NEXT_SESSION_SECRET).update('doctor-patient:greenwood:'+row.key).digest('base64url');
+ let hidden=false,queries=0,rows=[row];
+ const greenwood={configured:true,read:async options=>{assert.equal(options.cacheOnly,true);return rows;}};
+ const sql=async(strings)=>{const query=strings.join('?');if(query.includes('CREATE TABLE'))return [[]];assert.match(query,/FROM unnest/);queries++;return [[{patient_id:target,display_name:'Тестовый Пациент',hidden}]];};
+ const roster=createDoctorsRoster(sql,env,{greenwood});
+ const access=await roster.documentAccess(target);assert.equal(access.patient.childName,'Тестовый Пациент');assert.equal(access.patient.registryName,'Тестов Пациент');
+ assert.equal(queries,1);
+ hidden=true;assert.equal(await roster.documentAccess(target),null);assert.equal(queries,2);
+ rows=[];assert.equal(await roster.documentAccess(target),null);assert.equal(queries,2);
+});

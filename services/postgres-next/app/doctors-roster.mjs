@@ -192,6 +192,27 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
       ON CONFLICT(patient_id) DO UPDATE SET allowed=EXCLUDED.allowed,actor_role=EXCLUDED.actor_role,updated_at=now()`;
     return {ok:true,walkAllowed:allowed};
   }
+  async function documentAccess(patientId) {
+    // The roster is already synchronized by the server; no network request or
+    // expensive clinical-plan/status calculation on a document navigation.
+    if(!greenwood?.configured)return null;
+    const rows=await greenwood.read({requireHealthy:true,cacheOnly:true});
+    const patients=rows.map(row=>({id:ref('greenwood:'+row.key),childName:row.childName,episode:row.episode,registry:true,registryDischarge:row.discharge||null}));
+    const patient=patients.find(p=>p.id===patientId);
+    if(!patient)return null;
+    await Promise.all([prepareNames(),prepareVisibility()]);
+    const [metadata]=await sql`SELECT ids.patient_id,n.display_name,(h.patient_id IS NOT NULL) AS hidden
+      FROM unnest(${patients.map(p=>p.id)}::text[]) AS ids(patient_id)
+      LEFT JOIN doctor_patient_names n ON n.patient_id=ids.patient_id
+      LEFT JOIN doctor_hidden_patients h ON h.patient_id=ids.patient_id`;
+    const states=new Map(metadata.map(row=>[row.patient_id,row]));
+    if(states.get(patientId)?.hidden!==false)return null;
+    for(const p of patients){
+      const name=states.get(p.id)?.display_name;
+      if(name){p.registryName=p.childName;p.childName=name;}
+    }
+    return {patient,patients};
+  }
   async function currentVisible(options) {
     const patients=await current(options);
     if(!greenwood?.configured||!patients.length)return patients;
@@ -257,5 +278,5 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
     }
     return resultRows;
   }
-  return {list,listBot,current,currentVisible,setHidden,setEegCompleted,setNeuroCompleted,setWalkAllowed,setPatientName,deletionSnapshot,hideDeletedChild};
+  return {list,listBot,current,currentVisible,documentAccess,setHidden,setEegCompleted,setNeuroCompleted,setWalkAllowed,setPatientName,deletionSnapshot,hideDeletedChild};
 }

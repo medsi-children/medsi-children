@@ -1057,7 +1057,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=clinical-documents-4/);
+  assert.match(html,/shared-patients\.css\?v=clinical-documents-5/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1530,10 +1530,57 @@ test('examination plans render vertical service headings and correctly labelled 
  const nodes=all(result),services=nodes.filter(n=>n.className==='patient-plan-service');
  assert.match(text(result),/14.02.2035/);assert.match(text(result),/Раздел А/);assert.match(text(result),/Дополнительное примечание/);
  assert.equal(services.length,3);assert.match(text(services[0]),/1 Тестовое обследование/);
- assert.deepEqual(nodes.filter(n=>n.tag==='dt').map(n=>n.textContent),['Цена','Количество услуг','Итого','Цена','Итого']);
- assert.deepEqual(nodes.filter(n=>n.tag==='dd').map(n=>n.textContent),['800','2','1600','100','0']);
+ assert.deepEqual(nodes.filter(n=>n.tag==='dt').map(n=>n.textContent),['Цена','Количество услуг','Итого']);
+ assert.deepEqual(nodes.filter(n=>n.tag==='dd').map(n=>n.textContent),['800','2','1600']);
  assert.equal(nodes.some(n=>n.tag==='table'),false);
  assert.match(source,/\['plan','final'\]\.includes\(doc\.type\)\?documentPlan\(block\):documentTable/);
+});
+
+test('primary exam groups exact Word paragraphs into section cards without rewriting medical text',()=>{
+ const source=read('tutors/shared-patients.js'),start=source.indexOf('  function documentIntake('),end=source.indexOf('  async function openPatientDocument(',start);
+ const node=(tag,className,text='')=>({tag,className,textContent:text,children:[],append(...items){this.children.push(...items)}});
+ const render=new Function('node','documentTable',source.slice(start,end)+';return documentIntake')(node,b=>node('table','fixture-table',b.rows.flat().map(c=>c.text).join('')));
+ const long=Array.from({length:18},()=> 'Синтетическое примечание сохраняет исходные символы. ').join('');
+ const blocks=[
+  {kind:'paragraph',text:'ПЕРВИЧНЫЙ ОСМОТР',heading:true},
+  {kind:'paragraph',text:'Пациент: Тестовый Пациент\nДата рождения: 01.01.2035',heading:true},
+  {kind:'paragraph',text:'Дата осмотра: 14.02.2035'},
+  {kind:'paragraph',text:'ЖАЛОБЫ'},
+  {kind:'paragraph',text:long},
+  {kind:'paragraph',text:'Анамнез.  Синтетическая запись.',headingPrefix:'Анамнез.  '},
+  {kind:'paragraph',text:'СОМАТИЧЕСКИЙ СТАТУС'},
+  {kind:'paragraph',text:'Исходный абзац без подмены.'},
+  {kind:'paragraph',text:'Лечение:  Оригинальная запись.'},
+  {kind:'table',rows:[[{text:'Тестовая таблица'}]]},
+  {kind:'notice',text:'Примечание источника'}
+ ];
+ const result=render(blocks),all=n=>[n,...n.children.flatMap(all)],text=n=>n.textContent+n.children.map(text).join('');
+ const nodes=all(result);
+ assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-section-heading').map(n=>n.textContent),['ЖАЛОБЫ','АНАМНЕЗ','СОМАТИЧЕСКИЙ СТАТУС','ЛЕЧЕНИЕ']);
+ assert.equal(nodes.filter(n=>n.className.includes('patient-intake-intro')).length,1);
+ assert.ok(nodes.filter(n=>n.className==='patient-intake-paragraph').length>5,'long prose should have reading breaks');
+ assert.equal(text(result),blocks.map(b=>b.kind==='table'?b.rows.flat().map(c=>c.text).join(''):b.text).join('').replace('Анамнез.  ','АНАМНЕЗ').replace('Лечение:','ЛЕЧЕНИЕ'),'only the heading typography may change; body wording and ordering are preserved');
+ assert.equal(nodes.filter(n=>n.tag==='table').length,1);
+ assert.match(source,/if\(doc\.type==='intake'\)body\.append\(documentIntake\(doc\.blocks\)\)/);
+});
+
+test('plan rows with only a listed price stay empty; real quantity and actual total remain authoritative',()=>{
+ const source=read('tutors/shared-patients.js'),start=source.indexOf('  function documentPlan('),end=source.indexOf('  async function openPatientDocument(',start);
+ const node=(tag,className,text='')=>({tag,className,textContent:text,children:[],append(...items){this.children.push(...items)}});
+ const render=new Function('node',source.slice(start,end)+';return documentPlan')(node);
+ const cell=(text,colSpan=1,rowSpan=1)=>({text,colSpan,rowSpan}),row=(n,label,price,qty,total)=>[cell(n),cell(label),cell(price),cell(qty,2),cell(total)];
+ const result=render({rows:[
+ [cell('П/п'),cell('Программы и услуги'),cell('Цена'),cell('Количество услуг',2),cell('Итого')],
+ row('1','Пустая цена','2 500','',''),
+ row('2','Нулевые поля','1000','0','0,00'),
+ row('3','Количество','800','2','0'),
+ row('4','Фактический итог','1000','0','1700'),
+ row('5','Примечание цены','по согласованию','',''),
+ row('6','Выражение итога','900','','=D5*E5')
+ ]});
+ const all=n=>[n,...n.children.flatMap(all)],items=all(result).filter(n=>n.className==='patient-plan-item');
+ const values=items.map(item=>all(item).filter(n=>n.tag==='dd').map(n=>n.textContent));
+ assert.deepEqual(values,[[],[],['800','2','0'],['1000','0','1700'],['по согласованию'],['900','=D5*E5']]);
 });
 
 test('clinical document dialog explicitly uses the staff sans-serif font in standalone and embedded views',()=>{

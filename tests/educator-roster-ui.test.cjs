@@ -1057,7 +1057,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=clinical-documents-3/);
+  assert.match(html,/shared-patients\.css\?v=clinical-documents-4/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1534,4 +1534,9 @@ test('examination plans render vertical service headings and correctly labelled 
  assert.deepEqual(nodes.filter(n=>n.tag==='dd').map(n=>n.textContent),['800','2','1600','100','0']);
  assert.equal(nodes.some(n=>n.tag==='table'),false);
  assert.match(source,/\['plan','final'\]\.includes\(doc\.type\)\?documentPlan\(block\):documentTable/);
+});
+
+test('clinical document dialog explicitly uses the staff sans-serif font in standalone and embedded views',()=>{
+  const css=read('tutors/shared-patients.css');
+  assert.match(css,/\.patient-document-dialog\s*\{font-family:system-ui,[^;]*sans-serif;/);
 });

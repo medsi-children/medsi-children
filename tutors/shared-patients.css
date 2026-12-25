@@ -314,7 +314,7 @@ button.patient-document-row:hover {background:#f1f8f8;border-radius:9px}
 .patient-document-doctor {display:grid;gap:3px;padding:9px 10px;background:#eef5f7;border-radius:10px;font-size:12px;color:#64828d}
 .patient-document-doctor strong {font-size:14px;color:#325b68}
 .patient-document-retry {min-height:36px;border:0;border-radius:8px;background:#dff1ed;color:#246f74;font:inherit;font-weight:650}
-.patient-document-dialog {width:min(100%,760px);max-width:100%;height:min(92dvh,950px);max-height:92dvh;padding:0;border:1px solid #d6e7ea;border-radius:20px;background:#eaf3f6;color:#254653;overflow:hidden}
+.patient-document-dialog {font-family:system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,Cantarell,"Helvetica Neue",Arial,sans-serif;line-height:1.45;width:min(100%,760px);max-width:100%;height:min(92dvh,950px);max-height:92dvh;padding:0;border:1px solid #d6e7ea;border-radius:20px;background:#eaf3f6;color:#254653;overflow:hidden}
 .patient-document-dialog::backdrop {background:#16353f80}
 .patient-document-header {display:flex;gap:12px;align-items:center;padding:15px 16px;background:#eaf3f6;border-bottom:1px solid #dce9ed}
 .patient-document-header h2 {margin:0;font-size:21px;line-height:1.25;color:inherit}

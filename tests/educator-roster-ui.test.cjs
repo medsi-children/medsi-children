@@ -1603,5 +1603,21 @@ test('professor rounds use the same section typography and preserve unfamiliar s
  assert.equal(nodes.find(n=>n.className==='patient-intake-title').textContent,'ЗАКЛЮЧЕНИЕ ПО КЛИНИЧЕСКОМУ ОБХОДУ ПРОФЕССОРА');
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-section-heading').map(n=>n.textContent),['ОСОБЕННОСТИ ДИНАМИКИ','ЗАКЛЮЧЕНИЕ']);
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-paragraph').map(n=>n.textContent),['Синтетический текст без изменений.',' Следующая исходная строка.']);
- for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=clinical-documents-6/);
+ for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=clinical-documents-7/);
+});
+
+test('orders preamble shows weight and height only as numeric values, without placeholders',()=>{
+ const source=read('tutors/shared-patients.js'),start=source.indexOf('  function orderPreambleMeasurements('),end=source.indexOf('  function documentTable(',start);
+ const normalize=new Function(source.slice(start,end)+';return orderPreambleMeasurements')();
+ const row=(...values)=>values.map(text=>({text}));
+ assert.deepEqual(normalize(row('Вес: при поступлении','Рост: при поступлении')),[]);
+ assert.deepEqual(normalize(row('Вес','при поступлении','Рост','см')),[]);
+ assert.deepEqual(normalize(row('Вес при поступлении 82 кг','Рост: 170')),['ВЕС 82 кг','РОСТ 170 см']);
+ assert.deepEqual(normalize(row('Вес (при поступлении): 82 кг; Рост 170 см')),['ВЕС 82 кг\nРОСТ 170 см']);
+ assert.deepEqual(normalize(row('Вес (при поступлении)','82','Рост (при поступлении)')),['ВЕС 82 кг']);
+ assert.deepEqual(normalize(row('Вес','82,5','Рост (см)','169,5')),['ВЕС 82,5 кг','РОСТ 169,5 см']);
+ assert.deepEqual(normalize(row('Вес\nпри поступлении\n82','Рост\n170 см')),['ВЕС 82 кг','РОСТ 170 см']);
+ assert.deepEqual(normalize(row('Палата 501\nДата: 14.02.2035','Вес при поступлении','Рост')),['Палата 501\nДата: 14.02.2035']);
+ assert.deepEqual(normalize(row('Вес','','501','Рост','170 см')),['501','РОСТ 170 см'],'do not jump over empty cells to an unrelated number');
+ assert.match(source,/rows\.slice\(0,headerIndex\)\)for\(const cellText of orderPreambleMeasurements\(row\)\)/);
 });

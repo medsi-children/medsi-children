@@ -9,7 +9,9 @@ const samePaths=(a,b)=>a.length===b.length&&a.every(x=>b.some(y=>y.path===x.path
 // exactly one calendar month before the explicit manual date is a narrowly
 // scoped month-typo recovery, not a general override of independent edits.
 export function repairableDischarge(admission,actual,desired){
-  if(!validIsoDate(admission)||!validIsoDate(actual)||!validIsoDate(desired)||desired<admission)return false;
+  if(!validIsoDate(admission)||!validIsoDate(desired)||desired<admission)return false;
+  if(actual===null)return true; // explicit doctor date may fill a verified blank
+  if(!validIsoDate(actual))return false;
   if(actual<admission)return true;
   if(actual.slice(0,7)!==admission.slice(0,7)||actual.slice(8)!==desired.slice(8))return false;
   const [y,m]=actual.split('-').map(Number);
@@ -38,12 +40,21 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
     const [[job]]=await client`SELECT status,scope FROM doctor_smart_write_jobs WHERE id=${id}`;
     return job?(policy&&job.scope===policy.scope?job.status:job.status==='synced'?'synced':'needsReview'):null;
   }
+  async function manualDate(patient){
+    await prepare();
+    const [[row]]=await sql`SELECT id,admission,desired,status FROM doctor_discharge_changes
+      WHERE patient_id=${patient.id} ORDER BY created_at DESC,id DESC LIMIT 1`;
+    return row?.admission===patient.episode&&validIsoDate(row.desired)&&['local','pending','conflict','synced'].includes(row.status)?row.desired:null;
+  }
   async function detail(client,id){
     if(!id)return null;
     const [[job]]=await client`SELECT status,scope,reason FROM doctor_smart_write_jobs WHERE id=${id}`;
     return job?{status:job.status,reason:policy&&job.scope!==policy.scope&&job.status!=='synced'?'writeScopeChanged':job.reason}:null;
   }
-  const readyPlan=(plan,desired)=>Boolean(plan?.writeReady&&plan.targets?.length&&(plan.status!=='conflict'||plan.targets.every(t=>t.discharge===desired||repairableDischarge(t.admission||plan.planAdmission,t.discharge,desired))));
+  // A stale admission year must never authorize updates to a historical
+  // workbook just because a doctor saved a present-day discharge.
+  const readyPlan=(plan,desired)=>Boolean(plan?.writeReady&&plan.targets?.length&&validIsoDate(desired)&&
+    validIsoDate(plan.planAdmission)&&desired>=plan.planAdmission&&Date.parse(desired)-Date.parse(plan.planAdmission)<=365*86400000);
   async function enqueue(tx,id,patient,date,plan){
     if(!policy)return;
     await tx`UPDATE doctor_smart_write_jobs SET status='superseded'
@@ -138,7 +149,7 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
         const bytes=await source.download(target.path);
         const version=diskVersion(await source.stat(target.path));
         if(version!==current.version||!verifyDiskBytes(bytes,version))return 'fileChanged';
-        let dates;try{dates=readPlanDates(bytes,{allowReversed:true});}catch{return conflict('invalidPlan');}
+        let dates;try{dates=readPlanDates(bytes,{allowReversed:true,allowPlaceholder:true});}catch{return conflict('invalidPlan');}
         if(!owns(dates.patient,target.path)||dates.admission!==targetAdmission(current)||dates.admission!==targetAdmission(target))return conflict('identityChanged');
         if(dates.discharge===job.desired){rebased.push(target);continue;}
         if(dates.discharge!==target.discharge){
@@ -151,7 +162,7 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
           return 'rebased';
         }
         let next;
-        try{next=updatePlanDischarge(bytes,job.desired,{allowNative:true,allowReversed:true});}catch(error){return conflict(['nativeDateWithTime','formulaPlanDate','ambiguousPlanFields','missingPlanFields','unsupportedDateFormat'].includes(error?.planCode)?error.planCode:'unsupportedLayout');}
+        try{next=updatePlanDischarge(bytes,job.desired,{allowNative:true,allowReversed:true,allowPlaceholder:true});}catch(error){return conflict(['nativeDateWithTime','formulaPlanDate','ambiguousPlanFields','missingPlanFields','unsupportedDateFormat'].includes(error?.planCode)?error.planCode:'unsupportedLayout');}
         if(version!==target.version){
           rebased.push({...target,version,backupVersions:[...new Set([...(target.backupVersions||[]),target.version])]});
         }else rebased.push(target);
@@ -269,5 +280,5 @@ export function createDoctorsSmartWrite({sql,policy,storage,source,root,backfill
       await sql`UPDATE doctor_smart_write_jobs SET cleanup_done=true WHERE id=${job.id}`;
     }
   }
-  return {prepare,enqueue,status,detail,run,repairPeriod,repairSurname,cleanup,enabled:Boolean(policy),backfillEnabled:Boolean(policy&&backfill)};
+  return {prepare,enqueue,status,detail,manualDate,run,repairPeriod,repairSurname,cleanup,enabled:Boolean(policy),backfillEnabled:Boolean(policy&&backfill)};
 }

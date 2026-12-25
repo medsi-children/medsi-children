@@ -193,16 +193,19 @@ export function nearAdmission(plan,patient,options,identities,matcher){
   return owners.length===1&&owners[0].p.id===patient.id;
 }
 // A registry year typo can be corroborated by the actual treatment plan:
-// exact day/month, same explicit discharge, a plausible short stay, and a
-// literal identity unique among all active patients. Never alter the registry
-// key or authorize writes on the basis of this read-only correction.
-export function registryYearMismatch(plan,patient,options,identities,matcher){
-  if(!validIsoDate(plan.admission)||!validIsoDate(patient.episode)||!validIsoDate(plan.discharge)||
-    plan.discharge!==patient.registryDischarge||plan.admission===patient.episode||
-    plan.admission.slice(5)!==patient.episode.slice(5))return false;
-  const plannedDays=(Date.parse(plan.discharge)-Date.parse(plan.admission))/86400000;
-  const registryDays=(Date.parse(plan.discharge)-Date.parse(patient.episode))/86400000;
-  if(plannedDays<0||plannedDays>90||registryDays>=0&&registryDays<=90)return false;
+// exact day/month, registry discharge anchors the actual year, a plausible
+// short stay, and a literal identity unique among all active patients. The
+// verified plan date supersedes the stale registry. Keep its original key;
+// explicit manual writes still require identity, current file and hash checks.
+export function registryYearMismatch(plan,patient,options,identities,matcher,manualDate=null){
+  const anchor=validIsoDate(manualDate)?manualDate:patient.registryDischarge;
+  if(!validIsoDate(plan.admission)||!validIsoDate(patient.episode)||!validIsoDate(anchor)||
+    plan.admission===patient.episode||plan.admission.slice(5)!==patient.episode.slice(5))return false;
+  const registryCorrectedDays=(Date.parse(anchor)-Date.parse(plan.admission))/86400000;
+  const registryOriginalDays=(Date.parse(anchor)-Date.parse(patient.episode))/86400000;
+  const plannedDays=plan.discharge?(Date.parse(plan.discharge)-Date.parse(plan.admission))/86400000:null;
+  if(registryCorrectedDays<0||registryCorrectedDays>90||registryOriginalDays>=0&&registryOriginalDays<=90||
+    plannedDays!==null&&(!validIsoDate(plan.discharge)||plannedDays<0||plannedDays>90))return false;
   if(!matcher.matchesOptions(plan.patient,options,{literal:true}))return false;
   const owners=identities.filter(x=>matcher.matchesOptions(plan.patient,x.options));
   return owners.length===1&&owners[0].p.id===patient.id;
@@ -348,7 +351,8 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           const owners=matchingOwners(name,path,p.episode);
           return owners.length===1&&owners[0].p.id===p.id;
         };
-        let autoRepair=null,surnameRepair=null;
+        let autoRepair=null,surnameRepair=null,manualDatePromise;
+        const manualDate=()=>manualDatePromise??=(writer?.manualDate(p)||Promise.resolve(null));
         const candidates=options.length&&p.episode?folders.filter(f=>candidateFolder(f.name,options,matcher)):[];
         const rootCandidates=rootPlans.filter(f=>candidateRootPlan(f.name,options));
         const unsupported=unsupportedRootPlans.filter(f=>candidateRootPlan(f.name,options));
@@ -427,7 +431,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
                   const owners=matchingOwners(d.patient,file.path,p.episode,true);
                   if(owners.length===1&&owners[0].p.id===p.id)monthMismatch.push(plan);
                   else{reportMismatch(owners,matchedFolder);unverified++;}
-                }else if(registryYearMismatch(d,p,options,identities,matcher)){
+                }else if(d.admission.slice(5)===p.episode.slice(5)&&registryYearMismatch(d,p,options,identities,matcher,await manualDate())){
                   yearMismatch.push(plan);increment(patientCounts,'registryYearMismatch');
                 }else if(nearAdmission(d,p,options,identities,matcher)){
                   near.push(plan);increment(patientCounts,'admissionOffOneDay');
@@ -467,6 +471,13 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           let planAdmission=p.episode;
           const datedAdmissions=new Set(monthMismatch.map(t=>t.admission));
           const yearAdmissions=new Set(yearMismatch.map(t=>t.admission));
+          // The stale registry year can also match a genuine archived stay.
+          // Only discard that exact-old-year group when its entire period is
+          // explicitly complete before the independently anchored current stay.
+          if(yearAdmissions.size===1&&plans.length&&plans.every(t=>validIsoDate(t.discharge)&&t.discharge>=t.admission&&t.discharge<[...yearAdmissions][0])){
+            increment(patientCounts,'historicalRegistryYear');
+            plans=[];
+          }
           const episodeConflict=datedAdmissions.size>1||plans.length>0&&datedAdmissions.size>0||
             yearAdmissions.size>1||yearMismatch.length>0&&(plans.length>0||datedAdmissions.size>0||near.length>0);
           if(!plans.length&&datedAdmissions.size===1){
@@ -528,7 +539,8 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
             !patientCounts.patientMismatch&&!patientCounts.ambiguousIdentity;
           if(yearCorroborated){
             planAdmission=[...yearAdmissions][0];
-            result={status:'admissionMismatch',discharge:null,candidateDischarge:p.registryDischarge,kind:'registryYearCorroborated'};
+            plans=[...yearMismatch];
+            result=chooseReadOnlyPlan(plans);
           }
           if(episodeConflict)result={status:'conflict',discharge:null};
           if(incomplete)result={status:'incomplete',discharge:null};
@@ -568,7 +580,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           const dischargePlaceholder=plans.some(t=>t.dischargePlaceholder);
           const eegPlanned=planned('eegPlanned'),neuroPlanned=planned('neuroPlanned');
           result={...result,eegPlanned,neuroPlanned,dischargePlaceholder,sampleReview,episodeForCheck:planAdmission,planAdmission,monthSuggestion,targets:plans.map(({path,version,discharge,admission})=>({path,version,discharge,...(admission!==p.episode?{admission}:{})})).sort((a,b)=>a.path.localeCompare(b.path)),
-            writeReady:!incomplete&&!yearMismatch.length&&!near.length&&!episodeConflict&&!periodTypos.length&&!confirmedSample&&!confirmedSurname&&!dischargePlaceholder,unverified,currentFolderParseReason,
+            writeReady:!incomplete&&(!yearMismatch.length||yearCorroborated)&&!near.length&&!episodeConflict&&!periodTypos.length&&!confirmedSample&&!confirmedSurname&&!(result.status==='conflict'&&clinicalUnreadable),unverified,currentFolderParseReason,
             ...(monthMismatch.length&&!plans.length?{foundAdmission:monthMismatch.sort((a,b)=>(Date.parse(b.created)||0)-(Date.parse(a.created)||0)||(Date.parse(b.modified)||0)-(Date.parse(a.modified)||0))[0].admission}:{}),
             ...(near.length&&!plans.length?{foundAdmission:near[0].admission}:{}),
             ...(yearCorroborated?{foundAdmission:planAdmission}:{})};
@@ -596,7 +608,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
               if(repaired==='surnameRepaired')followUp=true;
             }
             const status=repaired||await writer.run(p,result,owns,stillCurrent);
-            if(status){increment(counts,'write'+status[0].toUpperCase()+status.slice(1));result.writeResult=status;if(['queuedAgain','backfillQueued','rebased','busy','registryChanged','fileChanged'].includes(status))followUp=true;if(status==='synced'&&result.reason==='reversedDischarge'){result.monthSuggestion=null;result.reason=null;}}
+            if(status){increment(counts,'write'+status[0].toUpperCase()+status.slice(1));result.writeResult=status;if(['queuedAgain','backfillQueued','rebased','busy','registryChanged','fileChanged'].includes(status))followUp=true;if(status==='synced'&&result.writeReady&&['reversedDischarge','dischargePlaceholder','planConflict'].includes(result.reason)){result.monthSuggestion=null;result.reason=null;}}
           }catch(error){increment(counts,'writeFailed');result.writeError=diskFailureReason(error);}
         }
         increment(counts,result.status);

@@ -1947,6 +1947,10 @@ test('a zero-day discharge placeholder does not hide independently verified clin
   assert.equal(summary.dischargePlaceholder,true);assert.equal(summary.eegPlanned,true);assert.equal(summary.neuroPlanned,true);
   assert.throws(()=>readPlanDates(bytes),/Invalid plan date/);
   assert.throws(()=>updatePlanDischarge(bytes,'2032-05-20'),/Invalid plan date/);
+  const repaired=updatePlanDischarge(bytes,'2032-05-20',{allowPlaceholder:true});
+  assert.equal(readPlanDates(repaired).discharge,'2032-05-20');
+  assert.equal(readPlanDates(repaired).admission,'2032-05-04');
+  assert.equal(readPlanClinicalSummary(repaired).neuroPlanned,true);
   for(const dates of ['00.05.2032-20.05.2032','04.05.2032-00.13.2032','04.05.2032-31.02.2032']){
     assert.throws(()=>readPlanClinicalSummary(eegBook('',{dates})),/Invalid plan date/);
   }
@@ -1957,7 +1961,7 @@ test('a zero-day discharge placeholder does not hide independently verified clin
   const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[patient]});
   try{await scanner.start();const result=scanner.get(patient.id,patient.episode);
     assert.equal(result.eegPlanned,true);assert.equal(result.neuroPlanned,true);assert.equal(result.discharge,null);
-    assert.equal(result.reason,'dischargePlaceholder');assert.equal(result.writeReady,false);
+    assert.equal(result.reason,'dischargePlaceholder');assert.equal(result.writeReady,true);
     const display=(await scanner.readDisplay([patient])).dates.get(patient.id);
     assert.equal(display.eegPlanned,true);assert.equal(display.neuroPlanned,true);
   }finally{scanner.stop();}
@@ -1992,7 +1996,7 @@ test('a one-day discrepancy with matching registry discharge can display service
   const mismatch=await scan({...patient,registryDischarge:'2032-05-21'});
   assert.equal(mismatch.eegPlanned,null);assert.equal(mismatch.neuroPlanned,null);
 });
-test('a corroborated registry year typo displays actual plan dates and services without changing the patient key or writing',async()=>{
+test('a corroborated registry year typo verifies actual plan dates without changing the patient key',async()=>{
   const root='disk:/',folder=root+'Тестов Пациент',path=folder+'/План итог.xlsx';
   const empty=opts=>eegBook('',{dates:'04.05.2032-20.05.2032',total:'',neuroTotal:'',...opts});
   let bytes=empty({});
@@ -2003,10 +2007,14 @@ test('a corroborated registry year typo displays actual plan dates and services 
     try{await scanner.start();return {result:scanner.get(p.id,p.episode),display:(await scanner.readDisplay([p,...others])).dates.get(p.id)};}finally{scanner.stop();}};
   const {result,display}=await scan(patient);
   assert.equal(result.episode,patient.episode);assert.equal(result.planAdmission,'2032-05-04');
-  assert.equal(result.candidateDischarge,'2032-05-20');assert.equal(result.status,'admissionMismatch');
-  assert.equal(result.eegPlanned,false);assert.equal(result.neuroPlanned,false);assert.equal(result.writeReady,false);assert.deepEqual(result.targets,[]);
+  assert.equal(result.discharge,'2032-05-20');assert.equal(result.status,'verified');assert.equal(result.reason,null);
+  assert.equal(result.eegPlanned,false);assert.equal(result.neuroPlanned,false);assert.equal(result.writeReady,true);assert.equal(result.targets[0].admission,'2032-05-04');
   assert.equal(display.planAdmission,'2032-05-04');assert.equal(display.eegPlanned,false);assert.equal(display.neuroPlanned,false);
-  assert.equal((await scan({...patient,registryDischarge:'2032-05-21'})).result.eegPlanned,null);
+  assert.equal((await scan({...patient,registryDischarge:'2032-05-21'})).result.discharge,'2032-05-20');
+  assert.equal((await scan({...patient,registryDischarge:'2033-05-21'})).result.eegPlanned,null);
+  bytes=empty({dates:'04.05.2032-00.05.2032'});
+  const blank=(await scan(patient)).result;assert.equal(blank.planAdmission,'2032-05-04');assert.equal(blank.writeReady,true);assert.equal(blank.targets[0].discharge,null);
+  bytes=empty({});
   assert.equal((await scan({...patient,episode:'2029-05-06'})).result.neuroPlanned,null);
   assert.equal((await scan(patient,[{...patient,id:'duplicate',episode:'2031-05-04'}])).result.eegPlanned,null);
   bytes=empty({dates:'04.05.2032-20.09.2032'});
@@ -2255,4 +2263,36 @@ test('undated registry row allows local name correction without creating an admi
  assert.equal((await roster.setPatientName(before.id,'Примеров Тест','doctor')).ok,true);
  const [after]=await roster.list();
  assert.equal(after.id,before.id);assert.equal(after.childName,'Примеров Тест');assert.equal(after.admission,null);assert.equal(after.editable,false);
+});
+
+test('manual discharge fills a missing plan day despite a corroborated registry year typo, without touching unrelated files',{
+  skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT
+},async t=>{
+  const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),database:process.env.PGDATABASE||'postgres',max:2});
+  t.after(()=>pool.end());
+  const sql=createPostgresSql(pool),root='disk:/',folder=root+'Тестов Пациент',path=folder+'/Итоговый план.xlsx',old=folder+'/План архив.xlsx';
+  for(const registryDischarge of ['2032-05-20',null]){
+    const patient={id:randomUUID().replaceAll('-','')+'synthetic00',childName:'Тестов Пациент',episode:'2029-05-04',registry:true,registryDischarge};
+    const oldBytes=book('04.05.2029-18.05.2029'),records=new Map([[path,book('04.05.2032-00.05.2032')],[old,oldBytes]]),backups=new Map(),writes=[];
+    const stat=path=>({type:'file',path,name:path.split('/').at(-1),sha256:hash(records.get(path))});
+    const disk={list:async p=>p===root?[{type:'dir',path:folder,name:'Тестов Пациент'}]:[...records.keys()].map(stat),stat:async p=>stat(p),download:async p=>records.get(p),upload:async(p,b)=>{writes.push(p);records.set(p,b)}};
+    const storage={configured:true,hasObject:async k=>backups.has(k),putBuffer:async(k,b)=>backups.set(k,b),sha256Object:async k=>hash(backups.get(k)),removeObject:async k=>{backups.delete(k);return true}};
+    const env={DOCTORS_DISK_ROOT:root,DOCTORS_DISK_TOKEN:'synthetic',DOCTORS_GREENWOOD_SHEET_ID:'synthetic-'+randomUUID(),DOCTORS_DISK_SMART_WRITE_ENABLED:'1',DOCTORS_DISK_CONCURRENT_EDIT_ACK:'1',DOCTORS_DISK_WRITE_EPOCH:'smart-synthetic-'+randomUUID()};
+    const listPatients=async()=>[patient],greenwood={configured:true,diagnostics:()=>({})};
+    const cycle=async()=>{const scanner=createDoctorsDiskRead({env,sql,storage,disk,listPatients});const local=createDoctorsLocalDates({sql,greenwood,listPatients,diskRead:scanner});await scanner.start();scanner.stop();return local};
+    const view=async local=>local.dates(patient.id,patient,await local.readDiskDisplay([patient]),true);
+    const first=await cycle(),before=await view(first);
+    assert.equal((await first.enqueue(patient.id,'2032-05-24',before.revision)).ok,true);
+    assert.equal((await view(first)).discharge,'2032-05-24');
+    let after;
+    for(let i=0;i<3;i++){after=await view(await cycle());if(after.diskWriteStatus==='synced')break;}
+    assert.equal(after.admission,'2032-05-04');assert.equal(after.discharge,'2032-05-24');assert.equal(after.dischargeSource,'doctor');
+    assert.equal(after.diskWriteStatus,'synced');assert.equal(after.syncIssue,undefined);
+    assert.equal(readPlanDates(records.get(path)).discharge,'2032-05-24');assert.equal(readPlanDates(records.get(path)).admission,'2032-05-04');
+    assert.deepEqual(records.get(old),oldBytes);assert.deepEqual(writes,[path]);assert.equal(backups.size,0);
+    // A subsequently cleared date is filled from the saved doctor edit automatically.
+    records.set(path,book('04.05.2032-00.05.2032'));
+    await cycle();after=await view(await cycle());
+    assert.equal(after.diskWriteStatus,'synced');assert.equal(after.syncIssue,undefined);assert.deepEqual(writes,[path,path]);
+  }
 });

@@ -65,7 +65,8 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
     if(includeSyncDiagnostics&&(drift||reasonForRead||manual&&status!=='synced')){
       const job=manual?await writer?.detail?.(sql,row?.id):null;
       const scanState=diskRead?.scanState?.(id,patient.episode,diskDisplay?.key);
-      const reason=drift?'dateChanged':!manual||status==='synced'?reasonForRead:!writer?.enabled?(diskRead?.disabledReason?.()||'writeDisabled'):job?.reason==='writeScopeChanged'?'writeScopeChanged':
+      const automaticBlank=manual&&writer?.enabled&&job?.reason!=='writeScopeChanged'&&live?.writeReady&&['dischargePlaceholder','planConflict'].includes(scan?.reason)&&['pending','needsReview'].includes(status)&&!failure&&!scan?.writeError;
+      const reason=drift?'dateChanged':automaticBlank?'writePending':!manual||status==='synced'?reasonForRead:!writer?.enabled?(diskRead?.disabledReason?.()||'writeDisabled'):job?.reason==='writeScopeChanged'?'writeScopeChanged':
         failure?.reason||scan?.writeError||scan?.reason||job?.reason||
         (scan?.writeResult!=='synced'?outcomes[scan?.writeResult]:null)||
         (!writer?.backfillEnabled&&!job?'backfillDisabled':!live&&scanState?scanState:status==='conflict'?'conflictUnknown':status==='needsReview'?'writeNeedsReview':status==='pending'?'writePending':targetCount?'writeNotQueued':scanState||'scanNotStarted');
@@ -84,7 +85,7 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
       return {ok:false,status:400,message:'Проверьте дату поступления и выписки.'};
     const diskDisplay=await diskRead?.readDisplay?.(patients);
     await prepare();
-    return sql.begin({isolation:'serializableReadWrite'},async tx=>{
+    const saved=await sql.begin({isolation:'serializableReadWrite'},async tx=>{
       await tx`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
       const row=await latest(tx,id);
       const writeStatus=await writer?.status(tx,row?.id);
@@ -104,10 +105,11 @@ export function createDoctorsLocalDates({sql,greenwood,listPatients,diskRead}){
       await writer?.enqueue(tx,operationId,patient,date,livePlan);
       return {ok:true};
     });
+    if(saved.ok)diskRead?.retry?.(id);
+    return saved;
   }
   async function confirmSuggestion(id,date,revision){
     const result=await enqueue(id,date,revision,{confirmSuggestion:true});
-    if(result.ok)diskRead?.retry?.(id);
     return result;
   }
   async function retry(id){

@@ -180,12 +180,13 @@
     toggle.title='Источник данных пациента';
     toggle.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11v6m0-10h.01"/></svg>';
     if(issue){
-      toggle.classList.add('patient-sync-warning');
+      const automatic=patient.dischargeSource==='doctor'&&['writeQueued','writeRebased','writePending','writeBusy','fileChanged','registryChanged','scanRunning'].includes(issue.reason);
+      if(!automatic)toggle.classList.add('patient-sync-warning');
       toggle.setAttribute('aria-label','Источник даты и состояние синхронизации');
       toggle.title='Проверить синхронизацию';
       info.open=openIssues.has(patient.id);panel.classList.toggle('hidden',!info.open);
       const status=node('p','patient-sync-reason',(issue.checking?'Бот проверяет документы… ':'')+(issueMessages[issue.reason]||'Причина пока не подтверждена. Повторите проверку.'));
-      const title=node('strong','',issue.reason==='registryDiffers'?'Даты выписки различаются':'Синхронизация с Яндекс Диском не завершена');
+      const title=node('strong','',automatic?'Дата сохранена, идёт обновление Диска':issue.reason==='registryDiffers'?'Даты выписки различаются':'Синхронизация с Яндекс Диском не завершена');
       const copy=node('div','patient-sync-copy');copy.append(title,status);
       if(issue.targetCount>0){const evidence=['Найдено актуальных планов: '+issue.targetCount];if(issue.planAdmission)evidence.push('Поступление в плане: '+dateText(issue.planAdmission));if(issue.planDates?.length)evidence.push('Выписка в плане: '+issue.planDates.map(dateText).join(', '));if(patient.discharge)evidence.push('В боте: '+dateText(patient.discharge));copy.append(node('p','patient-sync-reason',evidence.join('. ')+'.'));}
       if(issue.registryDischarge)copy.append(node('p','patient-sync-reason','В реестре: '+dateText(issue.registryDischarge)+'. В плане: '+dateText(patient.discharge)+'.'));

@@ -291,6 +291,7 @@ details.patient-psychology[open] .patient-psychology-chevron {transform:rotate(2
 
 /* Clinical data stays tucked into the individual patient card. */
 .patient-quick-tabs {grid-template-columns:repeat(2,minmax(0,1fr))}
+.patient-quick-tabs > :only-child {grid-column:1/-1}
 .patient-clinical-tabs {min-width:0;display:grid;gap:8px}
 .patient-clinical-segments {display:flex;gap:3px;padding:4px;background:#edf4f7;border-radius:12px}
 .patient-clinical-segment {flex:1;min-width:0;background:transparent;color:#5e818c;border:1px solid transparent;border-radius:9px;min-height:40px;padding:7px 3px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}

@@ -648,10 +648,13 @@
   const quickTopics=[['eeg','Невролог','<path d="M2 12h4l3-7 4 14 3-7h6"/>'],['walk','Прогулка','<path d="M12 22v-6m0 0H5l4-6H6l6-8 6 8h-3l4 6h-7"/>'],['psych','Психолог','<path d="M4 19V5a1 1 0 0 1 1-1h5l2 2 2-2h5a1 1 0 0 1 1 1v14h-6l-2 2-2-2zM12 6v15"/>']];
   function quickTabs(){
     const tabs=id('patientQuickTabs');
-    const enabled=['educator','administrator'].includes(staffRole)&&!showHidden&&patients.some(p=>Object.hasOwn(p,'eegPlanned')||Object.hasOwn(p,'neuroPlanned')||Object.hasOwn(p,'walkAllowed'));
+    const canWalk=['educator','administrator'].includes(staffRole);
+    const enabled=(canWalk||staffRole==='doctor')&&!showHidden&&patients.some(p=>Object.hasOwn(p,'eegPlanned')||Object.hasOwn(p,'neuroPlanned')||(canWalk&&Object.hasOwn(p,'walkAllowed')));
     tabs.classList.toggle('hidden',!enabled);
     if(!enabled){quickTopic=null;tabs.replaceChildren();return;}
-    tabs.replaceChildren(...quickTopics.filter(([key])=>key!=='psych').map(([key,label,icon])=>{
+    const topics=quickTopics.filter(([key])=>key==='eeg'||(canWalk&&key==='walk'));
+    if(!topics.some(([key])=>key===quickTopic))quickTopic=null;
+    tabs.replaceChildren(...topics.map(([key,label,icon])=>{
       const button=node('button','patient-quick-tab patient-quick-'+key);
       button.type='button';button.setAttribute('aria-expanded',String(quickTopic===key));button.setAttribute('aria-controls','patientList');
       button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+icon+'</svg>';

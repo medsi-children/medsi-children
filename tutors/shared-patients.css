@@ -366,3 +366,17 @@ button.patient-document-row:hover {background:#f1f8f8;border-radius:9px}
 .patient-plan-extra {min-width:0;font-size:13px;white-space:pre-wrap}
 
 .patient-document-synced {width:100%;font-size:11px;color:#6b8791}
+
+
+/* Primary examination: original Word sections arranged as readable cards. */
+.patient-document-body.patient-document-intake {padding:0;border:0;background:transparent;gap:0}
+.patient-intake {display:grid;min-width:0;gap:10px;overflow-wrap:anywhere}
+.patient-intake-card {min-width:0;display:grid;gap:0;border:1px solid #dce9ed;border-radius:13px;background:#fff;overflow:hidden}
+.patient-intake .patient-intake-section-heading {margin:0;padding:11px 13px;background:#e8f3f4;color:#286e77;font-size:15px;line-height:1.35;font-weight:720}
+.patient-intake-content {min-width:0;display:grid;gap:10px;padding:13px;align-content:start}
+.patient-intake-card:not(.patient-intake-intro) .patient-intake-content:empty {display:none}
+.patient-intake .patient-intake-paragraph {font-size:14px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+.patient-intake .patient-intake-title {margin:0;color:#2d6872;font-size:15px;line-height:1.45;font-weight:700}
+.patient-intake .patient-intake-field {font-size:13px;line-height:1.55;padding:7px 9px;border-radius:8px;background:#f0f6f7;white-space:pre-wrap;overflow-wrap:anywhere}
+.patient-intake-field strong {font-weight:720;color:#325b68}
+@media(min-width:601px){.patient-intake-content {padding:16px;gap:12px}.patient-intake .patient-intake-section-heading {padding:12px 16px}.patient-intake .patient-intake-paragraph {font-size:15px}}

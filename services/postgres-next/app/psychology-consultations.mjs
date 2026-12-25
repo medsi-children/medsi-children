@@ -5,7 +5,7 @@ import {patientNameOptions,doctorNameOptions} from './doctors-names.mjs';
 // Never read payment/bonus columns, persist clinical data, or log source rows.
 // Supplemental notes are parsed only for unambiguous explicit planned counts.
 const PROVIDERS=[
- {sheet:'ТАТАРИНОВА',name:'Екатерина Татаринова',dates:'B:D',done:'F:G',completedOnly:true},
+ {sheet:'ТАТАРИНОВА',name:'Екатерина Татаринова',dates:'B:D',done:'F:G',planColumnOnly:true},
  {sheet:'АХМЕРОВА',name:'Полина Ахмерова',dates:'C:E',done:'G:H'},
  {sheet:'АЗНАУРЬЯНЦ',name:'Наталья Азнаурьянц',dates:'C:E',done:'G:H'},
  {sheet:'ЖИВИЛО',name:'Елена Живило',dates:'B:D',done:'F:G'}
@@ -111,7 +111,8 @@ export function consultationService(value){
  else if(/^(?:panss|панс|пансс)$/u.test(base)){key='panss';label='PANSS';single=true;}
  else if(/^(?:пхи|рппи|ппи|пато)$/u.test(base)){key=base;label=base.toLocaleUpperCase('ru');single=true;}
  else if(/^(?:диагностик\p{L}*|тест\p{L}*(?:\s+[\p{L}-]+)?)$/u.test(base)){key=base;label=base[0].toLocaleUpperCase('ru')+base.slice(1);single=true;}
- else if(/^семейн\p{L}*\s+(?:психотерапи\p{L}*|консультаци\p{L}*|сесси\p{L}*)$/u.test(base)){key='семейная';label='Семейное занятие';}
+ else if(base==='семейка'||/^семейн\p{L}*\s+консультаци\p{L}*$/u.test(base)){key='семейная';label='Семейная консультация';}
+ else if(/^семейн\p{L}*\s+(?:психотерапи\p{L}*|сесси\p{L}*)$/u.test(base)){key='семейная';label='Семейное занятие';}
  else if(/^[а-яё]{2,6}(?:-[а-яё]{2,6})?$/u.test(base)){
   // Unverified internal codes are retained as a short discriminator, never
   // expanded into invented clinical terminology.
@@ -130,7 +131,23 @@ export function explicitNotePlan(value){
   ||/^(\d{1,3})\s+(?:заняти[еяй]|сеанс(?:а|ов)?|консультаци[яий])\s+(?:запланировано|назначено)\.?$/u.exec(s);
  return match?int(match[1]):null;
 }
-export function parseConsultationRows(rows,psychologist,{completedOnly=PROVIDERS.some(p=>p.name===psychologist&&p.completedOnly)}={}){
+// This provider's dedicated column can contain a plain count. Keep the
+// existing conservative note policy for every other provider.
+const planHeader=value=>/^доп\.?\s*инфа\s*\/\s*план$/u.test(norm(value));
+export function dedicatedNotePlan(value,service){
+ const s=norm(value);
+ const plain=int(s);
+ if(plain!==null)return plain;
+ const product=/^(\d{1,3})\s*[*×]\s*(\d{1,3})$/u.exec(s);
+ if(product){
+  const count=Number(product[1])*Number(product[2]);
+  return count<=999?count:null;
+ }
+ const family=/^семейка\s+(\d{1,3})$/u.exec(s);
+ if(family&&service?.key==='семейная')return int(family[1]);
+ return explicitNotePlan(s);
+}
+export function parseConsultationRows(rows,psychologist,{planColumnOnly=PROVIDERS.some(p=>p.name===psychologist&&p.planColumnOnly)}={}){
  if(!Array.isArray(rows)||!rows.length||norm(rows[0][2])!=='стационар'||norm(rows[0][3])!=='услуга'||norm(rows[0][4])!=='сделано')
   throw Error('CONSULTATIONS_HEADER_MISMATCH');
  const periods=sections(rows),out=[],pending=[],confirmed=new Map();let s=null,next=0;
@@ -152,9 +169,10 @@ export function parseConsultationRows(rows,psychologist,{completedOnly=PROVIDERS
    if(!dates)continue;
    badEnd=end;
   }
-  const notePlan=completedOnly?null:explicitNotePlan(row[5]);
-  const planConflict=!completedOnly&&notePlan!==null&&service.planned!==null&&notePlan!==service.planned;
-  const record={parts,options,psychologist,...dates,...service,planned:completedOnly||planConflict?null:service.planned??notePlan,done:int(row[4]),planConflict};
+  const notePlan=planColumnOnly?(planHeader(rows[0][5])?dedicatedNotePlan(row[5],service):null):explicitNotePlan(row[5]);
+  const planConflict=!planColumnOnly&&notePlan!==null&&service.planned!==null&&notePlan!==service.planned;
+  const planned=planColumnOnly?notePlan:planConflict?null:service.planned??notePlan;
+  const record={parts,options,psychologist,...dates,...service,planned,done:int(row[4]),planConflict};
   const key=courseKey(options,dates);
   if(badEnd){
    pending.push({key,record,day:badEnd.d});
@@ -232,7 +250,7 @@ export function matchConsultations(patients,records){
 const gvizColumns=p=>p.dates==='B:D'?['A','B','C','D','F','G']:['A','C','D','E','G','H'];
 function gvizCell(cell,index){
  if(cell?.v==null)return '';
- if(index===4&&typeof cell.v==='number')return cell.v;
+ if((index===4||index===5)&&typeof cell.v==='number')return cell.v;
  const raw=String(cell.v);
  if(index===1||index===2){
   const date=/^Date\((\d{4}),(\d{1,2}),(\d{1,2})(?:,\d+(?:,\d+){1,3})?\)$/u.exec(raw);
@@ -253,7 +271,7 @@ export function decodeConsultationGviz(text,provider){
  // Header labels, not typed data rows: GViz otherwise drops header strings
  // in predominantly numeric/date columns. Retain all month headings.
  const values=[cols.map(c=>c.label),...rows.map(row=>expected.map((_,i)=>gvizCell(row.c?.[i],i)))];
- return parseConsultationRows(values,provider.name,{completedOnly:Boolean(provider.completedOnly)});
+ return parseConsultationRows(values,provider.name,{planColumnOnly:provider.planColumnOnly??PROVIDERS.some(p=>p.name===provider.name&&p.planColumnOnly)});
 }
 function gvizReader(env,request){
  return async()=>{
@@ -306,7 +324,7 @@ function privateReader(env,request,now){
    const n=Math.max(names.length,dates.length,done.length);
    if(n>10000)throw Error('CONSULTATIONS_ROW_LIMIT');
    const rows=Array.from({length:n},(_,j)=>[names[j]?.[0],dates[j]?.[0],dates[j]?.[1],dates[j]?.[2],done[j]?.[0],done[j]?.[1]]);
-   return parseConsultationRows(rows,p.name,{completedOnly:Boolean(p.completedOnly)});
+   return parseConsultationRows(rows,p.name,{planColumnOnly:Boolean(p.planColumnOnly)});
   });
  };
 }

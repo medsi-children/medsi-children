@@ -1284,6 +1284,12 @@ test('consultations show every provider and item; only the administrator card co
  assert.match(flatten(collapsed.children[1]).replace(/\s+/gu,' '),/ИК 3\/8/);
  collapsed.open=true;collapsed.ontoggle();assert.ok(openPsychology.has(person.id));assert.equal(render(data,'collapsed').open,true);
  const only=render({...person,psychologySessions:[{psychologist:'Тестовый специалист',items:[{label:'ИК',done:0,planned:null,remaining:null}]}]});assert.match(flatten(only),/ИК 0/);
+ const labeled={...person,psychologySessions:[{psychologist:'Тестовый специалист',items:[{label:'ИК',done:4,planned:6,remaining:2},{label:'Семейная консультация',done:1,planned:5,remaining:4}]}]};
+ for(const mode of ['expanded','quick','collapsed']){
+  const content=flatten(render(labeled,mode)).replace(/\s+/gu,' ').trim();
+  assert.match(content,/ИК 4\/6 Семейная консультация 1\/5/);
+ }
+
  assert.equal(render({psychologyStatus:'unavailable'}),null);
  assert.equal(render({}),null);
 });

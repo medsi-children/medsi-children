@@ -47,7 +47,7 @@ test('inventory exposes only current verified documents and refuses a changed fi
  const records=new Map([[intake,note()],[orders,doses],[wrong,note('Другой Пациент')],[history,note(name,'14.02.2034')]]);
  const disk={list:async path=>path===root?[{type:'dir',name,path:folder}]:[...records].map(([p,b])=>file(p,b)),stat:async p=>file(p,records.get(p)),download:async p=>records.get(p)};
  const svc=createDoctorsDocuments({env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic-secret'},listPatients:async()=>[patient],disk});
- await svc.refreshAll();const list=await svc.list(id);assert.equal(list.status,'ready');assert.equal(list.doctor,'Тестовый врач');
+ await svc.refreshAll();const list=await svc.list(id);assert.equal(list.status,'ready');assert.equal(list.doctor,null);
  const intakeList=list.types.find(x=>x.type==='intake');assert.equal(intakeList.documents.length,1);assert.equal(list.types.find(x=>x.type==='round').status,'unverified');
  assert.doesNotMatch(JSON.stringify(list),/Тестовый абзац|Другой Пациент|disk:\//u);
  const docId=intakeList.documents[0].id;
@@ -302,7 +302,7 @@ test('current plan and final recognize generic physician labels, initials, split
  assert.equal(verifyMedicalDocument({...ctx,kind:'round',file:{name:'Обход профессора.docx'},bytes:genericRound}).doctor,null);
 });
 
-test('legacy cached physician values are recovered from verified blocks on restart without Disk access; plan > final > explicitly labelled intake > round',async t=>{
+test('legacy cached physician values are recovered from verified blocks on restart without Disk access; final > ordinary examination plan only',async t=>{
  const planPath=folder+'/План.xlsx',finalPath=folder+'/Итоговый план.xlsx',intakePath=folder+'/Первичный осмотр.docx',roundPath=folder+'/Обход профессора.docx';
  const records=new Map([[planPath,clinicalPlan([['ВРАЧ Примеров А.Г.']])],[finalPath,clinicalPlan([['ВРАЧ Другов В.В.']])],[intakePath,note()],[roundPath,book(p('Обход профессора')+p('Пациент: '+name)+p('Дата обхода: 20.02.2035')+p('Лечащий врач: Четвертов А.Б.'))]]);
  let unavailable=false,calls=0;const saved=new Map();
@@ -310,25 +310,25 @@ test('legacy cached physician values are recovered from verified blocks on resta
  const persistence={load:async()=>[...saved],save:async(k,v)=>saved.set(k,structuredClone(v)),prune:async()=>{}};
  const options={env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic-secret'},listPatients:async()=>[patient],disk,persistence};
  const first=createDoctorsDocuments(options);await first.refreshAll();
- assert.equal((await first.list(id)).doctor,'Примеров А.Г.');
+ assert.equal((await first.list(id)).doctor,'Другов В.В.');
  const app=express();app.use('/doctors/api',createDoctorsRouter({
   sessions:{verifyWorker:async token=>token==='d'?{role:'doctor'}:null},
   doctorsRoster:{list:async()=>[{id}]},doctorsDocuments:first
  },{NEXT_SESSION_SECRET:'synthetic-secret'}));
  const server=app.listen(0,'127.0.0.1');t.after(()=>new Promise(r=>server.close(r)));await once(server,'listening');
  const response=await fetch('http://127.0.0.1:'+server.address().port+'/doctors/api/patient-documents?patientId='+id,{headers:{'X-Medsi-Chat-Session':'d'}});
- assert.equal(response.status,200);assert.equal((await response.json()).doctor,'Примеров А.Г.');
+ assert.equal(response.status,200);assert.equal((await response.json()).doctor,'Другов В.В.');
  // Simulate older cache built before plan physician recognition.
  const old=saved.get(id);old.view.doctor=null;for(const r of old.results)r.doc.doctor=null;
  unavailable=true;const second=createDoctorsDocuments(options);second.start();await new Promise(r=>setImmediate(r));second.stop();
- const count=calls;const inventory=await second.list(id);assert.equal(inventory.doctor,'Примеров А.Г.');
+ const count=calls;const inventory=await second.list(id);assert.equal(inventory.doctor,'Другов В.В.');
  const docId=inventory.types.find(x=>x.type==='final').documents[0].id;
  assert.equal((await second.read(id,docId)).doctor,'Другов В.В.');assert.equal(calls,count);
- unavailable=false;records.delete(planPath);await first.refreshAll();assert.equal((await first.list(id)).doctor,'Другов В.В.');
- records.delete(finalPath);await first.refreshAll();assert.equal((await first.list(id)).doctor,'Тестовый врач');
+ unavailable=false;records.delete(finalPath);await first.refreshAll();assert.equal((await first.list(id)).doctor,'Примеров А.Г.');
+ records.delete(planPath);await first.refreshAll();assert.equal((await first.list(id)).doctor,null);
  // An otherwise valid note may carry a generic signature, not the treating physician.
  records.set(intakePath,book(p('Первичный осмотр')+p('Пациент: '+name)+p('Дата осмотра: 14.02.2035')+p('Врач: Подписант А.Б.')));
- await first.refreshAll();assert.equal((await first.list(id)).doctor,'Четвертов А.Б.');
+ await first.refreshAll();assert.equal((await first.list(id)).doctor,null);
  records.delete(roundPath);await first.refreshAll();assert.equal((await first.list(id)).doctor,null);
 });
 

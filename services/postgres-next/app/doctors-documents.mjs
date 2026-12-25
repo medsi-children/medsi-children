@@ -269,15 +269,12 @@ function treatingDoctor(blocks,kind,{explicitOnly=false}={}){
   return explicit.size===1?[...explicit.values()][0]:explicit.size?null:generic.size===1?[...generic.values()][0]:null;
 }
 function clinicalDoctor(results){
-  // The actual examination plan is the stated source of truth. A final
-  // plan is a fallback; a Word document may have been signed by someone
-  // other than the treating physician, so accept only explicit labels there.
-  for(const type of ['plan','final','intake','round']){
+  // The final examination plan is authoritative; the ordinary examination
+  // plan is the only fallback. Signatures in clinical notes never assign
+  // the treating physician shown in the roster.
+  for(const type of ['final','plan']){
     const result=results.find(r=>r.metadata.type===type);
-    if(!result)continue;
-    const doctor=['intake','round'].includes(type)
-      ?treatingDoctor(result.doc.blocks,type,{explicitOnly:true}):result.doc.doctor;
-    if(doctor)return doctor;
+    if(result?.doc.doctor)return result.doc.doctor;
   }
   return null;
 }

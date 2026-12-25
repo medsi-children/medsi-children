@@ -239,6 +239,12 @@ details.patient-psychology[open] .patient-psychology-chevron {transform:rotate(2
 .patient-quick-psych {color:#6553ad;background:#eee9fb}
 .patient-quick-tab[aria-expanded=true] {border-bottom-color:currentColor}
 .patient-quick-tab:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+.patient-quick-back {display:inline-flex;align-items:center;justify-content:center;justify-self:start;gap:7px;min-height:44px;padding:8px 15px;border:1px solid #dce9ed;border-radius:11px;background:#edf4f7;color:#366575;font:inherit;font-size:14px;font-weight:720;cursor:pointer;touch-action:manipulation}
+.patient-quick-back.hidden {display:none}
+.patient-quick-back svg {width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.patient-quick-back:focus-visible {outline:2px solid #55bdc6;outline-offset:2px}
+[data-staff-theme="night"] .patient-quick-back {background:#253e48;color:#b9dbe3;border-color:#395863}
+
 .patient-quick-section {display:grid;gap:4px;padding:10px 12px;border:1px solid color-mix(in srgb,currentColor 12%,transparent);border-radius:11px;background:color-mix(in srgb,currentColor 3%,transparent);min-width:0}
 .patient-quick-group-label {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;color:var(--patient-meter-color,currentColor);background:color-mix(in srgb,var(--patient-meter-color,currentColor) 10%,transparent);border-radius:6px;font-size:12px;font-weight:700}
 .patient-quick-row {display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:38px;padding:3px 4px;min-width:0}

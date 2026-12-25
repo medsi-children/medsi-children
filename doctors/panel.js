@@ -37,6 +37,7 @@
     hidden('meta',!id('meta').textContent);
     id('doctorWorkspace').inert=name==='screenPatients';
     if(name==='screenPatients'){
+      patientPanel.beginView();
       id('screenPatients').scrollTop=0;
       id('screenPatients').focus({preventScroll:true});
     }else if(returningFromPatients){

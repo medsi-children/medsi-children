@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const markup="<section id=\"screenPatients\" class=\"medsi-tutor-reports hidden\" aria-labelledby=\"patientTitle\" tabindex=\"-1\">\n    <div class=\"medsi-reports-shell patient-shell\">\n      <header class=\"medsi-reports-header patient-header\">\n        <button id=\"patientBack\" class=\"medsi-reports-back\" type=\"button\" data-home aria-label=\"В меню\">←</button>\n        <h2 id=\"patientTitle\">Список пациентов</h2>\n        <button id=\"refreshPatients\" class=\"medsi-reports-refresh\" type=\"button\" aria-label=\"Обновить список\">↻</button>\n      </header>\n      <div class=\"patient-list-meta\">\n        <p id=\"patientCount\" role=\"status\"></p>\n        <button id=\"patientHiddenToggle\" class=\"patient-visibility hidden\" type=\"button\"></button>\n      </div>\n      <div class=\"patient-search\">\n        <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 4 4\"/></svg>\n        <input id=\"patientSearch\" type=\"search\" placeholder=\"Поиск пациента\" aria-label=\"Поиск пациентов\">\n      </div>\n      <p id=\"patientError\" class=\"medsi-reports-feedback hidden\" role=\"alert\"></p>\n      <nav id=\"patientQuickTabs\" class=\"patient-quick-tabs hidden\" aria-label=\"Быстрые списки\"></nav>\n      <ul id=\"patientList\" class=\"medsi-reports-content\" aria-label=\"Пациенты\"></ul>\n    </div>\n  </section>";
+  const markup="<section id=\"screenPatients\" class=\"medsi-tutor-reports hidden\" aria-labelledby=\"patientTitle\" tabindex=\"-1\">\n    <div class=\"medsi-reports-shell patient-shell\">\n      <header class=\"medsi-reports-header patient-header\">\n        <button id=\"patientBack\" class=\"medsi-reports-back\" type=\"button\" data-home aria-label=\"В меню\">←</button>\n        <h2 id=\"patientTitle\">Список пациентов</h2>\n        <button id=\"refreshPatients\" class=\"medsi-reports-refresh\" type=\"button\" aria-label=\"Обновить список\">↻</button>\n      </header>\n      <div class=\"patient-list-meta\">\n        <p id=\"patientCount\" role=\"status\"></p>\n        <button id=\"patientHiddenToggle\" class=\"patient-visibility hidden\" type=\"button\"></button>\n      </div>\n      <div class=\"patient-search\">\n        <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 4 4\"/></svg>\n        <input id=\"patientSearch\" type=\"search\" placeholder=\"Поиск пациента\" aria-label=\"Поиск пациентов\">\n      </div>\n      <p id=\"patientError\" class=\"medsi-reports-feedback hidden\" role=\"alert\"></p>\n      <nav id=\"patientQuickTabs\" class=\"patient-quick-tabs hidden\" aria-label=\"Быстрые списки\"></nav>\n      <button id=\"patientQuickBack\" class=\"patient-quick-back hidden\" type=\"button\" aria-label=\"Назад к списку пациентов\" aria-controls=\"patientList\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M19 12H5m7-7-7 7 7 7\"/></svg><span>Назад</span></button>\n      <ul id=\"patientList\" class=\"medsi-reports-content\" aria-label=\"Пациенты\"></ul>\n    </div>\n  </section>";
   function childNameParts(value){
     const full=String(value||'').trim().replace(/\s+/gu,' ');
     const words=full.split(' ');
@@ -846,17 +846,40 @@
     const canWalk=['educator','doctor','administrator'].includes(staffRole);
     const enabled=canWalk&&!showHidden&&patients.some(p=>Object.hasOwn(p,'eegPlanned')||Object.hasOwn(p,'neuroPlanned')||(canWalk&&Object.hasOwn(p,'walkAllowed')));
     tabs.classList.toggle('hidden',!enabled);
-    if(!enabled){quickTopic=null;tabs.replaceChildren();return;}
+    if(!enabled){quickTopic=null;tabs.replaceChildren();syncQuickNavigation();return;}
     const topics=quickTopics.filter(([key])=>key==='eeg'||(canWalk&&key==='walk'));
     if(!topics.some(([key])=>key===quickTopic))quickTopic=null;
+    syncQuickNavigation();
     tabs.replaceChildren(...topics.map(([key,label,icon])=>{
       const button=node('button','patient-quick-tab patient-quick-'+key);
       button.type='button';button.setAttribute('aria-expanded',String(quickTopic===key));button.setAttribute('aria-controls','patientList');
       button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+icon+'</svg>';
       button.append(node('span','',label));
-      button.onclick=()=>{quickTopic=quickTopic===key?null:key;renderPatients();};
+      button.onclick=()=>{quickTopic=quickTopic===key?null:key;id('screenPatients').scrollTop=0;renderPatients();};
       return button;
     }));
+  }
+  function syncQuickNavigation(){
+    id('patientTitle').textContent=quickTopics.find(([key])=>key===quickTopic)?.[1]||'Список пациентов';
+    id('patientQuickBack').classList.toggle('hidden',!quickTopic);
+  }
+  function returnToPatientList(){
+    if(!quickTopic)return;
+    const formerTopic=quickTopic;
+    quickTopic=null;
+    id('screenPatients').scrollTop=0;
+    renderPatients();
+    id('patientQuickTabs').querySelector?.('.patient-quick-'+formerTopic)?.focus({preventScroll:true});
+  }
+  // Each entry into the roster starts at the main list, even when its
+  // warmed/cached data haven't changed and the next refresh is silent.
+  function beginView(){
+    quickTopic=null;showHidden=false;
+    id('patientSearch').value='';
+    id('screenPatients').scrollTop=0;
+    patientPanels.clear();openPsychology.clear();openIssues.clear();
+    syncQuickNavigation();
+    if(loaded)renderPatients();
   }
   function neurologyStatusBadge(state){
     const status={done:['✓','Выполнено'],pending:['','Не выполнено'],absent:['—','Не назначено'],unknown:['?','Нет данных']}[state];
@@ -980,8 +1003,9 @@
     id('refreshPatients').onclick=()=>loadPatients(false,true);
     id('patientSearch').oninput=renderPatients;
     id('patientHiddenToggle').onclick=()=>{showHidden=!showHidden;renderPatients();};
+    id('patientQuickBack').onclick=returnToPatientList;
     if(onBack)id('patientBack').onclick=()=>{documentLists.clear();patientPanels.clear();for(const dialog of document.querySelectorAll?.('.patient-document-dialog')||[])dialog.close();onBack();};
-    return Object.freeze({loadPatients,hasData:()=>loaded,snapshot:()=>patients.slice()});
+    return Object.freeze({beginView,loadPatients,hasData:()=>loaded,snapshot:()=>patients.slice()});
   }
   // A native click remains available for mouse and keyboard. On touch screens
   // activate on a completed stationary tap, even if Safari suppresses its click.

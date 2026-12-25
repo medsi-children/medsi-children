@@ -222,7 +222,7 @@ function wordDates(blocks,kind){
   }
   return [...new Set(found)].sort();
 }
-function treatingDoctor(blocks,kind){
+function treatingDoctor(blocks,kind,{explicitOnly=false}={}){
   if(!['intake','plan','final','round'].includes(kind))return null;
   const plan=['plan','final'].includes(kind);
   const sheets=plan?blocks.filter(b=>b.kind==='table'&&/^детский\s+стационар$/iu.test(b.title?.trim()||'')):[];
@@ -240,13 +240,22 @@ function treatingDoctor(blocks,kind){
   };
   function scan(row){
     for(let i=0;i<row.length;i++){
-      const match=/^(лечащий\s+врач|врач)(?=$|[\s:：–—])\s*[:：–—]?\s*(.*)$/iu.exec(row[i]);
+      const match=/^(лечащий\s+врач|леч\.\s*врач|врач|ф\.?\s*и\.?\s*о\.?\s+лечащего\s+врача|ф\.?\s*и\.?\s*о\.?\s+врача)(?=$|[\s:：–—])\s*[:：–—]?\s*(.*)$/iu.exec(row[i]);
       if(!match)continue;
-      const labelled=/^лечащий/iu.test(match[1]);
-      if(!labelled&&kind==='round')continue;
-      const raw=match[2]||row[i+1]||'';
-      const candidate=name(raw)||(/^[\p{L}-]{2,}$/u.test(raw)&&row[i+(match[2]?1:2)]?name(raw+' '+row[i+(match[2]?1:2)]):null);
-      if(candidate){const group=labelled?explicit:generic,key=candidate.toLocaleLowerCase('ru').replace(/\.\s*/gu,'.');if(!group.has(key))group.set(key,candidate);}
+      const labelled=/лечащ|^леч\./iu.test(match[1]);
+      if(!labelled&&(kind==='round'||explicitOnly))continue;
+      // The form may place its value in a separate Excel cell with blank
+      // spacer columns. Never scan into another row or past nonempty text.
+      const nextNonempty=start=>{
+        const limit=Math.min(row.length,start+(plan?4:1));
+        for(let j=start;j<limit;j++)if(row[j])return j;
+        return -1;
+      };
+      const index=match[2]?i:nextNonempty(i+1);
+      const raw=match[2]||(index>=0?row[index]:'');
+      const tailIndex=index>=0?nextNonempty(index+1):-1;
+      const candidate=name(raw)||(/^[\p{L}-]{2,}$/u.test(raw)&&tailIndex>=0?name(raw+' '+row[tailIndex]):null);
+      if(candidate&&(!plan||labelled||/^\p{Lu}[\p{L}-]+\s+\p{Lu}/u.test(candidate))){const group=labelled?explicit:generic,key=candidate.toLocaleLowerCase('ru').replace(/\.\s*/gu,'.');if(!group.has(key))group.set(key,candidate);}
     }
   }
   let paragraphs=[];
@@ -259,7 +268,19 @@ function treatingDoctor(blocks,kind){
   // A conflicting label is not a reliable attribution.
   return explicit.size===1?[...explicit.values()][0]:explicit.size?null:generic.size===1?[...generic.values()][0]:null;
 }
-const clinicalDoctor=results=>['final','intake','plan','round'].map(type=>results.find(r=>r.metadata.type===type&&r.doc.doctor)?.doc.doctor).find(Boolean)||null;
+function clinicalDoctor(results){
+  // The actual examination plan is the stated source of truth. A final
+  // plan is a fallback; a Word document may have been signed by someone
+  // other than the treating physician, so accept only explicit labels there.
+  for(const type of ['plan','final','intake','round']){
+    const result=results.find(r=>r.metadata.type===type);
+    if(!result)continue;
+    const doctor=['intake','round'].includes(type)
+      ?treatingDoctor(result.doc.blocks,type,{explicitOnly:true}):result.doc.doctor;
+    if(doctor)return doctor;
+  }
+  return null;
+}
 function owner(name,patient,patients,matcher,folder){
   const matches=patients.filter(p=>matcher.matchesOptions(name,[...patientNameOptions(p),...folderSurnameOptions(folder,patientNameOptions(p))]));
   return matches.length===1&&matches[0].id===patient.id;

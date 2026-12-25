@@ -161,7 +161,7 @@ function currentPlanVersions(candidates){
 }
 function planEegConsensus(plans,field="eegPlanned"){
   const values=plans.map(plan=>plan[field]);
-  return values.length&&typeof values[0]==='boolean'&&values.every(value=>value===values[0])?values[0]:null;
+  return values.length&&(typeof values[0]==='boolean'||Number.isFinite(values[0]))&&values.every(value=>value===values[0])?values[0]:null;
 }
 export function choosePlanEeg(plans,episode,field="eegPlanned"){
   return planEegConsensus(currentPlanVersions(plans.filter(plan=>plan.admission===episode&&
@@ -578,8 +578,8 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
             yearCorroborated?choosePlanEeg(yearMismatch,planAdmission,field):
             corroboratedNear?choosePlanEeg(near,[...nearAdmissions][0],field):choosePlanEeg(plans,planAdmission,field);
           const dischargePlaceholder=plans.some(t=>t.dischargePlaceholder);
-          const eegPlanned=planned('eegPlanned'),neuroPlanned=planned('neuroPlanned'),roundPlanned=planned('roundPlanned');
-          result={...result,eegPlanned,neuroPlanned,roundPlanned,dischargePlaceholder,sampleReview,episodeForCheck:planAdmission,planAdmission,monthSuggestion,targets:plans.map(({path,version,discharge,admission})=>({path,version,discharge,...(admission!==p.episode?{admission}:{})})).sort((a,b)=>a.path.localeCompare(b.path)),
+          const eegPlanned=planned('eegPlanned'),neuroPlanned=planned('neuroPlanned'),roundPlanned=planned('roundPlanned'),roundAmount=planned('roundAmount');
+          result={...result,eegPlanned,neuroPlanned,roundPlanned,roundAmount,dischargePlaceholder,sampleReview,episodeForCheck:planAdmission,planAdmission,monthSuggestion,targets:plans.map(({path,version,discharge,admission})=>({path,version,discharge,...(admission!==p.episode?{admission}:{})})).sort((a,b)=>a.path.localeCompare(b.path)),
             writeReady:!incomplete&&(!yearMismatch.length||yearCorroborated)&&!near.length&&!episodeConflict&&!periodTypos.length&&!confirmedSample&&!confirmedSurname&&!(result.status==='conflict'&&clinicalUnreadable),unverified,currentFolderParseReason,
             ...(monthMismatch.length&&!plans.length?{foundAdmission:monthMismatch.sort((a,b)=>(Date.parse(b.created)||0)-(Date.parse(a.created)||0)||(Date.parse(b.modified)||0)-(Date.parse(a.modified)||0))[0].admission}:{}),
             ...(near.length&&!plans.length?{foundAdmission:near[0].admission}:{}),

@@ -2338,12 +2338,26 @@ test('professor round plan uses the Total column, not quantity; unknown entries 
 test('professor round uses the current verified final plan, never the older preliminary or an unreadable final file',async()=>{
  const root='disk:/',folder=root+'Тестов Пациент',patient={id:'synthetic-round',childName:'Тестов Пациент',episode:'2032-05-04',registryDischarge:'2032-05-20'};
  const pre=folder+'/План предварительный.xlsx',final=folder+'/План итоговый.xlsx';
- const bytes=total=>eegBook('<c r="D15"><v>1</v></c>',{label:'Обход профессора',total});
+ const bytes=total=>eegBook('<c r="D15"><v>1</v></c>',{label:'Еженедельный контроль терапии профессором Макушкиным Е.В.',total});
  const records=new Map([[pre,bytes('<c r="F15"><v>6000</v></c>')],[final,bytes('')]]);
  const item=path=>({type:'file',path,name:path.split('/').at(-1),sha256:hash(records.get(path))});
  const disk={list:async path=>path===root?[{type:'dir',name:'Тестов Пациент',path:folder}]:[...records.keys()].map(item),stat:async p=>item(p),download:async p=>records.get(p)};
  const scan=async()=>{const scanner=createDoctorsDiskRead({env:{DOCTORS_DISK_ROOT:root,DOCTORS_GREENWOOD_SHEET_ID:'synthetic'},disk,listPatients:async()=>[patient]});try{await scanner.start();return scanner.get(patient.id,patient.episode);}finally{scanner.stop();}};
- assert.equal((await scan()).roundPlanned,false);
- records.set(final,bytes('<c r="F15"><v>6000</v></c>'));assert.equal((await scan()).roundPlanned,true);
- records.set(final,Buffer.from('bad synthetic workbook'));assert.equal((await scan()).roundPlanned,null);
+ let result=await scan();assert.equal(result.roundPlanned,false);assert.equal(result.roundAmount,0);
+ records.set(final,bytes('<c r="F15"><v>6000</v></c>'));result=await scan();assert.equal(result.roundPlanned,true);assert.equal(result.roundAmount,6000);
+ records.set(final,Buffer.from('bad synthetic workbook'));result=await scan();assert.equal(result.roundPlanned,null);assert.equal(result.roundAmount,null);
+});
+
+
+test('specific weekly professor therapy control is recognized and exposes only the verified plan total',()=>{
+ const labels=['Еженедельный контроль терапии профессором Макушкиным Е.В.','3) ЕЖЕНЕДЕЛЬНЫЙ  КОНТРОЛЬ ТЕРАПИИ ПРОФЕССОРОМ МАКУШКИНЫМ Е. В.', 'Еженедельный контроль терапии профессором:Макушкиным Е.В.', 'Обход профессора'];
+ const read=(label,total)=>readPlanClinicalSummary(eegBook('<c r="D15"><v>9</v></c>',{label,total}));
+ for(const label of labels){
+  const result=read(label,'<c r="F15"><f>C15*D15</f><v>7250.5</v></c>');
+  assert.equal(result.roundAmount,7250.5);assert.equal(result.roundPlanned,true);
+  assert.equal(read(label,'').roundAmount,0);assert.equal(read(label,'<c r="F15"><v>0</v></c>').roundPlanned,false);
+  assert.equal(read(label,'<c r="F15"><f>C15*D15</f></c>').roundAmount,null);
+ }
+ const unrelated=read('Комплекс занятий с профессором','<c r="F15"><v>6000</v></c>');assert.equal(unrelated.roundAmount,null);assert.equal(unrelated.roundPlanned,null);
+ const localized=read(labels[0],'<c r="F15" t="inlineStr"><is><t>7 250,50</t></is></c>');assert.equal(localized.roundAmount,7250.5);
 });

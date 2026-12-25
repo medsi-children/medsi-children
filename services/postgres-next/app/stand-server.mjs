@@ -33,7 +33,6 @@ import {createPsychologyConsultations} from './psychology-consultations.mjs';
 import {createDoctorsLocalDates} from './doctors-local-dates.mjs';
 import {createDoctorsDiskRead} from './doctors-disk-read.mjs';
 import {createDoctorsDocuments} from './doctors-documents.mjs';
-import {createDoctorsLocalPhysician} from './doctors-local-physician.mjs';
 import {createDocumentCache} from './doctors-document-cache.mjs';
 import {createGroupTherapySchedule} from './group-therapy-schedule.mjs';
 import {createWardCalendar} from './ward-calendar.mjs';
@@ -174,7 +173,7 @@ export function createNextServices({sql,env=process.env,team=null}) {
   const doctorsPlans=createDoctorsLocalDates({sql,greenwood,listPatients:source.current,diskRead:doctorsDiskRead});
   const consultations=createPsychologyConsultations(env);
   const doctorsRoster=createDoctorsRoster(sql,env,{greenwood,plans:doctorsPlans,consultations});
-  const doctorsDocuments=createDoctorsDocuments({env,physicianStore:createDoctorsLocalPhysician({sql}),persistence:createDocumentCache({sql,env}),listPatients:source.current,listActivePatients:doctorsRoster.currentVisible,nameVariants,diskRead:doctorsDiskRead,getPatientDates:(p,display)=>doctorsPlans.dates(p.id,p,display)});
+  const doctorsDocuments=createDoctorsDocuments({env,persistence:createDocumentCache({sql,env}),listPatients:source.current,listActivePatients:doctorsRoster.currentVisible,nameVariants,diskRead:doctorsDiskRead,getPatientDates:(p,display)=>doctorsPlans.dates(p.id,p,display)});
   const parentDeletion=createParentDeletionService({sql,currentChildMode:true,doctorsRoster,
     enabled:env.MEDSI_NEXT_DELETION_ENABLED==='1',
     removeMedia:async key=>{

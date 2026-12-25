@@ -322,6 +322,8 @@ button.patient-document-row:hover {background:#f1f8f8;border-radius:9px}
 .patient-document-doctor-edit {flex:none;width:38px;height:38px}
 .patient-document-doctor-edit svg {width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 .patient-document-doctor-status {font-size:11px;color:inherit;line-height:1.3}
+.patient-document-doctor-status[data-status="partial"],.patient-document-doctor-status[data-status="needsReview"],.patient-document-doctor-status[data-status="local"] {color:#925d28}
+[data-staff-theme="night"] .patient-document-doctor-status[data-status="partial"],[data-staff-theme="night"] .patient-document-doctor-status[data-status="needsReview"],[data-staff-theme="night"] .patient-document-doctor-status[data-status="local"] {color:#e5b878}
 .patient-treating-doctor-editor input {width:100%;box-sizing:border-box}
 .patient-treating-doctor-editor .patient-name-source {margin:0}
 .patient-treating-doctor-editor .patient-name-source:empty {display:none}

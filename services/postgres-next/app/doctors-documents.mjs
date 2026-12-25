@@ -269,12 +269,15 @@ function treatingDoctor(blocks,kind,{explicitOnly=false}={}){
   return explicit.size===1?[...explicit.values()][0]:explicit.size?null:generic.size===1?[...generic.values()][0]:null;
 }
 function clinicalDoctor(results){
-  // The final examination plan is authoritative; the ordinary examination
-  // plan is the only fallback. Signatures in clinical notes never assign
-  // the treating physician shown in the roster.
-  for(const type of ['final','plan']){
+  // The actual examination plan is the stated source of truth. A final
+  // plan is a fallback; a Word document may have been signed by someone
+  // other than the treating physician, so accept only explicit labels there.
+  for(const type of ['plan','final','intake','round']){
     const result=results.find(r=>r.metadata.type===type);
-    if(result?.doc.doctor)return result.doc.doctor;
+    if(!result)continue;
+    const doctor=['intake','round'].includes(type)
+      ?treatingDoctor(result.doc.blocks,type,{explicitOnly:true}):result.doc.doctor;
+    if(doctor)return doctor;
   }
   return null;
 }
@@ -317,7 +320,7 @@ export function verifyMedicalDocument({bytes,file,kind,patient,patients,matcher,
   if(kind!=='orders'&&dates.some(d=>!within(d,admission,end)))return null;
   return {blocks,date:dates.find(d=>within(d,admission,end)),doctor:treatingDoctor(blocks,kind),extension,dateKind:kind==='orders'?'period':'document'};
 }
-export function createDoctorsDocuments({env,listPatients,listActivePatients=listPatients,nameVariants,diskRead,getPatientDates,disk,persistence=null,physicianStore=null,now=Date.now}){
+export function createDoctorsDocuments({env,listPatients,listActivePatients=listPatients,nameVariants,diskRead,getPatientDates,disk,persistence=null,now=Date.now}){
   const root=env.DOCTORS_DISK_ROOT,source=validDiskRoot(root)&&(disk||(env.DOCTORS_DISK_TOKEN?createDoctorsDisk(env.DOCTORS_DISK_TOKEN):null));
   // Clinical content stays in a bounded process cache and optional encrypted
   // disposable PostgreSQL snapshots. Only background work reads Disk.
@@ -519,19 +522,12 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     const current=await accessFor(patientId,access);
     if(!current){forget(patientId);return empty('missing');}
     const saved=cache.get(patientId);
-    const manual=await physicianStore?.read(current.patient);
     if(readable(saved,current)){
       if(saved.refreshAt<=now())queue(patientId);
-      return {...roundView(saved,current),...manual};
+      return roundView(saved,current);
     }
     forget(patientId);queue(patientId);
-    return {...empty('loading'),...manual};
-  }
-  async function savePhysician(patientId,value,access){
-    if(!physicianStore)return {ok:false,status:503,message:'Редактирование временно недоступно.'};
-    const current=await accessFor(patientId,access);
-    if(!current)return {ok:false,status:404,message:'Пациент больше не в списке.'};
-    return physicianStore.save(current.patient,value);
+    return empty('loading');
   }
   async function read(patientId,documentId,access){
     if(typeof documentId!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(documentId))return null;
@@ -573,5 +569,5 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
   }
   function start(){if(!enabled||!stopped)return;stopped=false;void hydrate();timer=setTimeout(cycle,100);timer.unref?.();}
   function stop(){stopped=true;if(timer)clearTimeout(timer);timer=null;}
-  return {enabled,list,read,refreshAll,start,stop,physicianEditable:Boolean(physicianStore),savePhysician};
+  return {enabled,list,read,refreshAll,start,stop};
 }

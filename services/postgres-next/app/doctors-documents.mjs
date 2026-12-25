@@ -1,0 +1,346 @@
+import {createHmac} from 'node:crypto';
+import {posix} from 'node:path';
+import AdmZip from 'adm-zip';
+import {DOMParser} from '@xmldom/xmldom';
+import {createDoctorsDisk,validDiskRoot,directDiskChild,diskVersion,verifyDiskBytes,excludedPlanSegment} from './doctors-disk.mjs';
+import {readPlanClinicalSummary,validIsoDate} from './doctors-xlsx.mjs';
+import {hospitalizationFolderMonth} from './doctors-disk-read.mjs';
+import {createDoctorNameMatcher,patientNameOptions,folderSurnameOptions} from './doctors-names.mjs';
+
+export const DOCUMENT_TYPES=Object.freeze([
+  ['intake','Первичный осмотр'],['orders','Лист назначений'],['plan','План обследования и лечения'],
+  ['final','Итоговый план'],['round','Обход профессора']
+]);
+const WORD='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const SHEET='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const REL='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const children=(el,tag)=>Array.from(el?.childNodes||[]).filter(n=>n.nodeType===1&&(!tag||n.localName===tag));
+const descendants=(el,tag,ns)=>Array.from(el?.getElementsByTagNameNS(ns,tag)||[]);
+const field=(el,key)=>el?.getAttributeNS(WORD,key)||el?.getAttribute('w:'+key)||'';
+const MAX_FILES=24;
+const MAX_TEXT=350_000;
+const docError=()=>Error('Unsupported medical document');
+const kindOf=name=>{
+  if(/план/iu.test(name)&&/итог/iu.test(name))return 'final';
+  if(/план/iu.test(name)&&(/\.xlsx$/iu.test(name)||/обслед|лечен|предв|^план[ ._]/iu.test(name)))return 'plan';
+  if(/лист.*назначен|назначен.*лист/iu.test(name))return 'orders';
+  if(/первичн.*осмотр|осмотр.*первичн/iu.test(name))return 'intake';
+  if(/обход.*проф|проф.*обход/iu.test(name))return 'round';
+  return null;
+};
+function safeZip(bytes){
+  if(!Buffer.isBuffer(bytes)||bytes.length>16*1024*1024)throw docError();
+  const zip=new AdmZip(bytes),entries=zip.getEntries();
+  if(entries.length>1500||entries.reduce((n,e)=>n+e.header.size,0)>40*1024*1024)throw docError();
+  return zip;
+}
+function xml(zip,path){
+  const entry=zip.getEntry(path);
+  if(!entry||entry.header.size>12*1024*1024)throw docError();
+  const raw=entry.getData().toString('utf8');
+  if(/<!DOCTYPE|<!ENTITY/i.test(raw))throw docError();
+  const doc=new DOMParser({onError:()=>{throw docError();}}).parseFromString(raw,'application/xml');
+  if(!doc.documentElement||doc.getElementsByTagName('parsererror').length)throw docError();
+  return doc;
+}
+function paragraph(el){
+  let text='';
+  // Preserve current document text, line breaks and tabs, not deleted revisions.
+  function visit(n){
+    for(const c of children(n)){
+      if(['del','moveFrom','instrText','drawing','pict','object'].includes(c.localName))continue;
+      if(c.namespaceURI===WORD&&c.localName==='t')text+=c.textContent;
+      else if(c.namespaceURI===WORD&&c.localName==='tab')text+='\t';
+      else if(c.namespaceURI===WORD&&['br','cr'].includes(c.localName))text+='\n';
+      else visit(c);
+    }
+  }
+  visit(el);
+  const props=children(el,'pPr')[0],style=field(children(props,'pStyle')[0],'val');
+  const boldRuns=children(el,'r').filter(r=>descendants(r,'t',WORD).some(t=>t.textContent.trim()));
+  const isBold=r=>children(children(r,'rPr')[0],'b').some(b=>!['0','false','off'].includes(field(b,'val')));
+  const allBold=boldRuns.length&&boldRuns.every(isBold);
+  let prefix='';
+  for(const run of boldRuns){if(!isBold(run))break;prefix+=descendants(run,'t',WORD).map(n=>n.textContent).join('');}
+  const headingPrefix=(!allBold&&prefix.trim().length>2&&prefix.length<140&&text.startsWith(prefix)&&/[.:]\s*$/.test(prefix))?prefix:null;
+  return {kind:'paragraph',text,heading:/heading|заголовок|title/iu.test(style)||Boolean(allBold&&text.length<140),...(headingPrefix?{headingPrefix}:{})};
+}
+function docxTable(el){
+  const rows=[],active=new Map();
+  for(const tr of children(el,'tr')){
+    let column=0;
+    const row=[],next=new Map();
+    for(const tc of children(tr,'tc')){
+      const props=children(tc,'tcPr')[0],span=Math.max(1,Math.min(128,Number(field(children(props,'gridSpan')[0],'val'))||1));
+      const vm=children(props,'vMerge')[0],value=children(tc).filter(x=>x.localName==='p').map(p=>paragraph(p).text).join('\n');
+      if(children(tc,'tbl').length)throw docError(); // never silently omit a nested clinical table
+      const previous=active.get(column);
+      if(vm&&field(vm,'val')!=='restart'&&previous&&!value.trim()&&previous.colSpan===span){previous.rowSpan++;next.set(column,previous);}
+      else{const cell={text:value,colSpan:span,rowSpan:1};row.push(cell);if(vm)next.set(column,cell);}
+      column+=span;
+      if(column>128)throw docError();
+    }
+    active.clear();for(const [k,v] of next)active.set(k,v);
+    rows.push(row);
+    if(rows.length>1500)throw docError();
+  }
+  return {kind:'table',rows};
+}
+function wordDocument(zip){
+  const body=descendants(xml(zip,'word/document.xml'),'body',WORD)[0];
+  if(!body)throw docError();
+  const blocks=[];
+  for(const node of children(body)){
+    if(node.namespaceURI!==WORD)continue;
+    if(node.localName==='p'){const block=paragraph(node);if(block.text.trim())blocks.push(block);}
+    else if(node.localName==='tbl')blocks.push(docxTable(node));
+    // Word content controls may contain clinically meaningful text.
+    else if(node.localName==='sdt'){
+      for(const content of children(node,'sdtContent'))for(const item of children(content)){
+        if(item.localName==='p'){const block=paragraph(item);if(block.text.trim())blocks.push(block);}
+        else if(item.localName==='tbl')blocks.push(docxTable(item));
+      }
+    }
+  }
+  if(descendants(body,'drawing',WORD).length||descendants(body,'pict',WORD).length)blocks.push({kind:'notice',text:'Графические элементы документа доступны в оригинале.'});
+  return blocks;
+}
+function coordinate(ref){const m=/^([A-Z]{1,3})([1-9]\d*)$/.exec(ref||'');if(!m)return null;return [Number(m[2]),[...m[1]].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0)];}
+function sheetBlocks(zip){
+  const workbook=xml(zip,'xl/workbook.xml'),rels=xml(zip,'xl/_rels/workbook.xml.rels');
+  const links=new Map(Array.from(rels.documentElement.childNodes).filter(n=>n.nodeType===1&&n.getAttribute('TargetMode')!=='External').map(n=>[n.getAttribute('Id'),n.getAttribute('Target')]));
+  const strings=zip.getEntry('xl/sharedStrings.xml')?descendants(xml(zip,'xl/sharedStrings.xml'),'si',SHEET).map(si=>descendants(si,'t',SHEET).map(n=>n.textContent).join('')):[];
+  let styles=[],formats=new Map();
+  if(zip.getEntry('xl/styles.xml')){
+    const root=xml(zip,'xl/styles.xml');
+    styles=children(descendants(root,'cellXfs',SHEET)[0],'xf').map(n=>Number(n.getAttribute('numFmtId')));
+    formats=new Map(descendants(root,'numFmt',SHEET).map(n=>[Number(n.getAttribute('numFmtId')),n.getAttribute('formatCode')]));
+  }
+  const epoch1904=['1','true'].includes(descendants(workbook,'workbookPr',SHEET)[0]?.getAttribute('date1904'));
+  const out=[],sheets=descendants(workbook,'sheet',SHEET);
+  if(sheets.length>12)throw docError();
+  for(const sheet of sheets){
+    // Hidden worksheet data is not part of the visible original document.
+    if(sheet.getAttribute('state')&&sheet.getAttribute('state')!=='visible')continue;
+    const target=links.get(sheet.getAttributeNS(REL,'id'));
+    if(!target)throw docError();
+    const path=target.startsWith('/')?target.slice(1):posix.normalize(posix.join('xl',target));
+    if(!/^xl\/worksheets\/[^/]+\.xml$/.test(path))throw docError();
+    const data=xml(zip,path),cells=new Map(),merge=new Map(),covered=new Set();
+    let maxRow=0,maxCol=0;
+    const hiddenRows=new Set(descendants(data,'row',SHEET).filter(n=>['1','true'].includes(n.getAttribute('hidden'))).map(n=>Number(n.getAttribute('r'))));
+    const hiddenCols=descendants(data,'col',SHEET).filter(n=>['1','true'].includes(n.getAttribute('hidden'))).map(n=>[Number(n.getAttribute('min')),Number(n.getAttribute('max'))]);
+    for(const c of descendants(data,'c',SHEET)){
+      const rc=coordinate(c.getAttribute('r'));if(!rc)continue;
+      const [r,col]=rc;if(hiddenRows.has(r)||hiddenCols.some(([a,b])=>col>=a&&col<=b))continue;
+      const t=c.getAttribute('t'),raw=descendants(c,'v',SHEET)[0]?.textContent??'';
+      let value=t==='s'?strings[Number(raw)]??'':t==='inlineStr'?descendants(c,'t',SHEET).map(n=>n.textContent).join(''):raw;
+      const formula=descendants(c,'f',SHEET)[0];
+      if(formula&&raw==='')value='='+formula.textContent;
+      if(t==='b')value=raw==='1'?'TRUE':'FALSE';
+      const style=styles[Number(c.getAttribute('s')||0)],format=formats.get(style)||'';
+      if((!t||t==='n')&&raw!==''&&!formula&&/^\d+(?:\.\d+)?$/.test(raw)&&
+        ([14,15,16,17,22].includes(style)||/d{1,4}[^a-z]*m{1,4}[^a-z]*y{2,4}/iu.test(format))){
+        const date=new Date(Date.UTC(epoch1904?1904:1899,epoch1904?0:11,epoch1904?1:30)+Math.floor(Number(raw))*86400000);
+        if(Number.isFinite(+date))value=date.toISOString().slice(0,10).split('-').reverse().join('.');
+      }
+      if(!value)continue;
+      if(r>1500||col>128)throw docError();
+      maxRow=Math.max(maxRow,r);maxCol=Math.max(maxCol,col);cells.set(r+':'+col,value);
+    }
+    for(const m of descendants(data,'mergeCell',SHEET)){
+      const [a,b]=m.getAttribute('ref').split(':').map(coordinate);if(!a||!b)continue;
+      if(!cells.has(a.join(':')))continue;
+      if(b[0]>1500||b[1]>128)throw docError();
+      maxRow=Math.max(maxRow,b[0]);maxCol=Math.max(maxCol,b[1]);
+      merge.set(a.join(':'),[b[0]-a[0]+1,b[1]-a[1]+1]);
+      for(let r=a[0];r<=b[0];r++)for(let c=a[1];c<=b[1];c++)if(r!==a[0]||c!==a[1]){if(cells.has(r+':'+c))throw docError();covered.add(r+':'+c);}
+    }
+    if(maxRow*maxCol>35000)throw docError();
+    if(!maxRow)continue;
+    const rows=[];
+    for(let r=1;r<=maxRow;r++){
+      const row=[];
+      for(let c=1;c<=maxCol;c++){
+        const key=r+':'+c;if(covered.has(key))continue;
+        const [rowSpan,colSpan]=merge.get(key)||[1,1];
+        row.push({text:cells.get(key)||'',rowSpan,colSpan});
+      }
+      rows.push(row);
+    }
+    out.push({kind:'table',title:sheet.getAttribute('name'),rows});
+  }
+  return out;
+}
+export function readMedicalDocument(bytes,extension){
+  const zip=safeZip(bytes),blocks=extension==='docx'?wordDocument(zip):extension==='xlsx'?sheetBlocks(zip):[];
+  if(!blocks.length||JSON.stringify(blocks).length>MAX_TEXT)throw docError();
+  return blocks;
+}
+const entries=blocks=>blocks.flatMap(b=>b.kind==='paragraph'?[b.text]:b.kind==='table'?b.rows.flatMap(row=>row.map(c=>c.text)):[]).flatMap(text=>String(text).split('\n'));
+const normalizedName=value=>String(value||'').trim().match(/^([\p{L}-]+(?:[ \t]+[\p{L}-]+){1,2})/u)?.[1]||'';
+function namesFrom(lines){
+  const found=[];
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i].trim();
+    if(/^(?:ф\s*\.?\s*и\s*\.?\s*о\s*\.?|фио)\s+(?:врача|родителя|представителя|специалиста)\b/iu.test(line))continue;
+    const field=/^(?:ф\s*\.?\s*и\s*\.?\s*о\s*\.?|фамилия,?\s*имя,?\s*отчество)(?:\s+(?:пациента|реб[ёе]нка|больного))?\s*[:–—-]?\s*(.*)$/iu.exec(line);
+    const marked=/^пациент(?:ка)?\s*[:–—-]\s*(.*)$/iu.exec(line);
+    const capital=/^пациент(?:ка)?\s+([А-ЯЁ][а-яё-]+\s+[А-ЯЁ][а-яё-]+(?:\s+[А-ЯЁ][а-яё-]+)?)(?:[,.\s]|$)/u.exec(line);
+    const alone=/^пациент(?:ка)?$/iu.test(line);
+    const value=(field?.[1]||marked?.[1]||capital?.[1]||(field||marked||alone?lines[i+1]:null));
+    const name=normalizedName(value);if(name)found.push(name);
+  }
+  return [...new Set(found)];
+}
+const datesIn=text=>[...String(text).matchAll(/(?<!\d)(?:(\d{1,2})[./](\d{1,2})[./](\d{4})|(\d{4})-(\d{2})-(\d{2}))(?!\d)/gu)]
+ .map(m=>m[4]?[m[4],m[5],m[6]].join('-'):[m[3],m[2].padStart(2,'0'),m[1].padStart(2,'0')].join('-')).filter(validIsoDate);
+function wordDates(blocks,kind){
+  const found=[];
+  for(const b of blocks.slice(0,45)){
+    if(b.kind==='paragraph'){
+      const line=b.text.trim();
+      if(/^дата\s*(?:осмотра|обследования|обхода|консультации|посещения|проведения|поступления|:)/iu.test(line)&&!/^дата\s*рождения/iu.test(line))found.push(...datesIn(line));
+      if(/^(?:обход\s+профессора|первичный.*осмотр)/iu.test(line))found.push(...datesIn(line));
+      if(/^\d{1,2}[./]\d{1,2}[./]\d{4}(?:\s|$)/u.test(line))found.push(...datesIn(line));
+    }else if(kind==='orders'){
+      for(const row of b.rows.slice(0,5))if(row.some(c=>/препарат\s*[/\\]?\s*дата/iu.test(c.text)))found.push(...row.flatMap(c=>datesIn(c.text)));
+    }else{
+      for(const row of b.rows.slice(0,7))if(row.some(c=>/^дата\s*(?:осмотра|обхода|обследования|:)/iu.test(c.text)))found.push(...row.flatMap(c=>datesIn(c.text)));
+    }
+  }
+  return [...new Set(found)].sort();
+}
+function treatingDoctor(blocks,primary=false){
+  const values=entries(blocks).slice(0,90);
+  for(let i=0;i<values.length;i++){
+    const line=values[i].trim(),match=/^(лечащий\s+врач|врач)\s*:?\s*(.*)$/iu.exec(line);
+    if(!match||(!primary&&!/^лечащий/iu.test(match[1])))continue;
+    const candidate=(match[2]||values[i+1]||'').trim();
+    if(/^[\p{L}-]{2,}\s+[\p{L}.\-]{1,}/u.test(candidate)&&candidate.length<=100)return candidate;
+  }
+  return null;
+}
+function owner(name,patient,patients,matcher,folder){
+  const matches=patients.filter(p=>matcher.matchesOptions(name,[...patientNameOptions(p),...folderSurnameOptions(folder,patientNameOptions(p))]));
+  return matches.length===1&&matches[0].id===patient.id;
+}
+const within=(date,start,end)=>validIsoDate(date)&&date>=start&&date<=end;
+function endDate(admission,discharge){
+  if(validIsoDate(discharge)&&discharge>=admission)return discharge;
+  return new Date(Date.parse(admission)+90*86400000).toISOString().slice(0,10);
+}
+export function verifyMedicalDocument({bytes,file,kind,patient,patients,matcher,folder,admission,discharge}){
+  const extension=file.name.split('.').at(-1).toLowerCase();
+  if(!['docx','xlsx'].includes(extension)||!validIsoDate(admission))return null;
+  let blocks;
+  try{blocks=readMedicalDocument(bytes,extension);}catch{return null;}
+  if(extension==='xlsx'){
+    if(!['plan','final'].includes(kind))return null;
+    let summary;try{summary=readPlanClinicalSummary(bytes,{allowReversed:true});}catch{return null;}
+    if(summary.admission!==admission||!owner(summary.patient,patient,patients,matcher,folder))return null;
+    return {blocks,date:summary.admission,doctor:treatingDoctor(blocks),extension,dateKind:'admission'};
+  }
+  if(['plan','final'].includes(kind))return null;
+  const names=namesFrom(entries(blocks));
+  if(!names.length||!names.every(name=>owner(name,patient,patients,matcher,folder)))return null;
+  const dates=wordDates(blocks,kind),end=endDate(admission,discharge);
+  // Some professor notes contain only the patient's birth date, not the
+  // encounter date. Use two agreeing current-course file timestamps only
+  // for those notes, clearly label the displayed date as the FILE date.
+  if(!dates.length&&kind==='round'){
+    const created=String(file.created||'').slice(0,10),modified=String(file.modified||'').slice(0,10);
+    if(within(modified,admission,end)&&(within(created,admission,end)||hospitalizationFolderMonth(file.path)===admission.slice(0,7)))
+      return {blocks,date:modified,doctor:null,extension,dateKind:'file'};
+    return null;
+  }
+  if(!dates.length||!dates.some(d=>within(d,admission,end)))return null;
+  // A weekly sheet can extend past discharge, but a sheet wholly from an old
+  // course is never exposed. Other clinical notes must have a current date.
+  if(kind!=='orders'&&dates.some(d=>!within(d,admission,end)))return null;
+  return {blocks,date:dates.find(d=>within(d,admission,end)),doctor:kind==='intake'?treatingDoctor(blocks,true):null,extension,dateKind:kind==='orders'?'period':'document'};
+}
+export function createDoctorsDocuments({env,listPatients,nameVariants,diskRead,getPatientDates,disk,now=Date.now}){
+  const root=env.DOCTORS_DISK_ROOT,source=validDiskRoot(root)&&(disk||(env.DOCTORS_DISK_TOKEN?createDoctorsDisk(env.DOCTORS_DISK_TOKEN):null));
+  const cache=new Map(),secret=env.NEXT_SESSION_SECRET;
+  const enabled=Boolean(source&&secret);
+  function id(patient,file,version){return createHmac('sha256',secret).update(JSON.stringify([patient.id,patient.episode,file.path,version])).digest('base64url');}
+  async function context(patientId){
+    if(!enabled)return {status:'unavailable'};
+    if(typeof patientId!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(patientId))return {status:'missing'};
+    const patients=await listPatients({fresh:true}),patient=patients.find(p=>p.id===patientId&&p.registry);
+    if(!patient||!validIsoDate(patient.episode))return {status:'missing'};
+    const variants=await nameVariants?.list()||{items:[]},matcher=createDoctorNameMatcher(variants.items);
+    const plan=diskRead?.get(patient.id,patient.episode),clinical=await getPatientDates?.(patient);
+    const admission=validIsoDate(clinical?.admission)?clinical.admission:validIsoDate(plan?.planAdmission)?plan.planAdmission:patient.episode;
+    const discharge=clinical?.discharge||plan?.discharge||patient.registryDischarge;
+    const all=await source.list(root),options=patientNameOptions(patient);
+    const folders=all.filter(f=>f.type==='dir'&&directDiskChild(root,f)&&!excludedPlanSegment(f.name)&&matcher.matchesOptions(f.name,options));
+    const uniquelyOwned=folders.filter(f=>patients.filter(p=>matcher.matchesOptions(f.name,patientNameOptions(p))).length===1);
+    let folder=uniquelyOwned.length===1?uniquelyOwned[0]:null;
+    if(!folder&&plan?.writeReady&&plan.targets?.length){
+      const prefix=root==='disk:/'?root:root+'/';
+      const roots=new Set(plan.targets.map(t=>t.path.slice(prefix.length).split('/')[0]));
+      if(roots.size===1){const chosen=uniquelyOwned.filter(f=>roots.has(f.name));if(chosen.length===1)folder=chosen[0];}
+    }
+    if(!folder)return {status:folders.length?'ambiguous':'missing'};
+    return {status:'ready',patient,patients,matcher,admission,discharge,folder};
+  }
+  async function candidates(ctx){
+    const files=[],queue=[{path:ctx.folder.path,depth:0}],seen=new Set();
+    for(let j=0;j<queue.length;j++){
+      const {path,depth}=queue[j];if(seen.has(path))continue;seen.add(path);
+      if(queue.length>36)throw docError();
+      for(const f of await source.list(path)){
+        if(!directDiskChild(path,f)||excludedPlanSegment(f.name)||f.name.startsWith('~$'))continue;
+        if(f.type==='dir'&&depth<3&&!/архив|старые/iu.test(f.name)){const month=hospitalizationFolderMonth(f.path+'/file');if(!month||month===ctx.admission.slice(0,7))queue.push({path:f.path,depth:depth+1});}
+        else if(f.type==='file'&&kindOf(f.name))files.push({...f,kind:kindOf(f.name)});
+      }
+      if(files.length>MAX_FILES)throw docError();
+    }
+    return files;
+  }
+  async function inspect(ctx,file){
+    const version=diskVersion(file);if(!version)return null;
+    const bytes=await source.download(file.path);
+    if(diskVersion(await source.stat(file.path))!==version||!verifyDiskBytes(bytes,version))return null;
+    const doc=verifyMedicalDocument({bytes,file,kind:file.kind,...ctx,folder:ctx.folder.name});
+    if(!doc)return null;
+    return {file,version,doc,metadata:{id:id(ctx.patient,file,version),type:file.kind,date:doc.date,extension:doc.extension,dateKind:doc.dateKind}};
+  }
+  async function list(patientId){
+    cache.delete(patientId);
+    const ctx=await context(patientId);
+    if(ctx.status!=='ready')return {status:ctx.status,documents:[],types:DOCUMENT_TYPES,doctor:null};
+    const files=await candidates(ctx),results=[];
+    for(let i=0;i<files.length;i+=3){
+      const group=await Promise.all(files.slice(i,i+3).map(async f=>{try{return await inspect(ctx,f);}catch{return null;}}));
+      results.push(...group.filter(Boolean));
+    }
+    results.sort((a,b)=>b.doc.date.localeCompare(a.doc.date)||(Date.parse(b.file.modified)||0)-(Date.parse(a.file.modified)||0));
+    // Keep only verified metadata in a short-lived process cache, not clinical text.
+    for(const [key,item] of cache)if(item.expires<now())cache.delete(key);
+    if(cache.size>=100)cache.clear();
+    cache.set(patientId,{expires:now()+120000,episode:ctx.patient.episode,admission:ctx.admission,files:results.map(({file,metadata})=>({file,metadata}))});
+    const byType=DOCUMENT_TYPES.map(([type,label])=>{
+      const documents=results.filter(x=>x.metadata.type===type).map(x=>x.metadata);
+      const unverified=files.filter(f=>f.kind===type).length>documents.length;
+      return {type,label,documents,status:documents.length?'available':unverified?'unverified':'missing'};
+    });
+    const doctor=results.find(r=>r.metadata.type==='final'&&r.doc.doctor)?.doc.doctor||results.find(r=>r.metadata.type==='intake'&&r.doc.doctor)?.doc.doctor||results.find(r=>r.metadata.type==='plan'&&r.doc.doctor)?.doc.doctor||null;
+    return {status:'ready',types:byType,doctor};
+  }
+  async function read(patientId,documentId){
+    if(typeof documentId!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(documentId))return null;
+    let saved=cache.get(patientId);
+    if(!saved||saved.expires<now()){await list(patientId);saved=cache.get(patientId);}
+    if(!saved)return null;
+    const match=saved.files.find(f=>f.metadata.id===documentId);if(!match)return null;
+    const ctx=await context(patientId);
+    if(ctx.status!=='ready'||ctx.patient.episode!==saved.episode||ctx.admission!==saved.admission||!match.file.path.startsWith(ctx.folder.path+'/'))return null;
+    const verified=await inspect(ctx,match.file);if(!verified||verified.metadata.id!==documentId)return null;
+    return {...verified.metadata,blocks:verified.doc.blocks,doctor:verified.doc.doctor,
+      originalUrl:'https://disk.yandex.ru/client/disk/'+match.file.path.slice(6).split('/').slice(0,-1).map(encodeURIComponent).join('/')+'%7Cselect/disk/'+match.file.path.slice(6).split('/').map(encodeURIComponent).join('/')};
+  }
+  return {enabled,list,read};
+}

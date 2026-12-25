@@ -32,6 +32,7 @@ import {createGreenwoodSource} from './doctors-greenwood.mjs';
 import {createPsychologyConsultations} from './psychology-consultations.mjs';
 import {createDoctorsLocalDates} from './doctors-local-dates.mjs';
 import {createDoctorsDiskRead} from './doctors-disk-read.mjs';
+import {createDoctorsDocuments} from './doctors-documents.mjs';
 import {createGroupTherapySchedule} from './group-therapy-schedule.mjs';
 import {createWardCalendar} from './ward-calendar.mjs';
 import {prepareDoctorWriteGeneration} from './doctors-write-generation.mjs';
@@ -169,6 +170,7 @@ export function createNextServices({sql,env=process.env,team=null}) {
   const groupTherapy=createGroupTherapySchedule({sql,env});
   const wardCalendar=createWardCalendar(sql,{groupTherapy});
   const doctorsPlans=createDoctorsLocalDates({sql,greenwood,listPatients:source.current,diskRead:doctorsDiskRead});
+  const doctorsDocuments=createDoctorsDocuments({env,listPatients:source.current,nameVariants,diskRead:doctorsDiskRead,getPatientDates:p=>doctorsPlans.dates(p.id,p)});
   const consultations=createPsychologyConsultations(env);
   const doctorsRoster=createDoctorsRoster(sql,env,{greenwood,plans:doctorsPlans,consultations});
   const parentDeletion=createParentDeletionService({sql,currentChildMode:true,doctorsRoster,
@@ -188,7 +190,7 @@ export function createNextServices({sql,env=process.env,team=null}) {
   const dbHealth=async()=>{await sql`SELECT 1 AS connected`;};
   const dbSchemaHealth=()=>checkCurrentChildSchema(sql);
   return {sessions,reportReader,reports,chatOperations,chatStore,dashboard,roster,
-    nameVariants,reportEdits,reportHistoryReview,push,parentRegistration,parentAccess,parentDirectory,parentDeletion,passkeys,dbHealth,dbSchemaHealth,media,sql,storage,doctorsDiskRead,doctorsPlans,doctorsRoster,groupTherapy,wardCalendar,consultations};
+    nameVariants,reportEdits,reportHistoryReview,push,parentRegistration,parentAccess,parentDirectory,parentDeletion,passkeys,dbHealth,dbSchemaHealth,media,sql,storage,doctorsDiskRead,doctorsDocuments,doctorsPlans,doctorsRoster,groupTherapy,wardCalendar,consultations};
 }
 
 // Fail closed. Deployments must never replay dormant push queues merely

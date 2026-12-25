@@ -267,3 +267,53 @@ test('document access uses one lightweight query against a cached roster and ref
  hidden=true;assert.equal(await roster.documentAccess(target),null);assert.equal(queries,2);
  rows=[];assert.equal(await roster.documentAccess(target),null);assert.equal(queries,2);
 });
+
+function clinicalPlan(physicianRows){
+ const zip=new AdmZip(),ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+ zip.addFile('xl/workbook.xml',Buffer.from('<workbook xmlns="'+ns+'" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="ДЕТСКИЙ СТАЦИОНАР" r:id="rId1"/></sheets></workbook>'));
+ zip.addFile('xl/_rels/workbook.xml.rels',Buffer.from('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>'));
+ const rows=[['Ф.И.О. пациента',name],['Период пребывания в стационаре','14.02.2035 - 28.02.2035'],...Array.from({length:110},()=>['Синтетическая услуга']),...physicianRows];
+ const sheet=rows.map((row,i)=>'<row r="'+(i+1)+'">'+row.map((v,j)=>'<c r="'+String.fromCharCode(65+j)+(i+1)+'" t="inlineStr"><is><t>'+v+'</t></is></c>').join('')+'</row>').join('');
+ zip.addFile('xl/worksheets/sheet1.xml',Buffer.from('<worksheet xmlns="'+ns+'"><sheetData>'+sheet+'</sheetData></worksheet>'));
+ return zip.toBuffer();
+}
+
+test('current plan and final recognize generic physician labels, initials, split cells and late footer; explicit label wins',()=>{
+ const ctx={kind:'plan',patient,patients:[patient],matcher:createDoctorNameMatcher([]),folder:name,admission:patient.episode,discharge:patient.registryDischarge,file:{name:'План.xlsx'}};
+ for(const row of [['ВРАЧ Примеров А.Г.'],['ВРАЧ:','Примеров А. Г.'],['ВРАЧ','Примеров','А.Г.'],['Врач: Примеров Артём Григорьевич']]){
+  const expected=row.join(' ').replace(/^ВРАЧ:?\s*/iu,'');
+  const bytes=clinicalPlan([row]);
+  assert.equal(verifyMedicalDocument({...ctx,bytes}).doctor,expected);
+  assert.equal(verifyMedicalDocument({...ctx,kind:'final',bytes}).doctor,expected);
+ }
+ const explicit=clinicalPlan([['ВРАЧ Другов В.В.'],['Лечащий врач','Примеров А.Г.']]);
+ assert.equal(verifyMedicalDocument({...ctx,bytes:explicit}).doctor,'Примеров А.Г.');
+ const misleading=clinicalPlan([['Врач психиатр'],['Врач-невролог','Примеров А.Г.'],['Врач:',''],['Пациент','Другов П.П.'],['ВРАЧ','Профессор Другов В.В.']]);
+ assert.equal(verifyMedicalDocument({...ctx,bytes:misleading}).doctor,null);
+ const ambiguous=clinicalPlan([['ВРАЧ Примеров А.Г.'],['ВРАЧ Другов В.В.']]);
+ assert.equal(verifyMedicalDocument({...ctx,bytes:ambiguous}).doctor,null);
+ const round=book(p('Обход профессора')+p('Пациент: '+name)+p('Дата обхода: 20.02.2035')+p('Врач: Другов В.В.')+p('Лечащий врач: Примеров А.Г.'));
+ assert.equal(verifyMedicalDocument({...ctx,kind:'round',file:{name:'Обход профессора.docx'},bytes:round}).doctor,'Примеров А.Г.');
+ const genericRound=book(p('Обход профессора')+p('Пациент: '+name)+p('Дата обхода: 20.02.2035')+p('Врач: Другов В.В.'));
+ assert.equal(verifyMedicalDocument({...ctx,kind:'round',file:{name:'Обход профессора.docx'},bytes:genericRound}).doctor,null);
+});
+
+test('legacy cached physician values are recovered from verified blocks on restart without Disk access; final > intake > plan > round',async()=>{
+ const planPath=folder+'/План.xlsx',finalPath=folder+'/Итоговый план.xlsx',intakePath=folder+'/Первичный осмотр.docx',roundPath=folder+'/Обход профессора.docx';
+ const records=new Map([[planPath,clinicalPlan([['ВРАЧ Примеров А.Г.']])],[finalPath,clinicalPlan([['ВРАЧ Другов В.В.']])],[intakePath,note()],[roundPath,book(p('Обход профессора')+p('Пациент: '+name)+p('Дата обхода: 20.02.2035')+p('Лечащий врач: Четвертов А.Б.'))]]);
+ let unavailable=false,calls=0;const saved=new Map();
+ const disk={list:async p=>{calls++;if(unavailable)throw Error('offline');return p===root?[{type:'dir',name,path:folder}]:[...records].map(([path,bytes])=>file(path,bytes));},stat:async p=>file(p,records.get(p)),download:async p=>records.get(p)};
+ const persistence={load:async()=>[...saved],save:async(k,v)=>saved.set(k,structuredClone(v)),prune:async()=>{}};
+ const options={env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic-secret'},listPatients:async()=>[patient],disk,persistence};
+ const first=createDoctorsDocuments(options);await first.refreshAll();
+ assert.equal((await first.list(id)).doctor,'Другов В.В.');
+ // Simulate older cache built before plan physician recognition.
+ const old=saved.get(id);old.view.doctor=null;for(const r of old.results)r.doc.doctor=null;
+ unavailable=true;const second=createDoctorsDocuments(options);second.start();await new Promise(r=>setImmediate(r));second.stop();
+ const count=calls;const inventory=await second.list(id);assert.equal(inventory.doctor,'Другов В.В.');
+ const docId=inventory.types.find(x=>x.type==='final').documents[0].id;
+ assert.equal((await second.read(id,docId)).doctor,'Другов В.В.');assert.equal(calls,count);
+ unavailable=false;records.delete(finalPath);await first.refreshAll();assert.equal((await first.list(id)).doctor,'Тестовый врач');
+ records.delete(intakePath);await first.refreshAll();assert.equal((await first.list(id)).doctor,'Примеров А.Г.');
+ records.delete(planPath);await first.refreshAll();assert.equal((await first.list(id)).doctor,'Четвертов А.Б.');
+});

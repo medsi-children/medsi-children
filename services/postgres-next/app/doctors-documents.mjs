@@ -222,16 +222,44 @@ function wordDates(blocks,kind){
   }
   return [...new Set(found)].sort();
 }
-function treatingDoctor(blocks,primary=false){
-  const values=entries(blocks).slice(0,90);
-  for(let i=0;i<values.length;i++){
-    const line=values[i].trim(),match=/^(лечащий\s+врач|врач)\s*:?\s*(.*)$/iu.exec(line);
-    if(!match||(!primary&&!/^лечащий/iu.test(match[1])))continue;
-    const candidate=(match[2]||values[i+1]||'').trim();
-    if(/^[\p{L}-]{2,}\s+[\p{L}.\-]{1,}/u.test(candidate)&&candidate.length<=100)return candidate;
+function treatingDoctor(blocks,kind){
+  if(!['intake','plan','final','round'].includes(kind))return null;
+  const plan=['plan','final'].includes(kind);
+  const sheets=plan?blocks.filter(b=>b.kind==='table'&&/^детский\s+стационар$/iu.test(b.title?.trim()||'')):[];
+  // The standard plan sheet is authoritative; otherwise use the sole visible
+  // sheet with the explicit patient identity field, not unrelated worksheets.
+  const relevant=plan?(sheets.length?sheets:blocks.filter(b=>b.kind==='table'&&b.rows.some(row=>row.some(c=>/^(?:ф\.?\s*и\.?\s*о\.?\s*(?:пациента|реб[её]нка)?|фамилия,?\s*имя,?\s*отчество(?: пациента)?)(?:\s*[,;]\s*возраст)?\s*:?$/iu.test(c.text.trim()))))):blocks;
+  if(plan&&relevant.length!==1)return null;
+  const explicit=new Map(),generic=new Map();
+  const lines=text=>String(text).split('\n').map(s=>s.trim()).filter(Boolean);
+  const name=value=>{
+    const candidate=String(value||'').trim().replace(/\s+/gu,' ');
+    if(candidate.length>100||/^(?:врач|профессор|невролог|психолог|психиатр|педиатр|консультант|специалист|заведующ\p{L}*|лечащ\p{L}*|пациент\p{L}*)(?=$|\s|[-–—])/iu.test(candidate))return null;
+    if(!/^[\p{L}-]{2,}\s+(?:(?:\p{L}\s*\.\s*){1,2}|[\p{L}-]{2,}(?:\s+[\p{L}-]{2,})?)$/u.test(candidate))return null;
+    return candidate;
+  };
+  function scan(row){
+    for(let i=0;i<row.length;i++){
+      const match=/^(лечащий\s+врач|врач)(?=$|[\s:：–—])\s*[:：–—]?\s*(.*)$/iu.exec(row[i]);
+      if(!match)continue;
+      const labelled=/^лечащий/iu.test(match[1]);
+      if(!labelled&&kind==='round')continue;
+      const raw=match[2]||row[i+1]||'';
+      const candidate=name(raw)||(/^[\p{L}-]{2,}$/u.test(raw)&&row[i+(match[2]?1:2)]?name(raw+' '+row[i+(match[2]?1:2)]):null);
+      if(candidate){const group=labelled?explicit:generic,key=candidate.toLocaleLowerCase('ru').replace(/\.\s*/gu,'.');if(!group.has(key))group.set(key,candidate);}
+    }
   }
-  return null;
+  let paragraphs=[];
+  const flush=()=>{scan(paragraphs);paragraphs=[];};
+  for(const block of relevant){
+    if(block.kind==='paragraph')paragraphs.push(...lines(block.text));
+    else{flush();if(block.kind==='table')for(const row of block.rows)scan(row.flatMap(c=>lines(c.text).length?lines(c.text):['']));}
+  }
+  flush();
+  // A conflicting label is not a reliable attribution.
+  return explicit.size===1?[...explicit.values()][0]:explicit.size?null:generic.size===1?[...generic.values()][0]:null;
 }
+const clinicalDoctor=results=>['final','intake','plan','round'].map(type=>results.find(r=>r.metadata.type===type&&r.doc.doctor)?.doc.doctor).find(Boolean)||null;
 function owner(name,patient,patients,matcher,folder){
   const matches=patients.filter(p=>matcher.matchesOptions(name,[...patientNameOptions(p),...folderSurnameOptions(folder,patientNameOptions(p))]));
   return matches.length===1&&matches[0].id===patient.id;
@@ -250,7 +278,7 @@ export function verifyMedicalDocument({bytes,file,kind,patient,patients,matcher,
     if(!['plan','final'].includes(kind))return null;
     let summary;try{summary=readPlanClinicalSummary(bytes,{allowReversed:true});}catch{return null;}
     if(summary.admission!==admission||!owner(summary.patient,patient,patients,matcher,folder))return null;
-    return {blocks,date:summary.admission,doctor:treatingDoctor(blocks),extension,dateKind:'admission'};
+    return {blocks,date:summary.admission,doctor:treatingDoctor(blocks,kind),extension,dateKind:'admission'};
   }
   if(['plan','final'].includes(kind))return null;
   const names=namesFrom(entries(blocks));
@@ -262,14 +290,14 @@ export function verifyMedicalDocument({bytes,file,kind,patient,patients,matcher,
   if(!dates.length&&['round','intake'].includes(kind)){
     const created=String(file.created||'').slice(0,10),modified=String(file.modified||'').slice(0,10);
     if(within(modified,admission,end)&&(within(created,admission,end)||hospitalizationFolderMonth(file.path)===admission.slice(0,7)))
-      return {blocks,date:modified,doctor:kind==='intake'?treatingDoctor(blocks,true):null,extension,dateKind:'file'};
+      return {blocks,date:modified,doctor:treatingDoctor(blocks,kind),extension,dateKind:'file'};
     return null;
   }
   if(!dates.length||!dates.some(d=>within(d,admission,end)))return null;
   // A weekly sheet can extend past discharge, but a sheet wholly from an old
   // course is never exposed. Other clinical notes must have a current date.
   if(kind!=='orders'&&dates.some(d=>!within(d,admission,end)))return null;
-  return {blocks,date:dates.find(d=>within(d,admission,end)),doctor:kind==='intake'?treatingDoctor(blocks,true):null,extension,dateKind:kind==='orders'?'period':'document'};
+  return {blocks,date:dates.find(d=>within(d,admission,end)),doctor:treatingDoctor(blocks,kind),extension,dateKind:kind==='orders'?'period':'document'};
 }
 export function createDoctorsDocuments({env,listPatients,listActivePatients=listPatients,nameVariants,diskRead,getPatientDates,disk,persistence=null,now=Date.now}){
   const root=env.DOCTORS_DISK_ROOT,source=validDiskRoot(root)&&(disk||(env.DOCTORS_DISK_TOKEN?createDoctorsDisk(env.DOCTORS_DISK_TOKEN):null));
@@ -289,6 +317,12 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
   function forget(key){const old=cache.get(key);if(old){cacheBytes-=old.size;cache.delete(key);}}
   function store(key,entry){
     forget(key);
+    // Re-derive names from already verified content, including durable cache
+    // snapshots saved by an older parser; no Yandex Disk I/O is needed.
+    if(entry.view.status==='ready'){
+      for(const result of entry.results)result.doc.doctor=treatingDoctor(result.doc.blocks,result.metadata.type);
+      entry.view.doctor=clinicalDoctor(entry.results);
+    }
     entry.size=Buffer.byteLength(JSON.stringify(entry.results));
     if(entry.size>maxBytes)return;
     for(const [k,v] of cache)if(v.expires<=now())forget(k);
@@ -410,7 +444,7 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
         const unverified=files.filter(f=>f.kind===type).length>documents.length;
         return {type,label,documents,status:documents.length?'available':files.some(f=>f.kind===type&&failed.has(f.path))?'unavailable':unverified?'unverified':'missing'};
       });
-      const doctor=results.find(r=>r.metadata.type==='final'&&r.doc.doctor)?.doc.doctor||results.find(r=>r.metadata.type==='intake'&&r.doc.doctor)?.doc.doctor||results.find(r=>r.metadata.type==='plan'&&r.doc.doctor)?.doc.doctor||null;
+      const doctor=clinicalDoctor(results);
       const syncedAt=now(),view={status:'ready',types,doctor,syncedAt:new Date(syncedAt).toISOString()};
       // Never retain an oversized snapshot in the bounded process cache.
       await publish(key,{view,results,identity:ctx.identity,signature:ctx.signature,folder:resolved.folder.path,expires:syncedAt+maxAge,refreshAt:syncedAt+(failed.size?Math.min(interval,30000):interval),syncedAt});

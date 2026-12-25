@@ -112,10 +112,34 @@ test('diagnostics default to one and zero is not blank; original codes are short
  const items=matchConsultations([{id:'synthetic',childName:'Условный Пациент',episode:'2026-12-09'}],rows).get('synthetic').sessions[0].items;
  assert.deepEqual(items.map(i=>[i.label,i.planned,i.done,i.remaining]),[['ППИ',1,0,1],['ПХИ',1,null,null]]);
 });
-test('Tatarinova shows completed only, including explicitly numbered courses and diagnoses',()=>{
- const rows=parseConsultationRows([header,['ДЕКАБРЬ 2026'],['Условный Пациент','','09.12-25.12','СОПР-7','3','План: 6 занятий'],['Условный Пациент','','09.12-25.12','ИНДИВ ЗАНЯТИЕ','0'],['Условный Пациент','','09.12-25.12','ОСР','1']], 'Екатерина Татаринова');
+test('Tatarinova uses its dedicated plan column while service and completed counts stay independent',()=>{
+ const rows=parseConsultationRows([[...header,'ДОП ИНФА/\nПЛАН'],['ДЕКАБРЬ 2026'],
+  ['Условный Пациент','','09.12-25.12','ИНДИВ ЗАНЯТИЕ','4','3*2'],
+  ['Условный Пациент','','09.12-25.12','СЕМЕЙКА','1','семейка 5'],
+  ['Условный Пациент','','09.12-25.12','КПТ','3',3],
+  ['Условный Пациент','','09.12-25.12','ОСР','1',''],
+  ['Условный Пациент','','09.12-25.12','СОПР-7','2','План: 6 занятий'],
+  ['Условный Пациент','','09.12-25.12','ППР','0','оплачено 5'],
+  ['Условный Пациент','','09.12-25.12','ПХИ','','2'],
+  ['Условный Пациент','','09.12-25.12','ППИ','3','2']], 'Екатерина Татаринова');
  const items=matchConsultations([{id:'synthetic',childName:'Условный Пациент',episode:'2026-12-09'}],rows).get('synthetic').sessions[0].items;
- assert.deepEqual(items.map(i=>[i.label,i.planned,i.done,i.remaining,i.needsReview]),[['СОПР',null,3,null,false],['ИК',null,0,null,false],['ОСР',null,1,null,false]]);
+ assert.deepEqual(items.map(i=>[i.label,i.planned,i.done,i.remaining,i.needsReview]),[
+  ['ИК',6,4,2,false],['Семейная консультация',5,1,4,false],['КПТ',3,3,0,false],
+  ['ОСР',null,1,null,false],['СОПР',6,2,4,false],['ППР',null,0,null,false],
+  ['ПХИ',2,null,null,false],['ППИ',2,3,null,true]
+ ]);
+ // Without a verified plan header, or with a blank/unknown entry, keep
+ // the old completion-only result. A family note cannot reclassify IK.
+ const fallback=parseConsultationRows([header,['ДЕКАБРЬ 2026'],['Условный Пациент','','09.12-25.12','СОПР-7','3','6']], 'Екатерина Татаринова');
+ assert.equal(fallback[0].planned,null);
+ const uncertain=parseConsultationRows([[...header,'ДОП ИНФА/ПЛАН'],['ДЕКАБРЬ 2026'],
+  ['Условный Пациент','','09.12-25.12','ИК','2','семейка 5'],
+  ['Условный Пациент','','09.12-25.12','КПТ','1','3*2+1'],
+  ['Условный Пациент','','09.12-25.12','ОСР','1','50*50']], 'Екатерина Татаринова');
+ assert.deepEqual(uncertain.map(row=>[row.label,row.planned]),[['ИК',null],['КПТ',null],['ОСР',null]]);
+ const other=parseConsultationRows([[...header,'ДОП ИНФА/ПЛАН'],['ДЕКАБРЬ 2026'],
+  ['Условный Пациент','','09.12-25.12','ИК','4','3*2']],doctor);
+ assert.equal(other[0].planned,null);
 });
 
 function gvizFixture(columns,rows){
@@ -130,6 +154,16 @@ test('GViz reads typed headers and dates without losing zero or month anchors',(
  assert.deepEqual(rows.map(r=>[r.admission,r.label,r.planned,r.done]),[['2026-11-26','ППИ',1,0],['2026-12-09','ППР',10,3],['2026-12-09','ПХИ',1,null]]);
  assert.throws(()=>decodeConsultationGviz(body,{...provider,dates:'C:E'}),/RESPONSE_INVALID/);
  assert.throws(()=>decodeConsultationGviz('<html>Sign in</html>',provider),/RESPONSE_INVALID/);
+});
+test('Tatarinova GViz retains an explicit plan header, numeric cells and distinct family service',()=>{
+ const provider={name:'Екатерина Татаринова',dates:'B:D'};
+ const cols=['A','B','C','D','F','G'];
+ const body=gvizFixture(cols,[['ДЕКАБРЬ 2026'],
+  ['Условный Пациент',null,'09.12-25.12','ИК',4,'3*2'],
+  ['Условный Пациент',null,'09.12-25.12','СЕМЕЙКА',1,'семейка 5'],
+  ['Условный Пациент',null,'09.12-25.12','КПТ',3,{v:3,f:'3,00'}]
+ ]).replace('ДОП.ИНФА','ДОП ИНФА/ПЛАН');
+ assert.deepEqual(decodeConsultationGviz(body,provider).map(r=>[r.label,r.done,r.planned]),[['ИК',4,6],['Семейная консультация',1,5],['КПТ',3,3]]);
 });
 test('sheet ID alone enables the Greenwood-style read-only transport for all four tabs',async()=>{
  const requests=[];

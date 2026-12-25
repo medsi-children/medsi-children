@@ -361,6 +361,39 @@
     const wrapper=node('span','patient-doc-day-icon');wrapper.title=dayIcons[mark][0];wrapper.setAttribute('role','img');wrapper.setAttribute('aria-label',dayIcons[mark][0]);
     wrapper.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+dayIcons[mark][1]+'</svg>';return wrapper;
   }
+  // The orders form may put weight/height in the same cell as a label,
+  // on the next line, or in the adjacent cell. Only show an actual number;
+  // never infer measurements from dates, or hide other preamble fields.
+  function orderPreambleMeasurements(row){
+    const label=/^(вес|рост|масса\s+тела)(?=$|[\s:.,(–—-])\s*[:.,–—-]?\s*(.*)$/iu;
+    const values=row.flatMap((cell,index)=>String(cell.text??'').split('\n').flatMap(line=>label.test(line.trim())?line.split(/\s*[;,]\s*(?=(?:вес|рост|масса\s+тела)(?:\s|:))/iu):[line]).map(line=>({text:line.trim(),index})).filter(line=>line.text));
+    const placeholder=/^(?:\(?при\s+поступлении\)?\s*:?|[\s_.–—-]+|\(?(?:кг|см)\.?\)?)$/iu;
+    const result=[];
+    const append=(index,text)=>{
+      const previous=result.at(-1);
+      if(previous?.index===index)previous.text+='\n'+text;
+      else result.push({index,text});
+    };
+    const nearby=(a,b)=>a&&b&&(b.index===a.index||b.index===a.index+1);
+    for(let i=0;i<values.length;i++){
+      const part=values[i],match=label.exec(part.text);
+      if(!match){append(part.index,part.text);continue;}
+      const weight=/^(?:вес|масса)/iu.test(match[1]),unit=weight?'кг':'см';
+      const parse=value=>{
+        const cleaned=String(value||'').replace(/\(?при\s+поступлении\)?/giu,'').replace(new RegExp('^\\s*\\(?'+unit+'\\.?\\)?\\s*[:.,–—-]?\\s*','iu'),'').replace(/^\s*[:.,–—-]\s*/u,'').trim();
+        const number=new RegExp('^([0-9]+(?:[.,][0-9]+)?)\\s*(?:'+unit+'\\.?)?$','iu').exec(cleaned);
+        return number?.[1]||null;
+      };
+      let number=parse(match[2]);
+      if(!number&&(!match[2]||placeholder.test(match[2]))){
+        if(nearby(values[i],values[i+1])&&placeholder.test(values[i+1].text))i++;
+        const next=nearby(values[i],values[i+1])?parse(values[i+1].text):null;
+        if(next){number=next;i++;}
+      }
+      if(number)append(part.index,(weight?'ВЕС ':'РОСТ ')+number+' '+unit);
+    }
+    return result.map(item=>item.text);
+  }
   function documentTable(block,orders){
     const wrapper=node('div','patient-document-table-wrap');
     wrapper.tabIndex=0;wrapper.setAttribute('aria-label',block.title||'Таблица документа');
@@ -370,8 +403,8 @@
     const headerIndex=orders?block.rows.findIndex(row=>row.some(cell=>/препарат\s*[/\\]?\s*дата/iu.test(cell.text))):-1;
     let rows=block.rows,preamble=[];
     if(headerIndex>0&&rows.slice(0,headerIndex).every((row,i)=>row.every(cell=>i+(Number(cell.rowSpan)||1)<=headerIndex))){
-      for(const row of rows.slice(0,headerIndex))for(const cell of row){
-        const kept=String(cell.text??'').split('\n').map(line=>{
+      for(const row of rows.slice(0,headerIndex))for(const cellText of orderPreambleMeasurements(row)){
+        const kept=cellText.split('\n').map(line=>{
           const value=line.trim();
           if(/^лист\s+назначений\s*$/iu.test(value))return '';
           if(/^(?:пациент(?:ка)?|ф\s*\.?\s*и\s*\.?\s*о\s*\.?)(?:\s|:)/iu.test(value)){
@@ -794,8 +827,8 @@
   const quickTopics=[['eeg','Невролог','<path d="M2 12h4l3-7 4 14 3-7h6"/>'],['walk','Прогулка','<path d="M12 22v-6m0 0H5l4-6H6l6-8 6 8h-3l4 6h-7"/>'],['psych','Психолог','<path d="M4 19V5a1 1 0 0 1 1-1h5l2 2 2-2h5a1 1 0 0 1 1 1v14h-6l-2 2-2-2zM12 6v15"/>']];
   function quickTabs(){
     const tabs=id('patientQuickTabs');
-    const canWalk=['educator','administrator'].includes(staffRole);
-    const enabled=(canWalk||staffRole==='doctor')&&!showHidden&&patients.some(p=>Object.hasOwn(p,'eegPlanned')||Object.hasOwn(p,'neuroPlanned')||(canWalk&&Object.hasOwn(p,'walkAllowed')));
+    const canWalk=['educator','doctor','administrator'].includes(staffRole);
+    const enabled=canWalk&&!showHidden&&patients.some(p=>Object.hasOwn(p,'eegPlanned')||Object.hasOwn(p,'neuroPlanned')||(canWalk&&Object.hasOwn(p,'walkAllowed')));
     tabs.classList.toggle('hidden',!enabled);
     if(!enabled){quickTopic=null;tabs.replaceChildren();return;}
     const topics=quickTopics.filter(([key])=>key==='eeg'||(canWalk&&key==='walk'));

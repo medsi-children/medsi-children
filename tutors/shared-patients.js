@@ -484,7 +484,7 @@
     const wrapper=node('div','patient-intake');
     const sectionNames=/^(?:жалобы(?: и анамнез(?: заболевания)?)?|анамнез(?: заболевания| жизни)?|(?:аллергологический|эпидемиологический|семейный) анамнез|наследственность|(?:объективный|психический|психопатологический|соматический|неврологический) статус|состояние при поступлении|(?:предварительный|клинический|основной|сопутствующий) диагноз|диагноз(?: предварительный| клинический)?|обоснование диагноза|дифференциальная диагностика|(?:план|результаты|данные) обследования|план лечения|обследование|лечение|терапия|рекомендации|назначения|заключение|динамика|цель госпитализации)(?:[ \t]*[.:])?(?=$|\s)/iu;
     const fieldName=/^(?:пациент(?:ка)?|ф\s*\.?\s*и\s*\.?\s*о\s*\.?|дата(?: осмотра| рождения| поступления)?|лечащий врач|врач|возраст|отделение|палата)[ \t]*:/iu;
-    const titleName=/^первичный\s+осмотр(?=$|[\s:.,])/iu;
+    const titleName=/^(?:первичный\s+осмотр|(?:заключение\s+по\s+(?:клиническому\s+)?обходу|обход|консультация)\s+профессора)(?=$|[\s:.,])/iu;
     const isCaps=text=>text.length<=96&&!text.includes('\n')&&!/\d/u.test(text)&&/[А-ЯЁ]{5}/u.test(text)&&text===text.toLocaleUpperCase('ru')&&/^[А-ЯЁA-Z\s()«»"–—-]+[.:]?$/u.test(text);
     const headingTitle=text=>text.trim().replace(/[.:]+$/u,'').trimEnd().toLocaleUpperCase('ru');
     let card=null,content=null,started=false;
@@ -561,8 +561,9 @@
       if(doc.doctor)summary.append(node('strong','',doc.doctor));
       if(doc.syncedAt&&Number.isFinite(Date.parse(doc.syncedAt)))summary.append(node('span','patient-document-synced','Обновлено: '+new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(doc.syncedAt))));
       content.append(summary);
-      const body=node('div','patient-document-body'+(doc.type==='intake'?' patient-document-intake':''));
-      if(doc.type==='intake')body.append(documentIntake(doc.blocks));
+      const clinicalNote=['intake','round'].includes(doc.type);
+      const body=node('div','patient-document-body'+(clinicalNote?' patient-document-intake':''));
+      if(clinicalNote)body.append(documentIntake(doc.blocks));
       else for(const block of doc.blocks){
         if(block.kind==='paragraph'){
           if(block.headingPrefix&&block.text.startsWith(block.headingPrefix)){body.append(node('h3','',block.headingPrefix.trim()),node('p','',block.text.slice(block.headingPrefix.length).trimStart()));}

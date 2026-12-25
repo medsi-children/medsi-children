@@ -1561,7 +1561,7 @@ test('primary exam groups exact Word paragraphs into section cards without rewri
  assert.ok(nodes.filter(n=>n.className==='patient-intake-paragraph').length>5,'long prose should have reading breaks');
  assert.equal(text(result),blocks.map(b=>b.kind==='table'?b.rows.flat().map(c=>c.text).join(''):b.text).join('').replace('Анамнез.  ','АНАМНЕЗ').replace('Лечение:','ЛЕЧЕНИЕ'),'only the heading typography may change; body wording and ordering are preserved');
  assert.equal(nodes.filter(n=>n.tag==='table').length,1);
- assert.match(source,/if\(doc\.type==='intake'\)body\.append\(documentIntake\(doc\.blocks\)\)/);
+ assert.match(source,/const clinicalNote=\['intake','round'\]\.includes\(doc\.type\)/);assert.match(source,/if\(clinicalNote\)body\.append\(documentIntake\(doc\.blocks\)\)/);
 });
 
 test('plan rows with only a listed price stay empty; real quantity and actual total remain authoritative',()=>{
@@ -1586,4 +1586,22 @@ test('plan rows with only a listed price stay empty; real quantity and actual to
 test('clinical document dialog explicitly uses the staff sans-serif font in standalone and embedded views',()=>{
   const css=read('tutors/shared-patients.css');
   assert.match(css,/\.patient-document-dialog\s*\{font-family:system-ui,[^;]*sans-serif;/);
+});
+
+test('professor rounds use the same section typography and preserve unfamiliar source headings and prose',()=>{
+ const source=read('tutors/shared-patients.js'),start=source.indexOf('  function documentIntake('),end=source.indexOf('  async function openPatientDocument(',start);
+ const node=(tag,className,text='')=>({tag,className,textContent:text,children:[],append(...items){this.children.push(...items)}});
+ const render=new Function('node','documentTable',source.slice(start,end)+';return documentIntake')(node,b=>node('table','fixture-table',b.rows.flat().map(c=>c.text).join('')));
+ const blocks=[
+  {kind:'paragraph',text:'Заключение по клиническому обходу профессора',heading:true},
+  {kind:'paragraph',text:'Пациент: Тестовый Пациент'},
+  {kind:'paragraph',text:'ОСОБЕННОСТИ ДИНАМИКИ.'},
+  {kind:'paragraph',text:'Синтетический текст без изменений.'},
+  {kind:'paragraph',text:'Заключение: Следующая исходная строка.',headingPrefix:'Заключение:'}
+ ];
+ const result=render(blocks),all=n=>[n,...n.children.flatMap(all)],nodes=all(result);
+ assert.equal(nodes.find(n=>n.className==='patient-intake-title').textContent,'ЗАКЛЮЧЕНИЕ ПО КЛИНИЧЕСКОМУ ОБХОДУ ПРОФЕССОРА');
+ assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-section-heading').map(n=>n.textContent),['ОСОБЕННОСТИ ДИНАМИКИ','ЗАКЛЮЧЕНИЕ']);
+ assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-paragraph').map(n=>n.textContent),['Синтетический текст без изменений.',' Следующая исходная строка.']);
+ for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=clinical-documents-6/);
 });

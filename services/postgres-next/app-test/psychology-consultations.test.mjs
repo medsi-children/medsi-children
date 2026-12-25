@@ -155,6 +155,59 @@ test('Tatarinova retains completion-only rows for each independently matched chi
  ]);
 });
 
+test('current cohort resolves unique full names despite wrong registry year, one-day discrepancy and malformed dates',()=>{
+ const now=Date.parse('2035-12-25T10:00:00Z');
+ const provider='Тестовый специалист';
+ const rows=parseConsultationRows([header,['НОЯБРЬ 2034'],
+  ['Первый Условный','','10.11.2034-20.11.2034','ППИ','1'],
+  ['ДЕКАБРЬ 2035'],
+  ['Первый Условный','','13.12.2035-27.12.2035','ППИ','0'],
+  ['Второй Условный','','16.12.2035-30.12.2035','СС-1','1'],
+  ['Второй Условный','','16.12.2036-30.12.2036','КПТ-СС-3','0'],
+  ['Третий Условный','','04.12-20.19','ИК-5','2'],
+  ['Четвертый Условный','','','ОСР','1'],
+  ['Пятый Условный','20.12.2035','чекап','ИК','1'],
+  ['ЯНВАРЬ'],
+  ['Второй Условный','','16.12-30.12','ИК-9','5']
+ ],provider,{retainUncertain:true});
+ const people=[
+  {id:'first',childName:'Первый Условный',episode:'2032-12-13',registryDischarge:'2035-12-27'},
+  {id:'second',childName:'Второй Условный',episode:'2035-12-15',registryDischarge:'2035-12-30'},
+  {id:'third',childName:'Третий Условный',episode:'2035-12-04'},
+  {id:'fourth',childName:'Четвертый Условный',episode:null},
+  {id:'fifth',childName:'Пятый Условный',episode:'2035-12-20'},
+  {id:'other',childName:'Второй Другой',episode:'2035-12-15'}
+ ];
+ const result=matchConsultations(people,rows,{now});
+ const counts=id=>result.get(id)?.sessions.flatMap(s=>s.items.map(i=>[i.label,i.done,i.planned]));
+ assert.deepEqual(counts('first'),[['ППИ',0,1]]);
+ assert.deepEqual(counts('second'),[['СС',1,1],['КПТ-СС',0,3],['ИК',5,9]]);
+ assert.deepEqual(counts('third'),[['ИК',2,5]]);
+ assert.deepEqual(counts('fourth'),[['ОСР',1,1]]);
+ assert.equal(counts('fifth'),undefined);assert.equal(counts('other'),undefined);
+ assert.ok(!matchConsultations([...people,{id:'duplicate',childName:'Второй Условный',episode:'2035-12-14'}],rows,{now}).has('second'));
+ const old=matchConsultations(people,rows,{now:Date.parse('2036-05-01T10:00:00Z')});
+ assert.equal(old.size,0,'old courses cannot reappear just by name');
+});
+test('unanchored current tail is eligible without fabricating a date; old matching stays excluded',()=>{
+ const now=Date.parse('2035-12-25T10:00:00Z');
+ const rows=parseConsultationRows([header,['ЯНВАРЬ'],
+  ['Условный Пациент','','10.01-20.01','ПХИ','1'],
+  ['НОЯБРЬ'],['Условный Пациент','','10.11-20.11','ИК-2','1'],
+  ['ДЕКАБРЬ'],['ЯНВАРЬ'],['Условный Пациент','','16.12-30.12','ИК-9','5']
+ ],doctor,{retainUncertain:true});
+ assert.equal(rows.at(-1).admission,null);
+ const p={id:'synthetic',childName:'Условный Пациент',episode:'2035-12-15',registryDischarge:'2035-12-30'};
+ const items=matchConsultations([p],rows,{now}).get(p.id).sessions[0].items;
+ assert.deepEqual(items.map(i=>[i.label,i.done,i.planned]),[['ИК',5,9]]);
+});
+test('a clearly finished prior course is not shown as a new current course',()=>{
+ const now=Date.parse('2035-12-25T10:00:00Z');
+ const rows=parseConsultationRows([header,['НОЯБРЬ 2035'],
+  ['Условный Пациент','','01.11.2035-10.11.2035','ИК-3','3'],
+  ['ДЕКАБРЬ 2035']],doctor,{retainUncertain:true});
+ assert.equal(matchConsultations([{id:'synthetic',childName:'Условный Пациент',episode:'2035-12-15'}],rows,{now}).size,0);
+});
 function gvizFixture(columns,rows){
  const labels=['ПАЦИЕНТ','АМБУЛАТОР','СТАЦИОНАР','УСЛУГА','СДЕЛАНО','ДОП.ИНФА'];
  return '/*O_o*/\ngoogle.visualization.Query.setResponse('+JSON.stringify({status:'ok',table:{cols:columns.map((id,i)=>({id,label:labels[i]})),rows:rows.map(row=>({c:row.map(v=>v==null?null:typeof v==='object'?v:{v})}))}})+');';

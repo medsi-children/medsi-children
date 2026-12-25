@@ -48,6 +48,27 @@ test('correct display and consultation counts without changing identity, manual 
  assert.deepEqual(override.psychologists,[]);
 });
 
+test('current consultation groups survive verified Disk dates without touching the old registry identity',async()=>{
+ const today=new Date(Date.now()+3*3600000);
+ const year=today.getUTCFullYear(),month=today.getUTCMonth()+1,mm=String(month).padStart(2,'0');
+ const heading=today.toLocaleString('ru-RU',{month:'long',timeZone:'UTC'})+' '+year;
+ const sourceAdmission=year+'-'+mm+'-13',oldAdmission=(year-3)+'-'+mm+'-13',discharge=year+'-'+mm+'-27';
+ const record=parseConsultationRows([header,[heading],[name,'',`13.${mm}.${year}-27.${mm}.${year}`,'ИК-4','3']],'Тестовый специалист',{retainUncertain:true});
+ const greenwood={configured:true,read:async()=>[{key:'fixture',childName:name,episode:oldAdmission,discharge}]};
+ const consultations={configured:true,snapshot:()=>({status:'ready',records:record})};
+ const plans={dates:async(id,ctx)=>{
+  assert.equal(ctx.episode,oldAdmission);
+  return {admission:sourceAdmission,discharge,dischargeSource:'disk',planStatus:'verified',editable:false};
+ }};
+ const roster=createDoctorsRoster(sql,{NEXT_SESSION_SECRET:'synthetic-secret'},{greenwood,consultations,plans});
+ const [card]=await roster.list();
+ assert.equal(card.admission,sourceAdmission);
+ assert.equal(card.dischargeSource,'disk');
+ assert.deepEqual(card.psychologySessions[0].items.map(i=>[i.label,i.done,i.planned]),[['ИК',3,4]]);
+ assert.equal((await roster.current())[0].id,card.id);
+ assert.equal((await roster.current())[0].episode,oldAdmission);
+});
+
 test('nonbreaking hyphens, alternate surname, slash dates and ISO periods require a unique match',()=>{
  const records=parseConsultationRows([header,['МАРТ 2035'],
   ['Условная ‑ Тестовая (Макетная) Фаина','','с 2 / 03 по 09 / 03 / 35','ИК-5','0'],

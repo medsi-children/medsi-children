@@ -291,7 +291,7 @@ function inspectSheet(zip,workbook,sheet,allowReversed,repair,includeEeg,allowPl
   if(admissionCell&&dischargeCell){
     const first=readDate(admissionCell),last=readDate(dischargeCell,true);
     if(first.discharge||last.discharge||!allowReversed&&last.admission&&last.admission<first.admission)throw planError('unsupportedDateFormat','Invalid separate plan dates');
-    return {zip,workbook,document,path,dates:dischargeCell,match:last.match,admission:first.admission,discharge:last.admission,patient:identity,identityCell:patient,eegPlanned,neuroPlanned,roundPlanned,separate:true,...(last.dischargePlaceholder?{dischargePlaceholder:true}:{})};
+    return {zip,workbook,document,path,sheetState:sheet.getAttribute('state'),dates:dischargeCell,match:last.match,admission:first.admission,discharge:last.admission,patient:identity,identityCell:patient,eegPlanned,neuroPlanned,roundPlanned,separate:true,...(last.dischargePlaceholder?{dischargePlaceholder:true}:{})};
   }
   // An admission-only label can contain a date range in existing templates.
   const dates=combined||admissionCell;
@@ -299,7 +299,7 @@ function inspectSheet(zip,workbook,sheet,allowReversed,repair,includeEeg,allowPl
   const parsed=readDate(dates);
   // An explicitly admission-only value must never be expanded into a discharge range.
   const admissionOnly=!combined&&!parsed.discharge&&!parsed.match?.[4];
-  return {zip,workbook,document,path,dates,...parsed,patient:identity,identityCell:patient,eegPlanned,neuroPlanned,roundPlanned,admissionOnly};
+  return {zip,workbook,document,path,sheetState:sheet.getAttribute('state'),dates,...parsed,patient:identity,identityCell:patient,eegPlanned,neuroPlanned,roundPlanned,admissionOnly};
 }
 
 export function readPlanDates(bytes,options) {
@@ -310,6 +310,98 @@ export function readPlanDates(bytes,options) {
 export function readPlanClinicalSummary(bytes,{allowReversed=false}={}){
   const {admission,discharge,patient,eegPlanned,neuroPlanned,roundPlanned,dischargePlaceholder}=inspect(bytes,{allowReversed,includeEeg:true});
   return {admission,discharge,patient,eegPlanned,neuroPlanned,roundPlanned,...(dischargePlaceholder?{dischargePlaceholder:true}:{})};
+}
+
+// Only the identified physician field in the same verified plan sheet is
+// writable. Never infer a physician from service rows, signatures or notes.
+export function normalizePlanPhysician(value){
+  if(typeof value!=='string'||value.length>100)return null;
+  const text=value.trim().replace(/\s+/gu,' ');
+  if(!/^\p{Lu}[\p{L}-]+\s+(?:(?:\p{Lu}\s*\.\s*){1,2}|\p{Lu}[\p{L}-]+(?:\s+\p{Lu}[\p{L}-]+)?)$/u.test(text))return null;
+  return text.replace(/\.\s*/gu,'. ').trim();
+}
+function physicianField(plan){
+  if(plan.sheetState&&plan.sheetState!=='visible')return null;
+  const strings=plan.zip.getEntry('xl/sharedStrings.xml')?list(readXml(plan.zip,'xl/sharedStrings.xml'),'si').map(cellText):[];
+  const cells=list(plan.document,'c');
+  const value=c=>{const raw=list(c,'v')[0]?.textContent||'';return c.getAttribute('t')==='s'?strings[Number(raw)]||'':c.getAttribute('t')==='inlineStr'?cellText(c):raw;};
+  const merges=list(plan.document,'mergeCell').map(node=>node.getAttribute('ref').split(':').map(cellAddress));
+  const rows=list(plan.document,'row'),hiddenRows=new Set(rows.filter(r=>['1','true'].includes(r.getAttribute('hidden'))).map(r=>Number(r.getAttribute('r'))));
+  const hiddenCols=list(plan.document,'col').filter(c=>['1','true'].includes(c.getAttribute('hidden'))).map(c=>[Number(c.getAttribute('min')),Number(c.getAttribute('max'))]);
+  const visible=a=>a&&!hiddenRows.has(a.row)&&!hiddenCols.some(([min,max])=>a.column>=min&&a.column<=max);
+  const writable=c=>c&&!list(c,'f').length&&(!c.getAttribute('t')||['inlineStr','s','str'].includes(c.getAttribute('t')));
+  const byAddress=new Map(cells.map(c=>[c.getAttribute('r'),c]));
+  const right=a=>merges.find(([start,end])=>start&&end&&start.row===a.row&&start.column===a.column)?.[1]?.column||a.column;
+  const adjacent=(a,{blank=false}={})=>{
+    const candidates=[];
+    for(let i=right(a)+1;i<=right(a)+4;i++){
+      const c=byAddress.get(colName(i)+a.row);
+      if(!c||!visible({row:a.row,column:i}))continue;
+      if(value(c).trim())return c;
+      candidates.push(c);
+    }
+    return blank&&candidates.length===1&&cellAddress(candidates[0].getAttribute('r'))?.column===right(a)+1?candidates[0]:null;
+  };
+  const fields=[];
+  for(const label of cells){
+    const address=cellAddress(label.getAttribute('r'));
+    if(!visible(address)||!writable(label))continue;
+    const raw=value(label).trim();
+    const m=/^(лечащий\s+врач|леч\.\s*врач|врач|ф\.?\s*и\.?\s*о\.?\s+лечащего\s+врача|ф\.?\s*и\.?\s*о\.?\s+врача)(?=$|[\s:：–—])([\s:：–—]*)(.*)$/iu.exec(raw);
+    if(!m)continue;
+    const explicit=/лечащ|^леч\./iu.test(m[1]);
+    let first=label,tail=null,prefix=m[1]+m[2],doctor=normalizePlanPhysician(m[3]);
+    if(!doctor){
+      if(m[3]){
+        if(!/^\p{Lu}[\p{L}-]+$/u.test(m[3]))continue;
+        tail=adjacent(address);
+        if(!writable(tail))continue;
+        doctor=normalizePlanPhysician(m[3]+' '+value(tail));
+        if(!doctor)continue;
+      }else{
+        first=adjacent(address,{blank:true});prefix='';
+        if(!writable(first))continue;
+        const text=value(first).trim();
+        if(!text){if(!explicit)continue;doctor='';}
+        else{
+          doctor=normalizePlanPhysician(text);
+          if(!doctor&&/^\p{Lu}[\p{L}-]+$/u.test(text)){
+            tail=adjacent(cellAddress(first.getAttribute('r')));
+            if(writable(tail))doctor=normalizePlanPhysician(text+' '+value(tail));
+          }
+          if(!doctor)continue;
+        }
+      }
+    }
+    fields.push({first,tail,prefix,doctor,explicit});
+  }
+  const explicit=fields.filter(f=>f.explicit),eligible=explicit.length?explicit:fields;
+  return eligible.length===1?eligible[0]:null;
+}
+export function readPlanPhysician(bytes){
+  try{const plan=inspect(bytes,{allowReversed:true,allowPlaceholder:true});const field=physicianField(plan);return field?{doctor:field.doctor}:null;}catch{return null;}
+}
+export function updatePlanPhysician(bytes,value){
+  const desired=normalizePlanPhysician(value);
+  if(!desired)throw Error('Invalid treating physician');
+  const plan=inspect(bytes,{allowReversed:true,allowPlaceholder:true}),field=physicianField(plan);
+  if(!field)throw Error('Unconfirmed physician field');
+  if(field.doctor===desired)return bytes;
+  const write=(cell,text)=>{
+    const inline=plan.document.createElementNS(SHEET,'is'),t=plan.document.createElementNS(SHEET,'t');
+    t.setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve');
+    t.appendChild(plan.document.createTextNode(text));inline.appendChild(t);
+    const previous=list(cell,'v')[0]||list(cell,'is')[0];
+    if(previous)cell.replaceChild(inline,previous);else cell.appendChild(inline);
+    cell.setAttribute('t','inlineStr');
+  };
+  const [surname,...rest]=desired.split(' ');
+  write(field.first,field.prefix+(field.tail?surname:desired));
+  if(field.tail)write(field.tail,rest.join(' '));
+  plan.zip.updateFile(plan.path,Buffer.from(new XMLSerializer().serializeToString(plan.document)));
+  const next=plan.zip.toBuffer(),check=inspect(next,{allowReversed:true,allowPlaceholder:true});
+  if(check.patient!==plan.patient||check.admission!==plan.admission||check.discharge!==plan.discharge||readPlanPhysician(next)?.doctor!==desired)throw Error('Physician verification failed');
+  return next;
 }
 
 export function repairPlanPeriod(bytes,admission,discharge){

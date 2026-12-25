@@ -1,9 +1,10 @@
 import {createDoctorsDisk,validDiskRoot,directDiskChild,diskVersion,verifyDiskBytes,isPlan,MAX_PLAN_SUBFOLDER_DEPTH,excludedPlanSegment} from './doctors-disk.mjs';
-import {readPlanClinicalSummary,repairPlanPeriod,validIsoDate,suggestDischargeMonth} from './doctors-xlsx.mjs';
+import {readPlanClinicalSummary,readPlanPhysician,repairPlanPeriod,validIsoDate,suggestDischargeMonth} from './doctors-xlsx.mjs';
 import {doctorNameOptions,patientNameOptions,createDoctorNameMatcher,folderSurnameOptions} from './doctors-names.mjs';
 import {fullName} from './doctors-roster.mjs';
 import {createDoctorsDiskSnapshot,doctorRosterKey,doctorPatientKey} from './doctors-disk-snapshot.mjs';
 import {smartWritePolicy,createDoctorsSmartWrite} from './doctors-smart-write.mjs';
+import {createDoctorsPhysicianWrite} from './doctors-physician-write.mjs';
 
 const increment=(counts,key)=>{counts[key]=(counts[key]||0)+1;};
 export function diskFailureReason(error){
@@ -261,6 +262,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
   const source=validDiskRoot(root)&&(disk||(env.DOCTORS_DISK_TOKEN?
     createDoctorsDisk(env.DOCTORS_DISK_TOKEN,fetch,{writeRoot:policy?.root||null,allowRootPlans:Boolean(policy)}):null));
   const writer=sql?createDoctorsSmartWrite({sql,policy,storage,source,root,backfill:env.DOCTORS_DISK_BACKFILL_LOCAL_ENABLED!=='0'}):null;
+  const physicianWriter=sql?createDoctorsPhysicianWrite({sql,policy,storage,source,root}):null;
   const enabled=Boolean(source&&env.DOCTORS_GREENWOOD_SHEET_ID);
   const disabledReason=()=>!env.DOCTORS_DISK_TOKEN&&!disk?'diskTokenMissing':!validDiskRoot(root)?'diskRootMissing':!env.DOCTORS_GREENWOOD_SHEET_ID?'registryMissing':env.DOCTORS_DISK_SMART_WRITE_ENABLED!=='1'?'writeDisabled':env.DOCTORS_DISK_CONCURRENT_EDIT_ACK!=='1'?'writeNotApproved':!storage?.configured||typeof storage?.removeObject!=='function'?'writeStorageUnavailable':'writePolicyBlocked';
   const interval=Math.min(12*60*60*1000,Math.max(60000,Number(env.DOCTORS_DISK_INTERVAL_MS)||300000));
@@ -400,7 +402,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
                 try{
                   const bytes=scannedBytes=await source.download(file.path);
                   if(diskVersion(await source.stat(file.path))!==version||!verifyDiskBytes(bytes,version))throw Error('hash');
-                  try{parsed={version,dates:readPlanClinicalSummary(bytes,{allowReversed:true})};}
+                  try{parsed={version,dates:readPlanClinicalSummary(bytes,{allowReversed:true}),physician:readPlanPhysician(bytes)};}
                   catch(error){parsed={version,invalid:true,reason:parseReasons.includes(error?.planCode)?error.planCode:'invalidPlan'};}
                 }catch(error){increment(patientCounts,'fileRead');increment(patientCounts,diskFailureReason(error));incomplete=true;continue;}
               }
@@ -422,7 +424,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
               const inCurrentFolder=folderMonth===p.episode?.slice(0,7);
               if(parsed.invalid){if(matchedFolder){strongUnverified++;unreadableRanks.push(rank(file.name));}increment(patientCounts,'invalidPlan');if(parsed.reason!=='invalidPlan')increment(patientCounts,parsed.reason);if(inCurrentFolder)currentFolderParseReason=parsed.reason;unverified++;continue;}
               const d=parsed.dates;
-              const plan={...d,path:file.path,version,rank:rank(file.name),created:file.created,
+              const plan={...d,path:file.path,version,physician:parsed.physician,rank:rank(file.name),created:file.created,
                 modified:file.modified,nameDate:fileDate(file.name)};
               if(d.admission!==p.episode){
                 // A dated hospitalization folder corroborates the plan's admission month.
@@ -580,6 +582,7 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
           const dischargePlaceholder=plans.some(t=>t.dischargePlaceholder);
           const eegPlanned=planned('eegPlanned'),neuroPlanned=planned('neuroPlanned'),roundPlanned=planned('roundPlanned');
           result={...result,eegPlanned,neuroPlanned,roundPlanned,dischargePlaceholder,sampleReview,episodeForCheck:planAdmission,planAdmission,monthSuggestion,targets:plans.map(({path,version,discharge,admission})=>({path,version,discharge,...(admission!==p.episode?{admission}:{})})).sort((a,b)=>a.path.localeCompare(b.path)),
+            physicianTargets:plans.map(({path,version,admission,physician})=>({path,version,admission,doctor:physician?.doctor??null})).sort((a,b)=>a.path.localeCompare(b.path)),
             writeReady:!incomplete&&(!yearMismatch.length||yearCorroborated)&&!near.length&&!episodeConflict&&!periodTypos.length&&!confirmedSample&&!confirmedSurname&&!(result.status==='conflict'&&clinicalUnreadable),unverified,currentFolderParseReason,
             ...(monthMismatch.length&&!plans.length?{foundAdmission:monthMismatch.sort((a,b)=>(Date.parse(b.created)||0)-(Date.parse(a.created)||0)||(Date.parse(b.modified)||0)-(Date.parse(a.modified)||0))[0].admission}:{}),
             ...(near.length&&!plans.length?{foundAdmission:near[0].admission}:{}),
@@ -609,6 +612,10 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
             }
             const status=repaired||await writer.run(p,result,owns,stillCurrent);
             if(status){increment(counts,'write'+status[0].toUpperCase()+status.slice(1));result.writeResult=status;if(['queuedAgain','backfillQueued','rebased','busy','registryChanged','fileChanged'].includes(status))followUp=true;if(status==='synced'&&result.writeReady&&['reversedDischarge','dischargePlaceholder','planConflict'].includes(result.reason)){result.monthSuggestion=null;result.reason=null;}}
+            if(!repaired){try{
+              const physicianStatus=await physicianWriter?.run(p,result,owns,stillCurrent);
+              if(['queuedAgain','busy','registryChanged','fileChanged'].includes(physicianStatus))followUp=true;
+            }catch{increment(counts,'physicianWriteFailed');}}
           }catch(error){increment(counts,'writeFailed');result.writeError=diskFailureReason(error);}
         }
         increment(counts,result.status);
@@ -628,11 +635,19 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
         display[p.id]={...(display[p.id]||{}),patientKey:doctorPatientKey(p),scan};
       }
       try{await writer?.cleanup();}catch{increment(counts,'cleanupFailed');}
+      try{await physicianWriter?.cleanup();}catch{increment(counts,'physicianCleanupFailed');}
       try{await snapshot.publish(rosterKey,scanStarted,display);}catch{increment(counts,'snapshotFailed');}
       results=next;currentRosterKey=rosterKey;cache=nextCache;issues=counts;counters=stats;lastComplete=new Date(now()).toISOString();failed=false;cycleError=null;failureAt=null;
     }catch(error){failed=true;cycleError=diskFailureReason(error);issues={cycleFailed:1};failureAt=new Date(now()).toISOString();}
     finally{running=false;activeRetries.clear();if(!stopped){timer=setTimeout(cycle,retryQueued.size?0:followUp?Math.min(interval,30000):interval);timer.unref?.();}}
   }
   const syncState=id=>retryState(id)||(activeRetries.has(id)?'checking':null);
-  return {get,retry,syncState,scanState,validateSuggestion,disabledReason,failure:()=>failed?{reason:cycleError,checkedAt:failureAt}:null,readDisplay:patients=>snapshot?.forRoster(patients),writer,start:cycle,stop(){stopped=true;clearTimeout(timer);},diagnostics:()=>({enabled,writeEnabled:Boolean(writer?.enabled),backfillEnabled:Boolean(writer?.backfillEnabled),running,lastComplete,failed,counters,issues})};
+  async function savePhysician(id,value){
+    if(!physicianWriter)return {ok:false,status:503,message:'Сохранение врача временно недоступно.'};
+    const patient=(await listPatients({fresh:true})).find(p=>p.id===id);
+    const saved=await physicianWriter.save(patient,value,patient?get(id,patient.episode):null);
+    if(saved.ok)retry(id);
+    return saved;
+  }
+  return {get,retry,syncState,scanState,validateSuggestion,disabledReason,savePhysician,readPhysician:patient=>physicianWriter?.read(patient),failure:()=>failed?{reason:cycleError,checkedAt:failureAt}:null,readDisplay:patients=>snapshot?.forRoster(patients),writer,start:cycle,stop(){stopped=true;clearTimeout(timer);},diagnostics:()=>({enabled,writeEnabled:Boolean(writer?.enabled),backfillEnabled:Boolean(writer?.backfillEnabled),running,lastComplete,failed,counters,issues})};
 }

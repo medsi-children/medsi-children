@@ -190,7 +190,7 @@ function namesFrom(lines){
   const found=[];
   for(let i=0;i<lines.length;i++){
     const line=lines[i].trim();
-    if(/^(?:ф\s*\.?\s*и\s*\.?\s*о\s*\.?|фио)\s+(?:врача|родителя|представителя|специалиста)\b/iu.test(line))continue;
+    if(/^(?:ф\s*\.?\s*и\s*\.?\s*о\s*\.?|фио)\s+(?:лечащего\s+врача|врача|родителя|представителя|специалиста)(?=$|[\s:：–—-])/iu.test(line))continue;
     const field=/^(?:ф\s*\.?\s*и\s*\.?\s*о\s*\.?|фамилия,?\s*имя,?\s*отчество)(?:\s+(?:пациента|реб[ёе]нка|больного))?\s*[:–—-]?\s*(.*)$/iu.exec(line);
     const marked=/^пациент(?:ка)?\s*[:–—-]\s*(.*)$/iu.exec(line);
     const capital=/^пациент(?:ка)?\s+([А-ЯЁ][а-яё-]+\s+[А-ЯЁ][а-яё-]+(?:\s+[А-ЯЁ][а-яё-]+)?)(?:[,.\s]|$)/u.exec(line);
@@ -269,15 +269,12 @@ function treatingDoctor(blocks,kind,{explicitOnly=false}={}){
   return explicit.size===1?[...explicit.values()][0]:explicit.size?null:generic.size===1?[...generic.values()][0]:null;
 }
 function clinicalDoctor(results){
-  // The actual examination plan is the stated source of truth. A final
-  // plan is a fallback; a Word document may have been signed by someone
-  // other than the treating physician, so accept only explicit labels there.
-  for(const type of ['plan','final','intake','round']){
+  // The final examination plan is authoritative; the ordinary examination
+  // plan is the only fallback. Signatures in clinical notes never assign
+  // the treating physician shown in the roster.
+  for(const type of ['final','plan']){
     const result=results.find(r=>r.metadata.type===type);
-    if(!result)continue;
-    const doctor=['intake','round'].includes(type)
-      ?treatingDoctor(result.doc.blocks,type,{explicitOnly:true}):result.doc.doctor;
-    if(doctor)return doctor;
+    if(result?.doc.doctor)return result.doc.doctor;
   }
   return null;
 }
@@ -522,12 +519,13 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     const current=await accessFor(patientId,access);
     if(!current){forget(patientId);return empty('missing');}
     const saved=cache.get(patientId);
+    const manual=await diskRead?.readPhysician?.(current.patient);
     if(readable(saved,current)){
       if(saved.refreshAt<=now())queue(patientId);
-      return roundView(saved,current);
+      return {...roundView(saved,current),...manual};
     }
     forget(patientId);queue(patientId);
-    return empty('loading');
+    return {...empty('loading'),...manual};
   }
   async function read(patientId,documentId,access){
     if(typeof documentId!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(documentId))return null;

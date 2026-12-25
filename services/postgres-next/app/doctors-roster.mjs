@@ -192,6 +192,15 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
       ON CONFLICT(patient_id) DO UPDATE SET allowed=EXCLUDED.allowed,actor_role=EXCLUDED.actor_role,updated_at=now()`;
     return {ok:true,walkAllowed:allowed};
   }
+  async function currentVisible(options) {
+    const patients=await current(options);
+    if(!greenwood?.configured||!patients.length)return patients;
+    await prepareVisibility();
+    const [rows]=await sql`SELECT patient_id FROM doctor_hidden_patients
+      WHERE patient_id=ANY(${patients.map(patient=>patient.id)}::text[])`;
+    const hidden=new Set(rows.map(row=>row.patient_id));
+    return patients.filter(patient=>!hidden.has(patient.id));
+  }
   async function list(options) {
     let patients=await current(options);
     const consultationSnapshot=consultations?.configured?consultations.snapshot():null;
@@ -248,5 +257,5 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
     }
     return resultRows;
   }
-  return {list,listBot,current,setHidden,setEegCompleted,setNeuroCompleted,setWalkAllowed,setPatientName,deletionSnapshot,hideDeletedChild};
+  return {list,listBot,current,currentVisible,setHidden,setEegCompleted,setNeuroCompleted,setWalkAllowed,setPatientName,deletionSnapshot,hideDeletedChild};
 }

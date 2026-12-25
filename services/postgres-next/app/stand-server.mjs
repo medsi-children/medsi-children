@@ -170,9 +170,9 @@ export function createNextServices({sql,env=process.env,team=null}) {
   const groupTherapy=createGroupTherapySchedule({sql,env});
   const wardCalendar=createWardCalendar(sql,{groupTherapy});
   const doctorsPlans=createDoctorsLocalDates({sql,greenwood,listPatients:source.current,diskRead:doctorsDiskRead});
-  const doctorsDocuments=createDoctorsDocuments({env,listPatients:source.current,nameVariants,diskRead:doctorsDiskRead,getPatientDates:p=>doctorsPlans.dates(p.id,p)});
   const consultations=createPsychologyConsultations(env);
   const doctorsRoster=createDoctorsRoster(sql,env,{greenwood,plans:doctorsPlans,consultations});
+  const doctorsDocuments=createDoctorsDocuments({env,listPatients:source.current,listActivePatients:doctorsRoster.currentVisible,nameVariants,diskRead:doctorsDiskRead,getPatientDates:p=>doctorsPlans.dates(p.id,p)});
   const parentDeletion=createParentDeletionService({sql,currentChildMode:true,doctorsRoster,
     enabled:env.MEDSI_NEXT_DELETION_ENABLED==='1',
     removeMedia:async key=>{
@@ -473,12 +473,12 @@ export async function startIsolatedStand(env=process.env,{
     console.log('MEDSI_NEXT_STAND_HTTP_LISTENING');
   });
   if(externalServer)installHandler(app);
-  let doctorsDiskRead,groupTherapy;
+  let doctorsDiskRead,doctorsDocuments,groupTherapy;
   const releaseDriver=async()=>{const current=driver;driver=null;await closeDatabaseDriver(current);};
   const shutdown=async()=>{
     stopped=true;
     if(startupTimer){clearTimeout(startupTimer);startupTimer=null;}
-    doctorsDiskRead?.stop();groupTherapy?.stop();
+    doctorsDiskRead?.stop();doctorsDocuments?.stop();groupTherapy?.stop();
     if(ticker)clearInterval(ticker);
     await new Promise(resolve=>server.close(resolve));
     await releaseDriver();
@@ -530,6 +530,8 @@ export async function startIsolatedStand(env=process.env,{
       console.log('MEDSI_NEXT_STAND_READY','elapsed_ms='+Math.max(0,Date.now()-startedAt));
       doctorsDiskRead=services.doctorsDiskRead;
       void Promise.resolve().then(()=>doctorsDiskRead?.start()).catch(()=>console.warn('MEDSI_DOCTORS_SYNC_START_FAILED'));
+      doctorsDocuments=services.doctorsDocuments;
+      void Promise.resolve().then(()=>doctorsDocuments?.start()).catch(()=>console.warn('MEDSI_DOCUMENT_SYNC_START_FAILED'));
       groupTherapy=services.groupTherapy;
       void Promise.resolve().then(()=>groupTherapy?.start()).catch(()=>console.warn('MEDSI_THERAPY_SYNC_START_FAILED'));
       void Promise.resolve().then(()=>services.consultations?.refresh()).catch(()=>console.warn('MEDSI_PSYCHOLOGY_CONSULTATIONS_UNAVAILABLE'));

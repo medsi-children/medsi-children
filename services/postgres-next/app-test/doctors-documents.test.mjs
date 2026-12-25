@@ -82,3 +82,39 @@ test('undated professor note may use an explicitly labelled current file date, b
  const result=verifyMedicalDocument({...ctx,file:{name:'Обход профессора.docx',created:'2035-02-20T05:00:00Z',modified:'2035-02-20T08:00:00Z'}});
  assert.equal(result.dateKind,'file');assert.equal(result.date,'2035-02-20');
 });
+
+test('background document cache warms the inventory, reuses versioned content, and refreshes only changed files',async()=>{
+ const intake=folder+'/Первичный осмотр.docx',orders=folder+'/лист назначений.docx';
+ const records=new Map([[intake,note()],[orders,doses]]);
+ const counts={root:0,folder:0,download:0,stat:0};
+ let active=[patient],all=[patient],time=1000000;
+ const disk={
+  list:async path=>{if(path===root){counts.root++;return [{type:'dir',name,path:folder}];}counts.folder++;return [...records].map(([p,b])=>file(p,b));},
+  stat:async p=>{counts.stat++;return file(p,records.get(p));},
+  download:async p=>{counts.download++;return records.get(p);}
+ };
+ const svc=createDoctorsDocuments({env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic-secret'},listPatients:async()=>all,listActivePatients:async()=>active,disk,now:()=>time});
+ await svc.refreshAll();
+ assert.deepEqual(counts,{root:1,folder:1,download:2,stat:2});
+ const lists=await Promise.all([svc.list(id),svc.list(id)]);
+ const docId=lists[0].types.find(x=>x.type==='intake').documents[0].id;
+ assert.deepEqual(lists[0],lists[1]);
+ assert.deepEqual(counts,{root:1,folder:1,download:2,stat:2});
+ const opened=await svc.read(id,docId);
+ assert.equal(opened.blocks.at(-1).text,'Тестовый абзац: сохраняется дословно.');
+ assert.deepEqual(counts,{root:1,folder:1,download:2,stat:3});
+ time+=300001;await svc.refreshAll();
+ assert.deepEqual(counts,{root:2,folder:2,download:2,stat:3});
+ records.set(intake,book(p('Первичный осмотр')+p('Пациент: '+name)+p('Дата осмотра: 14.02.2035')+p('Обновлено.')));
+ await svc.refreshAll();
+ assert.equal(counts.download,3);
+ assert.equal(await svc.read(id,docId),null);
+ const freshId=(await svc.list(id)).types.find(x=>x.type==='intake').documents[0].id;
+ assert.notEqual(freshId,docId);
+ assert.equal((await svc.read(id,freshId)).blocks.at(-1).text,'Обновлено.');
+ all=[patient,{...patient,id:'b'.repeat(43)}];
+ assert.equal(await svc.read(id,freshId),null,'a new namesake invalidates previously verified content');
+ const inventory=await svc.list(id);assert.equal(inventory.status,'ambiguous');
+ active=[];all=[];await svc.refreshAll();
+ assert.equal(await svc.read(id,freshId),null);
+});

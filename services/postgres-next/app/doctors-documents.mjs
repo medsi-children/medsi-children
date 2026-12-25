@@ -260,21 +260,51 @@ export function verifyMedicalDocument({bytes,file,kind,patient,patients,matcher,
   if(kind!=='orders'&&dates.some(d=>!within(d,admission,end)))return null;
   return {blocks,date:dates.find(d=>within(d,admission,end)),doctor:kind==='intake'?treatingDoctor(blocks,true):null,extension,dateKind:kind==='orders'?'period':'document'};
 }
-export function createDoctorsDocuments({env,listPatients,nameVariants,diskRead,getPatientDates,disk,now=Date.now}){
+export function createDoctorsDocuments({env,listPatients,listActivePatients=listPatients,nameVariants,diskRead,getPatientDates,disk,now=Date.now}){
   const root=env.DOCTORS_DISK_ROOT,source=validDiskRoot(root)&&(disk||(env.DOCTORS_DISK_TOKEN?createDoctorsDisk(env.DOCTORS_DISK_TOKEN):null));
-  const cache=new Map(),secret=env.NEXT_SESSION_SECRET;
+  // Clinical content stays in a bounded, process-local cache, never in public
+  // storage or logs. A version check on open prevents displaying a changed file.
+  const cache=new Map(),pending=new Map(),secret=env.NEXT_SESSION_SECRET;
+  const interval=Math.min(900000,Math.max(60000,Number(env.DOCTORS_DOCUMENT_INTERVAL_MS)||300000));
+  const maxAge=interval*3,maxBytes=48*1024*1024;
+  let timer=null,stopped=true,sweep=null,cacheBytes=0;
+  let rootListing=null,rootExpires=0,rootPending=null;
   const enabled=Boolean(source&&secret);
   function id(patient,file,version){return createHmac('sha256',secret).update(JSON.stringify([patient.id,patient.episode,file.path,version])).digest('base64url');}
-  async function context(patientId){
+  const fingerprint=value=>createHmac('sha256',secret).update(JSON.stringify(value)).digest('hex');
+  function forget(key){const old=cache.get(key);if(old){cacheBytes-=old.size;cache.delete(key);}}
+  function store(key,entry){
+    forget(key);
+    entry.size=Buffer.byteLength(JSON.stringify(entry.results));
+    if(entry.size>maxBytes)return;
+    for(const [k,v] of cache)if(v.expires<=now())forget(k);
+    while(cache.size>=100||cacheBytes+entry.size>maxBytes)forget(cache.keys().next().value);
+    cache.set(key,entry);cacheBytes+=entry.size;
+  }
+  async function base(){
+    const [patients,variants]=await Promise.all([listPatients({requireHealthy:true}),nameVariants?.list()||{items:[]}]);
+    const signature=fingerprint([patients.map(p=>[p.id,p.episode,p.childName,p.registryName]).sort((a,b)=>a[0].localeCompare(b[0])),variants.items]);
+    return {patients,matcher:createDoctorNameMatcher(variants.items),signature};
+  }
+  async function context(patientId,shared){
     if(!enabled)return {status:'unavailable'};
     if(typeof patientId!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(patientId))return {status:'missing'};
-    const patients=await listPatients({fresh:true}),patient=patients.find(p=>p.id===patientId&&p.registry);
+    const {patients,matcher,signature}=shared||await base();
+    const patient=patients.find(p=>p.id===patientId&&p.registry);
     if(!patient||!validIsoDate(patient.episode))return {status:'missing'};
-    const variants=await nameVariants?.list()||{items:[]},matcher=createDoctorNameMatcher(variants.items);
     const plan=diskRead?.get(patient.id,patient.episode),clinical=await getPatientDates?.(patient);
     const admission=validIsoDate(clinical?.admission)?clinical.admission:validIsoDate(plan?.planAdmission)?plan.planAdmission:patient.episode;
     const discharge=clinical?.discharge||plan?.discharge||patient.registryDischarge;
-    const all=await source.list(root),options=patientNameOptions(patient);
+    return {status:'ready',patient,patients,matcher,admission,discharge,plan,signature:fingerprint([signature,patientId,admission,discharge,plan?.writeReady?plan.targets?.map(t=>t.path):null])};
+  }
+  async function rootFolders(force=false){
+    if(rootPending)return rootPending;
+    if(!force&&rootListing&&rootExpires>now())return rootListing;
+    rootPending=source.list(root).then(items=>{rootListing=items;rootExpires=now()+60000;return items;}).finally(()=>{rootPending=null;});
+    return rootPending;
+  }
+  function chooseFolder(ctx,all){
+    const {patient,patients,matcher,plan}=ctx,options=patientNameOptions(patient);
     const folders=all.filter(f=>f.type==='dir'&&directDiskChild(root,f)&&!excludedPlanSegment(f.name)&&matcher.matchesOptions(f.name,options));
     const uniquelyOwned=folders.filter(f=>patients.filter(p=>matcher.matchesOptions(f.name,patientNameOptions(p))).length===1);
     let folder=uniquelyOwned.length===1?uniquelyOwned[0]:null;
@@ -283,8 +313,7 @@ export function createDoctorsDocuments({env,listPatients,nameVariants,diskRead,g
       const roots=new Set(plan.targets.map(t=>t.path.slice(prefix.length).split('/')[0]));
       if(roots.size===1){const chosen=uniquelyOwned.filter(f=>roots.has(f.name));if(chosen.length===1)folder=chosen[0];}
     }
-    if(!folder)return {status:folders.length?'ambiguous':'missing'};
-    return {status:'ready',patient,patients,matcher,admission,discharge,folder};
+    return folder?{...ctx,folder}:{status:folders.length?'ambiguous':'missing'};
   }
   async function candidates(ctx){
     const files=[],queue=[{path:ctx.folder.path,depth:0}],seen=new Set();
@@ -300,47 +329,103 @@ export function createDoctorsDocuments({env,listPatients,nameVariants,diskRead,g
     }
     return files;
   }
+  const sameFile=(a,b)=>a.path===b.path&&a.name===b.name&&diskVersion(a)===diskVersion(b)&&diskVersion(a)&&a.created===b.created&&a.modified===b.modified;
   async function inspect(ctx,file){
     const version=diskVersion(file);if(!version)return null;
     const bytes=await source.download(file.path);
-    if(diskVersion(await source.stat(file.path))!==version||!verifyDiskBytes(bytes,version))return null;
+    if(!sameFile(file,await source.stat(file.path))||!verifyDiskBytes(bytes,version))return null;
     const doc=verifyMedicalDocument({bytes,file,kind:file.kind,...ctx,folder:ctx.folder.name});
     if(!doc)return null;
     return {file,version,doc,metadata:{id:id(ctx.patient,file,version),type:file.kind,date:doc.date,extension:doc.extension,dateKind:doc.dateKind}};
   }
-  async function list(patientId){
-    cache.delete(patientId);
-    const ctx=await context(patientId);
-    if(ctx.status!=='ready')return {status:ctx.status,documents:[],types:DOCUMENT_TYPES,doctor:null};
-    const files=await candidates(ctx),results=[];
-    for(let i=0;i<files.length;i+=3){
-      const group=await Promise.all(files.slice(i,i+3).map(async f=>{try{return await inspect(ctx,f);}catch{return null;}}));
-      results.push(...group.filter(Boolean));
+  const empty=status=>({status,documents:[],types:DOCUMENT_TYPES,doctor:null});
+  async function refresh(ctx,folders){
+    const key=ctx.patient.id;
+    const inFlight=pending.get(key);
+    if(inFlight){
+      if(inFlight.signature===ctx.signature)return inFlight.task;
+      try{await inFlight.task;}catch{}
+      return refresh(ctx,folders);
     }
-    results.sort((a,b)=>b.doc.date.localeCompare(a.doc.date)||(Date.parse(b.file.modified)||0)-(Date.parse(a.file.modified)||0));
-    // Keep only verified metadata in a short-lived process cache, not clinical text.
-    for(const [key,item] of cache)if(item.expires<now())cache.delete(key);
-    if(cache.size>=100)cache.clear();
-    cache.set(patientId,{expires:now()+120000,episode:ctx.patient.episode,admission:ctx.admission,files:results.map(({file,metadata})=>({file,metadata}))});
-    const byType=DOCUMENT_TYPES.map(([type,label])=>{
-      const documents=results.filter(x=>x.metadata.type===type).map(x=>x.metadata);
-      const unverified=files.filter(f=>f.kind===type).length>documents.length;
-      return {type,label,documents,status:documents.length?'available':unverified?'unverified':'missing'};
-    });
-    const doctor=results.find(r=>r.metadata.type==='final'&&r.doc.doctor)?.doc.doctor||results.find(r=>r.metadata.type==='intake'&&r.doc.doctor)?.doc.doctor||results.find(r=>r.metadata.type==='plan'&&r.doc.doctor)?.doc.doctor||null;
-    return {status:'ready',types:byType,doctor};
+    const task=(async()=>{
+      const resolved=chooseFolder(ctx,folders||await rootFolders());
+      if(resolved.status!=='ready'){forget(key);return empty(resolved.status);}
+      const files=await candidates(resolved),previous=cache.get(key);
+      const old=previous?.signature===ctx.signature&&previous.folder===resolved.folder.path?previous.results:[];
+      const results=[];
+      for(let i=0;i<files.length;i+=3){
+        const group=await Promise.all(files.slice(i,i+3).map(async f=>{
+          const existing=old.find(x=>x.file.kind===f.kind&&sameFile(x.file,f));
+          if(existing)return existing;
+          try{return await inspect(resolved,f);}catch{return null;}
+        }));
+        results.push(...group.filter(Boolean));
+      }
+      results.sort((a,b)=>b.doc.date.localeCompare(a.doc.date)||(Date.parse(b.file.modified)||0)-(Date.parse(a.file.modified)||0));
+      const types=DOCUMENT_TYPES.map(([type,label])=>{
+        const documents=results.filter(x=>x.metadata.type===type).map(x=>x.metadata);
+        const unverified=files.filter(f=>f.kind===type).length>documents.length;
+        return {type,label,documents,status:documents.length?'available':unverified?'unverified':'missing'};
+      });
+      const doctor=results.find(r=>r.metadata.type==='final'&&r.doc.doctor)?.doc.doctor||results.find(r=>r.metadata.type==='intake'&&r.doc.doctor)?.doc.doctor||results.find(r=>r.metadata.type==='plan'&&r.doc.doctor)?.doc.doctor||null;
+      const view={status:'ready',types,doctor};
+      // Never retain an oversized snapshot in the bounded process cache.
+      store(key,{view,results,signature:ctx.signature,folder:resolved.folder.path,expires:now()+maxAge,refreshAt:now()+interval});
+      return view;
+    })().finally(()=>pending.delete(key));
+    pending.set(key,{signature:ctx.signature,task});return task;
+  }
+  async function list(patientId){
+    const ctx=await context(patientId);
+    if(ctx.status!=='ready'){forget(patientId);return empty(ctx.status);}
+    const saved=cache.get(patientId);
+    if(saved?.signature===ctx.signature&&saved.expires>now()){
+      if(saved.refreshAt<=now())void refresh(ctx).catch(()=>{});
+      return saved.view;
+    }
+    forget(patientId);
+    return refresh(ctx);
   }
   async function read(patientId,documentId){
     if(typeof documentId!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(documentId))return null;
-    let saved=cache.get(patientId);
-    if(!saved||saved.expires<now()){await list(patientId);saved=cache.get(patientId);}
-    if(!saved)return null;
-    const match=saved.files.find(f=>f.metadata.id===documentId);if(!match)return null;
     const ctx=await context(patientId);
-    if(ctx.status!=='ready'||ctx.patient.episode!==saved.episode||ctx.admission!==saved.admission||!match.file.path.startsWith(ctx.folder.path+'/'))return null;
-    const verified=await inspect(ctx,match.file);if(!verified||verified.metadata.id!==documentId)return null;
-    return {...verified.metadata,blocks:verified.doc.blocks,doctor:verified.doc.doctor,
+    if(ctx.status!=='ready'){forget(patientId);return null;}
+    let saved=cache.get(patientId);
+    if(!saved||saved.expires<=now()||saved.signature!==ctx.signature){
+      forget(patientId);await refresh(ctx);saved=cache.get(patientId);
+    }
+    if(!saved||saved.signature!==ctx.signature)return null;
+    const match=saved.results.find(f=>f.metadata.id===documentId);if(!match)return null;
+    // One cheap metadata request, not another download or a rescan of the root.
+    if(!sameFile(match.file,await source.stat(match.file.path))){
+      forget(patientId);void refresh(ctx).catch(()=>{});return null;
+    }
+    return {...match.metadata,blocks:match.doc.blocks,doctor:match.doc.doctor,
       originalUrl:'https://disk.yandex.ru/client/disk/'+match.file.path.slice(6).split('/').slice(0,-1).map(encodeURIComponent).join('/')+'%7Cselect/disk/'+match.file.path.slice(6).split('/').map(encodeURIComponent).join('/')};
   }
-  return {enabled,list,read};
+  async function refreshAll(){
+    if(!enabled)return;
+    if(sweep)return sweep;
+    sweep=(async()=>{
+      const active=await listActivePatients({requireHealthy:true}),activeIds=new Set(active.filter(p=>p.registry&&validIsoDate(p.episode)).map(p=>p.id));
+      for(const key of cache.keys())if(!activeIds.has(key))forget(key);
+      if(!activeIds.size)return;
+      const [shared,folders]=await Promise.all([base(),rootFolders(true)]);
+      // Sequential patients and at most three document downloads at a time,
+      // so the ordinary plan sync and user requests are not starved.
+      for(const key of activeIds){
+        const ctx=await context(key,shared);
+        if(ctx.status!=='ready'){forget(key);continue;}
+        try{await refresh(ctx,folders);}catch{/* isolate one unavailable folder */}
+      }
+    })().finally(()=>{sweep=null;});
+    return sweep;
+  }
+  async function cycle(){
+    try{await refreshAll();}catch{console.warn('MEDSI_DOCUMENT_SYNC_UNAVAILABLE');}
+    finally{if(!stopped){timer=setTimeout(cycle,interval);timer.unref?.();}}
+  }
+  function start(){if(!enabled||!stopped)return;stopped=false;timer=setTimeout(cycle,1000);timer.unref?.();}
+  function stop(){stopped=true;if(timer)clearTimeout(timer);timer=null;}
+  return {enabled,list,read,refreshAll,start,stop};
 }

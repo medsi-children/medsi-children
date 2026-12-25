@@ -399,7 +399,7 @@ test('educator patient shortcut is a native shared screen with one existing sess
   for(const page of [html,doctorHtml])assert.match(page,/tutors\/shared-patients\.js/);
   assert.doesNotMatch(html,/medsi-patients-ready|embedded=1/);
   assert.match(main,/MedsiPatients\.mount\(\{/);
-  assert.match(main,/canEdit:window\.MedsiStaffPermissions\.can\(staffRole,'discharge'\)/);
+  assert.match(main,/canEdit:!staffPreview&&window\.MedsiStaffPermissions\.can\(staffRole,'discharge'\)/);
   assert.match(main,/if\(body\|\|!path\.startsWith\('\/patients\?'\)\)throw/);
   assert.match(main,/MedsiOverlayTransport\.request\(await ensureD1Fresh\(\),'\/doctors\/api\/educator-patients'/);
   assert.match(main,/panel\.loadPatients\(panel\.hasData\(\)\)/);
@@ -1057,7 +1057,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=consultation-counter-1/);
+  assert.match(html,/shared-patients\.css\?v=clinical-documents-1/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1330,7 +1330,7 @@ test('neurologist plan and completion distinguish unknown from no; ordinary doct
   assert.match(js,/label:'ЭЭГ'/);assert.match(js,/label:'Осмотр'/);
   assert.match(js,/planned==null\?'нет данных':planned\?'есть':'нет'/);
   assert.match(js,/completed===true\?'Выполнено: да':'Выполнено: нет'/);
-  assert.match(js,/if\(staffRole==='psychologist'[\s\S]*?checks.append\(neurologyStrip\(patient\)\)/);
+  assert.match(js,/if\(active==='eeg'\)content.append\(neurologyStrip\(patient\)\)/);
   assert.doesNotMatch(js,/checks\.append\(walk\)/);
 });
 test('neurologist acknowledgement updates locally and protects against stale list responses',()=>{
@@ -1348,7 +1348,7 @@ test('walk check preserves the last acknowledged state, blocks duplicate writes 
   const window={};new Function('window','document',source)(window,document);
   const pending=[],calls=[];
   const patient={id:'synthetic',childName:'Тест',parents:[],admission:null,discharge:null,eegPlanned:false,walkAllowed:false,walkEditable:true};
-  const panel=window.MedsiPatients.mount({request:(path,options)=>{if(path.startsWith('/patients?'))return Promise.resolve({patients:[patient]});calls.push([path,options]);return new Promise((resolve,reject)=>pending.push({resolve,reject}));}});
+  const panel=window.MedsiPatients.mount({staffRole:'educator',request:(path,options)=>{if(path.startsWith('/patients?'))return Promise.resolve({patients:[patient]});calls.push([path,options]);return new Promise((resolve,reject)=>pending.push({resolve,reject}));}});
   const find=(item,predicate)=>predicate(item)?item:item.children?.map(child=>find(child,predicate)).find(Boolean);
   const check=()=>find(elements.get('patientList'),item=>item.className?.split(' ').includes('patient-walk-check'));
   await panel.loadPatients();
@@ -1366,7 +1366,7 @@ test('walk check preserves the last acknowledged state, blocks duplicate writes 
   assert.equal(panel.snapshot()[0].walkAllowed,false);
 });
 
-test('quick lists show independent neurology services and walking groups, share edits, and expand consultations for every role',async()=>{
+test('quick lists are only for educator/admin, clinical sections are inside each patient card',async()=>{
  const source=read('tutors/shared-patients.js');
  const rows=[
   {id:'a',childName:'А Тест',eegPlanned:false,walkAllowed:false},
@@ -1389,14 +1389,29 @@ test('quick lists show independent neurology services and walking groups, share 
   const flatten=n=>[n.textContent,...(n.children||[]).flatMap(flatten)].join(' ');
   const psych=()=>find(list(),n=>n.className?.split(' ').includes('patient-psychology'));
   await panel.loadPatients();
-  const clinical=['doctor','psychologist','director'].includes(role);
-  if(clinical)assert.equal(psych().tag,'div');else assert.equal(psych(),undefined);
-  assert.equal(Boolean(find(list(),n=>n.className?.split(' ').includes('patient-eeg'))),role==='psychologist');
+  const clinical=['doctor','psychologist'].includes(role);
+  assert.equal(psych(),undefined);
+  assert.equal(Boolean(find(list(),n=>n.className?.split(' ').includes('patient-eeg'))),false);
   assert.equal(find(list(),n=>n.className?.split(' ').includes('patient-walk-check')),undefined);
   assert.match(flatten(list()),/Выписка/);
-  assert.equal(tabs().length,3);tabs()[0].onclick();
+  if(clinical){
+    assert.equal(tabs().length,0);
+    const card=list().children[2];
+    const section=find(card,n=>n.className==='patient-clinical-segments');
+    assert.deepEqual(section.children.map(c=>c.textContent),['Невролог','Психолог']);
+    section.children[0].onclick();
+    assert.ok(find(list().children[2],n=>n.className?.split(' ').includes('patient-eeg')));
+    const refreshed=find(list().children[2],n=>n.className==='patient-clinical-segments');
+    refreshed.children[1].onclick();
+    assert.match(flatten(list().children[2]).replace(/\s+/gu,' '),/Тестовый специалист ИК 2\/4/);
+    find(list().children[2],n=>n.className==='patient-clinical-segments').children[1].onclick();
+    assert.equal(psych(),undefined);
+    continue;
+  }
+  if(role==='director'){assert.equal(tabs().length,0);continue;}
+  assert.equal(tabs().length,2);tabs()[0].onclick();
   const labels=()=>list().children.map(group=>group.children[0].children[0].textContent);
-  assert.match(flatten(tabs()[0]),/Невролог/);assert.match(flatten(tabs()[2]),/Психолог/);
+  assert.match(flatten(tabs()[0]),/Невролог/);assert.match(flatten(tabs()[1]),/Прогулка/);
   const table=()=>list().children[0].children[0];
   const matrix=()=>table().children[1].children;
   const status=(row,col)=>matrix()[row].children[col].children[0];
@@ -1429,9 +1444,8 @@ test('quick lists show independent neurology services and walking groups, share 
   tabs()[1].onclick();assert.deepEqual(labels(),['Можно гулять: да','Можно гулять: нет']);
   const walk=find(list().children[1],n=>n.className?.split(' ').includes('patient-walk-check'));
   if(editable){await walk.onclick();assert.match(flatten(list().children[0]),/А Тест/);assert.equal(calls.at(-1)[0],'/walk-permission');}else assert.equal(walk,undefined);
-  tabs()[2].onclick();assert.equal(psych().tag,'div');assert.match(flatten(list()).replace(/\s+/gu,' '),/Тестовый специалист ИК 2\/4/);
-  tabs()[2].onclick();if(clinical)assert.equal(psych().tag,'div');else assert.equal(psych(),undefined);
-  assert.equal(Boolean(find(list(),n=>n.className?.split(' ').includes('patient-eeg'))),role==='psychologist');
+  tabs()[1].onclick();assert.equal(psych(),undefined);
+  assert.equal(Boolean(find(list(),n=>n.className?.split(' ').includes('patient-eeg'))),false);
  }
 });
 
@@ -1464,4 +1478,20 @@ test('patient display hides patronymics only for educator and administrator',()=
   }
   for(const role of ['doctor','psychologist','director'])assert.equal(display('Тестов Иван Иванович',role),'Тестов Иван Иванович');
   assert.match(js,/childNameParts\(patient\.childName\)\.patronymic/);
+});
+
+test('patient document tab is lazy, role-specific and requests only the opened patient',async()=>{
+ const source=read('tutors/shared-patients.js');
+ for(const role of ['doctor','psychologist','administrator','educator']){
+  const elements=new Map(),node=tag=>({tag,isConnected:true,textContent:'',children:[],dataset:{},style:{},classList:{toggle(){}},attrs:{},append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items},setAttribute(k,v){this.attrs[k]=v}});
+  const document={getElementById:id=>{if(!elements.has(id))elements.set(id,{...node(),value:'',scrollTop:0});return elements.get(id)},createElement:node,createTextNode:value=>value};
+  const window={};new Function('window','document',source)(window,document);
+  const calls=[],rows=['a','b'].map(id=>({id,childName:'Пациент '+id,parents:[],admission:null,discharge:null,documentsAvailable:true,eegPlanned:false,walkAllowed:false}));
+  const panel=window.MedsiPatients.mount({staffRole:role,request:async path=>{calls.push(path);return path.startsWith('/patients?')?{patients:rows}:{status:'ready',types:[{label:'Лист назначений',status:'available',documents:[{id:'synthetic',date:'2035-02-14',type:'orders'}]}]};}});
+  const find=(item,predicate)=>predicate(item)?item:item.children?.map(child=>find(child,predicate)).find(Boolean);
+  await panel.loadPatients();assert.equal(calls.length,1);
+  const tab=find(elements.get('patientList'),n=>n.className==='patient-clinical-segment'&&n.textContent==='Документы');
+  if(['doctor','psychologist'].includes(role)){assert.ok(tab);tab.onclick();await Promise.resolve();await Promise.resolve();assert.equal(calls[1],'/patient-documents?patientId=a');assert.equal(calls.length,2);}
+  else assert.equal(tab,undefined);
+ }
 });

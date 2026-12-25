@@ -148,12 +148,15 @@ export function createDoctorsRouter(services, env) {
     const staffToken=String(req.get('X-Medsi-Chat-Session')||'');
     if(staffToken){
       try{
-        const auth=await services.sessions?.verifyWorker?.(staffToken)||(allowStaffPreviewDoctors(req.method,req.path)?await services.sessions?.verifyStaffPreview?.(staffToken):null);
+        const worker=await services.sessions?.verifyWorker?.(staffToken);
+        const preview=!worker&&allowStaffPreviewDoctors(req.method,req.path)?await services.sessions?.verifyStaffPreview?.(staffToken):null;
+        const auth=worker||preview;
         if(!isSpecialist(auth?.role)||auth.preview)return fail(res,401,'Войдите в панель сотрудника.');
-        req.staffRole=auth.role;
+        req.staffRole=auth.role;req.staffPreview=Boolean(preview);
         // Legacy doctor cookies may use the historical shared educator login.
         // Consultation details require an explicitly verified specialist or administrator role.
         req.canReadPsychologyCounts=['doctor','psychologist','administrator'].includes(auth.role);
+        req.canReadPatientDocuments=['doctor','psychologist'].includes(auth.role);
         return next();
       }catch{return fail(res,503,'Сервис временно недоступен.');}
     }
@@ -178,17 +181,33 @@ export function createDoctorsRouter(services, env) {
       const {syncIssue,diskWriteStatus,...visible}=base;
       const row=req.staffRole==='administrator'?{...base}:{...visible};
       if(req.canReadPsychologyCounts===true){
-        const canMark=['doctor','administrator'].includes(req.staffRole)&&!patient.hidden;
+        const canMark=!req.staffPreview&&['doctor','administrator'].includes(req.staffRole)&&!patient.hidden;
         row.eegPlanned=eegPlanned??null;row.eegCompleted=eegCompleted??null;
         row.eegEditable=canMark&&eegPlanned===true&&!!patient.admission;
         row.neuroPlanned=neuroPlanned??null;row.neuroCompleted=neuroCompleted??null;
         row.neuroEditable=canMark&&neuroPlanned===true&&!!patient.admission;
         row.walkAllowed=walkAllowed===true;row.walkEditable=canMark;
       }
-      if(req.canReadPsychologyCounts===true&&['doctor','administrator'].includes(req.staffRole)&&patient.hideable&&!patient.hidden){row.nameEditable=true;if(registryName)row.registryName=registryName;}
+      if(!req.staffPreview&&req.canReadPsychologyCounts===true&&['doctor','administrator'].includes(req.staffRole)&&patient.hideable&&!patient.hidden){row.nameEditable=true;if(registryName)row.registryName=registryName;}
+      if(req.staffPreview){row.editable=false;row.hideable=false;}
+      if(req.canReadPatientDocuments===true&&services.doctorsDocuments?.enabled&&!patient.hidden)row.documentsAvailable=true;
       return req.canReadPsychologyCounts===true&&Array.isArray(psychologySessions)?{...row,psychologySessions,...(psychologyStatus?{psychologyStatus}:{})}:row;
     })
   })));
+  const documentAccess=async(req,res,read)=>{
+    // Never use the historical shared doctor cookie for clinical files.
+    if(req.canReadPatientDocuments!==true)return fail(res,403,'Недостаточно прав.');
+    if(!services.doctorsDocuments?.enabled)return fail(res,503,'Документы временно недоступны.');
+    const {patientId,documentId}=req.query;
+    if(typeof patientId!=='string'||! /^[A-Za-z0-9_-]{43}$/.test(patientId))return fail(res,400,'Некорректный пациент.');
+    const active=(await roster.list({refresh:true,includeHidden:false})).some(p=>p.id===patientId&&!p.hidden);
+    if(!active)return fail(res,404,'Пациент больше не в списке.');
+    if(!read)return {ok:true,...await services.doctorsDocuments.list(patientId)};
+    const doc=await services.doctorsDocuments.read(patientId,documentId);
+    return doc?{ok:true,document:doc}:fail(res,409,'Документ изменился или не подтверждён. Обновите список документов.');
+  };
+  router.get('/patient-documents',run((req,res)=>documentAccess(req,res,false)));
+  router.get('/patient-document',run((req,res)=>documentAccess(req,res,true)));
   router.post('/patient-name',run(async(req,res)=>{
     if(req.canReadPsychologyCounts!==true||!['doctor','administrator'].includes(req.staffRole))return fail(res,403,'Недостаточно прав.');
     const result=await roster.setPatientName(req.body?.patientId,req.body?.childName,req.staffRole);

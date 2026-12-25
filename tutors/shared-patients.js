@@ -347,6 +347,128 @@
     };
     return check;
   }
+  // Only authenticated clinical profiles receive the document capability.
+  // Patient tabs stay collapsed until requested; clinical text lives in the
+  // dialog only, never in the browser's persisted storage or general roster.
+  const patientPanels=new Map(),documentLists=new Map();
+  const documentIcons={documents:'<path d="M5 3h9l5 5v13H5zM14 3v6h5M8 13h8m-8 4h8"/>',eeg:'<path d="M2 12h4l3-7 4 14 3-7h6"/>',psych:'<path d="M4 19V5a1 1 0 0 1 1-1h5l2 2 2-2h5a1 1 0 0 1 1 1v14h-6l-2 2-2-2zM12 6v15"/>'};
+  const dayIcons={
+    'У':['Утро','<path d="M3 16h18M4 20h16M8 13a4 4 0 1 1 8 0M12 2v3M4.5 6.5l2 2m13-2-2 2"/>'],
+    'Д':['День','<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/>'],
+    'В':['Вечер','<path d="M20 15.2A9 9 0 0 1 8.8 4a8.6 8.6 0 1 0 11.2 11.2Z"/>']
+  };
+  function docIcon(mark){
+    const wrapper=node('span','patient-doc-day-icon');wrapper.title=dayIcons[mark][0];wrapper.setAttribute('role','img');wrapper.setAttribute('aria-label',dayIcons[mark][0]);
+    wrapper.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+dayIcons[mark][1]+'</svg>';return wrapper;
+  }
+  function documentTable(block,orders){
+    const wrapper=node('div','patient-document-table-wrap');
+    wrapper.tabIndex=0;wrapper.setAttribute('aria-label',block.title||'Таблица документа');
+    const table=node('table','patient-document-table'+(orders?' patient-document-orders':''));
+    if(block.title)table.append(node('caption','',block.title));
+    const tbody=node('tbody'),coverage=new Map();
+    for(let i=0;i<block.rows.length;i++){
+      const row=node('tr');let column=0;
+      for(let j=0;j<block.rows[i].length;j++){
+        while((coverage.get(column)||0)>i)column++;
+        const cell=block.rows[i][j],text=String(cell.text??'');
+        const el=node(orders&&i<3?'th':'td','');
+        el.colSpan=Math.min(128,Math.max(1,Number(cell.colSpan)||1));el.rowSpan=Math.min(1500,Math.max(1,Number(cell.rowSpan)||1));
+        if(orders&&i<4&&Object.hasOwn(dayIcons,text.trim()))el.append(docIcon(text.trim()));
+        else el.textContent=text;
+        if(orders&&column===0&&el.colSpan===1)el.classList.add('patient-document-fixed');
+        if(el.rowSpan>1)for(let k=column;k<column+el.colSpan;k++)coverage.set(k,i+el.rowSpan);
+        column+=el.colSpan;row.append(el);
+      }
+      tbody.append(row);
+    }
+    table.append(tbody);wrapper.append(table);
+    const outer=node('div','patient-document-table-block');outer.append(wrapper);
+    if(orders){
+      const legend=node('div','patient-document-legend');
+      for(const [mark,[label]] of Object.entries(dayIcons)){const item=node('span');item.append(docIcon(mark),node('span','',label));legend.append(item);}outer.append(legend);
+    }
+    return outer;
+  }
+  async function openPatientDocument(patient,meta,label){
+    const dialog=node('dialog','patient-document-dialog');
+    const header=node('header','patient-document-header');
+    const close=node('button','patient-document-close','←');close.type='button';close.setAttribute('aria-label','Назад к карточке');close.onclick=()=>dialog.close();
+    const title=node('div');title.append(node('h2','',label),node('p','',displayChildName(patient.childName,staffRole)));header.append(close,title);
+    const content=node('article','patient-document-content'),status=node('p','patient-document-notice','Загружаем документ…');content.append(status);
+    let reloadList=false;dialog.append(header,content);document.body.append(dialog);dialog.addEventListener('close',()=>{dialog.remove();if(reloadList)renderPatients();},{once:true});dialog.showModal();
+    try{
+      const data=await request('/patient-document?patientId='+encodeURIComponent(patient.id)+'&documentId='+encodeURIComponent(meta.id));
+      if(!dialog.isConnected)return;
+      const doc=data?.document;if(!doc||!Array.isArray(doc.blocks))throw Error('Не удалось прочитать документ.');
+      content.replaceChildren();
+      const summary=node('div','patient-document-summary');
+      summary.append(node('span','',(doc.dateKind==='admission'?'Поступление: ':doc.dateKind==='period'?'Начало периода: ':'Дата: ')+dateText(doc.date)),node('span','patient-document-format',doc.extension==='xlsx'?'Excel':'Word'));
+      if(doc.doctor)summary.append(node('strong','',doc.doctor));content.append(summary);
+      const body=node('div','patient-document-body');
+      for(const block of doc.blocks){
+        if(block.kind==='paragraph'){
+          if(block.headingPrefix&&block.text.startsWith(block.headingPrefix)){body.append(node('h3','',block.headingPrefix.trim()),node('p','',block.text.slice(block.headingPrefix.length).trimStart()));}
+          else body.append(node(block.heading?'h3':'p','',block.text));
+        }else if(block.kind==='table'&&Array.isArray(block.rows))body.append(documentTable(block,doc.type==='orders'));
+        else if(block.kind==='notice')body.append(node('p','patient-document-notice',block.text));
+      }
+      content.append(body);
+      if(typeof doc.originalUrl==='string'&&doc.originalUrl.startsWith('https://disk.yandex.ru/client/disk/')){
+        const original=node('a','patient-document-original','Открыть оригинал');original.href=doc.originalUrl;original.target='_blank';original.rel='noopener noreferrer';content.append(original);
+      }
+    }catch(error){documentLists.delete(patient.id);reloadList=true;if(dialog.isConnected)status.textContent=error.message||'Документ временно недоступен.';}
+  }
+  function documentInventory(patient,container,state){
+    container.replaceChildren();
+    if(state?.error){container.append(node('p','patient-document-notice',state.error));const retry=node('button','patient-document-retry','Повторить');retry.type='button';retry.onclick=()=>{documentLists.delete(patient.id);loadPatientDocuments(patient,container);};container.append(retry);return;}
+    if(!state?.data){container.append(node('p','patient-document-notice','Загружаем документы…'));return;}
+    if(state.data.status!=='ready'){container.append(node('p','patient-document-notice',state.data.status==='ambiguous'?'Папка пациента не подтверждена.':state.data.status==='missing'?'Папка не найдена.':'Документы временно недоступны.'));return;}
+    if(state.data.doctor){const doctor=node('div','patient-document-doctor');doctor.append(node('span','','Лечащий врач'),node('strong','',state.data.doctor));container.append(doctor);}
+    for(const type of state.data.types||[]){
+      const group=node('div','patient-document-group');
+      if(!type.documents?.length){
+        const row=node('div','patient-document-row patient-document-unavailable');const symbol=node('span','patient-document-icon');symbol.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+documentIcons.documents+'</svg>';
+        const text=node('div','patient-document-label');text.append(node('strong','',type.label),node('small','',type.status==='unverified'?'Документ не подтверждён':'Нет документа'));row.append(symbol,text);group.append(row);
+      }else for(let i=0;i<type.documents.length;i++){
+        const doc=type.documents[i],row=node('button','patient-document-row');row.type='button';
+        const symbol=node('span','patient-document-icon');symbol.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+documentIcons.documents+'</svg>';
+        const text=node('span','patient-document-label');text.append(node('strong','',type.label),node('small','',(doc.dateKind==='admission'?'Поступление ':doc.dateKind==='period'?'с ':'')+dateText(doc.date)+(type.documents.length>1?' · '+(i+1)+' из '+type.documents.length:'')));
+        row.append(symbol,text,node('span','patient-document-arrow','›'));row.onclick=()=>openPatientDocument(patient,doc,type.label);group.append(row);
+      }
+      container.append(group);
+    }
+  }
+  function loadPatientDocuments(patient,container){
+    let state=documentLists.get(patient.id);
+    if(state?.data&&Date.now()-state.at>120000){documentLists.delete(patient.id);state=null;}
+    if(!state){
+      state={at:Date.now()};
+      documentLists.set(patient.id,state);
+      state.promise=request('/patient-documents?patientId='+encodeURIComponent(patient.id)).then(data=>{state.data=data;state.at=Date.now();},error=>{state.error=error.message||'Не удалось загрузить документы.';});
+    }
+    documentInventory(patient,container,state);
+    if(state.promise&&!state.data&&!state.error)state.promise.then(()=>{if(container.isConnected)documentInventory(patient,container,state);});
+  }
+  function patientClinicalTabs(patient){
+    const outer=node('div','patient-clinical-tabs'),tabs=node('div','patient-clinical-segments'),content=node('div','patient-clinical-content');
+    const options=[...(patient.documentsAvailable?[['documents','Документы']]:[]),['eeg','Невролог'],['psych','Психолог']];
+    const active=patientPanels.get(patient.id);
+    for(const [key,label] of options){
+      const button=node('button','patient-clinical-segment',label);button.type='button';button.setAttribute('aria-expanded',String(active===key));
+      button.onclick=()=>{if(patientPanels.get(patient.id)===key)patientPanels.delete(patient.id);else patientPanels.set(patient.id,key);renderPatients();};
+      tabs.append(button);
+    }
+    outer.append(tabs);
+    if(active&&options.some(([k])=>k===active)){
+      if(active==='eeg')content.append(neurologyStrip(patient));
+      else if(active==='psych')content.append(psychologyStrip(patient,'expanded')||node('p','patient-document-notice',patient.psychologyStatus==='ready'?'Занятия не указаны':'Нет данных о занятиях'));
+      else if(active==='documents')loadPatientDocuments(patient,content);
+      outer.append(content);
+    }
+    return outer;
+  }
+
   function patientRow(patient,day,scale){
     const row=node('li','medsi-roster-line patient-card');
     const name=displayChildName(patient.childName,staffRole)||'Имя ребёнка не указано';
@@ -388,14 +510,8 @@
     }
     dates.append(patientDate('Госпитализация',patient.admission),discharge);
     row.append(identity,dates);
-    const checks=node('div','patient-checks');
-    const clinicalMain=['doctor','psychologist','director'].includes(staffRole);
-    if(staffRole==='psychologist'&&(Object.hasOwn(patient,'eegPlanned')||Object.hasOwn(patient,'neuroPlanned')))checks.append(neurologyStrip(patient));
-    if(checks.children.length)row.append(checks);
-    if(clinicalMain){
-      const psychology=psychologyStrip(patient,'expanded');if(psychology)row.append(psychology);
-    }
     row.append(patientDeadline(patient,day,scale));
+    if(!patient.hidden&&['doctor','psychologist'].includes(staffRole))row.append(patientClinicalTabs(patient));
     if(syncPanel)row.append(syncPanel);
     if(patient.hideable){
       const visibility=node('button','patient-icon '+(patient.hidden?'patient-restore':'patient-remove'));
@@ -512,10 +628,10 @@
   const quickTopics=[['eeg','Невролог','<path d="M2 12h4l3-7 4 14 3-7h6"/>'],['walk','Прогулка','<path d="M12 22v-6m0 0H5l4-6H6l6-8 6 8h-3l4 6h-7"/>'],['psych','Психолог','<path d="M4 19V5a1 1 0 0 1 1-1h5l2 2 2-2h5a1 1 0 0 1 1 1v14h-6l-2 2-2-2zM12 6v15"/>']];
   function quickTabs(){
     const tabs=id('patientQuickTabs');
-    const enabled=!showHidden&&patients.some(p=>Object.hasOwn(p,'eegPlanned')||Object.hasOwn(p,'neuroPlanned')||Object.hasOwn(p,'walkAllowed')||Object.hasOwn(p,'psychologySessions'));
+    const enabled=['educator','administrator'].includes(staffRole)&&!showHidden&&patients.some(p=>Object.hasOwn(p,'eegPlanned')||Object.hasOwn(p,'neuroPlanned')||Object.hasOwn(p,'walkAllowed'));
     tabs.classList.toggle('hidden',!enabled);
     if(!enabled){quickTopic=null;tabs.replaceChildren();return;}
-    tabs.replaceChildren(...quickTopics.map(([key,label,icon])=>{
+    tabs.replaceChildren(...quickTopics.filter(([key])=>key!=='psych').map(([key,label,icon])=>{
       const button=node('button','patient-quick-tab patient-quick-'+key);
       button.type='button';button.setAttribute('aria-expanded',String(quickTopic===key));button.setAttribute('aria-controls','patientList');
       button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+icon+'</svg>';
@@ -646,7 +762,7 @@
     id('refreshPatients').onclick=()=>loadPatients(false,true);
     id('patientSearch').oninput=renderPatients;
     id('patientHiddenToggle').onclick=()=>{showHidden=!showHidden;renderPatients();};
-    if(onBack)id('patientBack').onclick=onBack;
+    if(onBack)id('patientBack').onclick=()=>{documentLists.clear();patientPanels.clear();for(const dialog of document.querySelectorAll?.('.patient-document-dialog')||[])dialog.close();onBack();};
     return Object.freeze({loadPatients,hasData:()=>loaded,snapshot:()=>patients.slice()});
   }
   // A native click remains available for mouse and keyboard. On touch screens

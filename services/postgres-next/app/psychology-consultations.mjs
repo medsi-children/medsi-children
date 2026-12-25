@@ -60,7 +60,7 @@ function sections(rows){
  const out=[];
  for(let i=1;i<rows.length;i++){
   const h=monthHeader(rows[i][0]);
-  if(h)out.push({...h,index:i,offset:out.length?out.at(-1).offset+(h.month-out.at(-1).month+12)%12:0});
+  if(h)out.push({...h,headerYear:h.year,index:i,offset:out.length?out.at(-1).offset+(h.month-out.at(-1).month+12)%12:0});
  }
  // Use explicit dates/years as anchors, never the current year by default.
  const anchors=new Set();
@@ -82,10 +82,19 @@ function sections(rows){
   s.evidence=s.year??(years.size===1?[...years][0]:null);
   if(s.evidence)anchors.add(s.evidence*12+s.month-1-s.offset);
  }
- // Contradictory anchors must not reassign an undated historical course.
- if(anchors.size!==1)return out.map(s=>({...s,year:s.evidence||null}));
- const anchor=[...anchors][0];
- return out.map(s=>({...s,year:s.conflict?null:Math.floor((anchor+s.offset)/12)}));
+ // Keep strict date inference separate from the display cohort. Explicit
+ // month/year headings establish chronology even if a patient's date is
+ // mistyped. Never use that chronology to repair a source document.
+ const headings=new Set(out.filter(s=>s.headerYear).map(s=>s.headerYear*12+s.month-1-s.offset));
+ const headingAnchor=headings.size===1?[...headings][0]:null;
+ const dateAnchor=anchors.size===1?[...anchors][0]:null;
+ const cohortAnchor=headingAnchor??dateAnchor;
+ const tailOffset=out.at(-1)?.offset??-100;
+ return out.map(s=>({...s,
+  year:dateAnchor===null?(s.evidence||null):s.conflict?null:Math.floor((dateAnchor+s.offset)/12),
+  cohortMonth:cohortAnchor===null?(s.evidence?s.evidence*12+s.month-1:null):cohortAnchor+s.offset,
+  recentTail:tailOffset-s.offset<=2
+ }));
 }
 const int=v=>/^\d{1,3}$/u.test(clean(v))?Number(clean(v)):null;
 export function consultationService(value){
@@ -147,7 +156,7 @@ export function dedicatedNotePlan(value,service){
  if(family&&service?.key==='семейная')return int(family[1]);
  return explicitNotePlan(s);
 }
-export function parseConsultationRows(rows,psychologist,{planColumnOnly=PROVIDERS.some(p=>p.name===psychologist&&p.planColumnOnly)}={}){
+export function parseConsultationRows(rows,psychologist,{planColumnOnly=PROVIDERS.some(p=>p.name===psychologist&&p.planColumnOnly),retainUncertain=false}={}){
  if(!Array.isArray(rows)||!rows.length||norm(rows[0][2])!=='стационар'||norm(rows[0][3])!=='услуга'||norm(rows[0][4])!=='сделано')
   throw Error('CONSULTATIONS_HEADER_MISMATCH');
  const periods=sections(rows),out=[],pending=[],confirmed=new Map();let s=null,next=0;
@@ -164,15 +173,29 @@ export function parseConsultationRows(rows,psychologist,{planColumnOnly=PROVIDER
   if(!dates){
    const range=span.exec(clean(row[2]));
    const end=dateParts(range?.[2]);
-   if(!end||end.y||end.m<=12||end.d<1||end.d>31||!s?.year)continue;
-   dates=period(range[1]+'-',s);
-   if(!dates)continue;
-   badEnd=end;
+   if(end&&!end.y&&end.m>12&&end.d>=1&&end.d<=31&&s?.year){
+    dates=period(range[1]+'-',s);
+    if(dates)badEnd=end;
+   }
+   if(!dates){
+    // Retain a clearly inpatient row even when its dates cannot be parsed.
+    // A standalone ambulatory/check-up date is not a hospital course.
+    const station=clean(row[2]),ambulatory=clean(row[1]);
+    const inpatient=Boolean(range)||(!ambulatory&&(!station||/^стационар/iu.test(station)));
+    if(!retainUncertain||!s||!inpatient)continue;
+    dates={admission:null,discharge:null,explicitStart:false};
+   }
   }
   const notePlan=planColumnOnly?(planHeader(rows[0][5])?dedicatedNotePlan(row[5],service):null):explicitNotePlan(row[5]);
   const planConflict=!planColumnOnly&&notePlan!==null&&service.planned!==null&&notePlan!==service.planned;
   const planned=planColumnOnly?notePlan:planConflict?null:service.planned??notePlan;
-  const record={parts,options,psychologist,...dates,...service,planned,done:int(row[4]),planConflict};
+  const done=int(row[4]);
+  const datedMonth=dates.admission?dates.admission.split('-').map(Number):null;
+  const sourceCohort=retainUncertain?(s?{month:s.month,absolute:s.cohortMonth,tail:s.recentTail,order:s.index}:
+   datedMonth?{month:datedMonth[1],absolute:datedMonth[0]*12+datedMonth[1]-1,tail:false,order:0}:null):null;
+  // A genuinely empty record is not an invented appointment.
+  if(retainUncertain&&!dates.admission&&done===null&&planned===null)continue;
+  const record={parts,options,psychologist,...dates,...service,planned,done,planConflict,...(sourceCohort?{sourceCohort}:{})};
   const key=courseKey(options,dates);
   if(badEnd){
    pending.push({key,record,day:badEnd.d});
@@ -186,9 +209,9 @@ export function parseConsultationRows(rows,psychologist,{planColumnOnly=PROVIDER
  }
  for(const {key,record,day} of pending){
   const ends=confirmed.get(key);
-  if(ends?.size!==1)continue;
-  const [discharge]=ends;
-  if(Number(discharge.slice(-2))===day)out.push({...record,discharge,requiresRegistryEnd:true});
+  const discharge=ends?.size===1?[...ends][0]:null;
+  if(discharge&&Number(discharge.slice(-2))===day)out.push({...record,discharge,requiresRegistryEnd:true});
+  else if(retainUncertain&&record.sourceCohort)out.push({...record,admission:null,discharge:null,explicitStart:false});
  }
  return out;
 }
@@ -206,7 +229,7 @@ export function consultationYears(patients,records){
   const end=p.registryDischarge;
   if(!p.episode||!end||!names.length||Date.parse(end)-Date.parse(p.episode)<365*86400000)continue;
   if(people.some(other=>other.p.id!==p.id&&matchOptions(names,other.names)))continue;
-  const relevant=records.filter(r=>!r.requiresRegistryEnd&&matchOptions(names,r.options||[r.parts]));
+  const relevant=records.filter(r=>r.admission&&!r.requiresRegistryEnd&&matchOptions(names,r.options||[r.parts]));
   if(relevant.some(r=>r.admission===p.episode))continue;
   const candidates=relevant.filter(r=>r.discharge===end||r.admission.slice(5)===p.episode.slice(5));
   const starts=new Set(candidates.map(r=>r.admission));
@@ -219,27 +242,69 @@ export function consultationYears(patients,records){
  }
  return corrections;
 }
-export function matchConsultations(patients,records){
+// A current worksheet cohort is independent of the exact hospital admission.
+// Use the preceding/current/following month, including cross-year sections.
+// For an unanchored sheet only its recent tail is eligible, never all history.
+function recentCohort(record,now,patient){
+ const cohort=record.sourceCohort;
+ if(!cohort)return false;
+ const local=new Date(now+3*3600000);
+ const current=local.getUTCFullYear()*12+local.getUTCMonth();
+ if(Number.isInteger(cohort.absolute)){
+  if(Math.abs(cohort.absolute-current)>1)return false;
+  // Only rule out an unmistakably older course: a prior month, a credible
+  // completed period, and a substantial gap before a recent admission.
+  // An ordinary admission mismatch or bad year cannot reject a current row.
+  if(cohort.absolute<current&&record.discharge&&patient?.episode){
+   const [y,m]=record.discharge.split('-').map(Number);
+   const [py,pm]=patient.episode.split('-').map(Number);
+   const gap=(Date.parse(patient.episode)-Date.parse(record.discharge))/86400000;
+   if(Math.abs(y*12+m-1-cohort.absolute)<=1&&py*12+pm-1===current&&gap>=14)return false;
+  }
+  return true;
+ }
+ if(!cohort.tail||![current-1,current,current+1].some(m=>m%12+1===cohort.month))return false;
+ // Without any credible month-year anchor, a clearly historical dated row
+ // must not be relabelled as a current course merely by the patient's name.
+ if(record.admission){
+  const [y,m]=record.admission.split('-').map(Number);
+  if(Math.abs(y*12+m-1-current)>2)return false;
+ }
+ return true;
+}
+export function matchConsultations(patients,records,{now=Date.now()}={}){
  const result=new Map(),candidates=patients.map(p=>({p,options:patientNameOptions(p)}));
  for(const record of records){
-  const found=candidates.filter(({p,options})=>p.episode===record.admission&&matchOptions(options,record.options||[record.parts]));
-  if(found.length!==1)continue;
-  if(record.requiresRegistryEnd&&found[0].p.registryDischarge!==record.discharge)continue;
-  const id=found[0].p.id;
+  const named=candidates.filter(({options})=>matchOptions(options,record.options||[record.parts]));
+  const exact=record.admission?named.filter(({p})=>p.episode===record.admission&&(!record.requiresRegistryEnd||p.registryDischarge===record.discharge)):[];
+  let found=exact.length===1?exact[0]:null;
+  // Never choose between two same-name current patients on an uncertain
+  // date. A unique full-name match in a recent cohort is sufficient.
+  if(!found&&named.length===1&&recentCohort(record,now,named[0].p))found=named[0];
+  if(!found)continue;
+  const id=found.p.id;
   if(!result.has(id))result.set(id,new Map());
   const byPsych=result.get(id);
   if(!byPsych.has(record.psychologist))byPsych.set(record.psychologist,new Map());
   const services=byPsych.get(record.psychologist);
   if(!services.has(record.key))services.set(record.key,[]);
-  services.get(record.key).push(record);
+  services.get(record.key).push({...record,exact:exact.includes(found),recent:recentCohort(record,now,found.p)});
  }
  return new Map([...result].map(([id,byPsych])=>[id,{
   psychologists:[...byPsych.keys()],
   sessions:[...byPsych].map(([psychologist,services])=>({psychologist,items:[...services.values()].map(rows=>{
-   // Repeated rows may be monthly copies or separate courses. Do not sum
-   // unverified duplicates, or expose a made-up remaining number.
-   const unique=new Map(rows.map(r=>[JSON.stringify([r.discharge,r.planned,r.done,Boolean(r.planConflict)]),r]));
-   const first=rows[0],unambiguous=unique.size===1&&!rows.some(r=>r.planConflict);
+   // A current worksheet cohort takes precedence over historical exact
+   // dates (which may themselves be a wrong registry year). Within that
+   // cohort prefer exact evidence; otherwise use the latest section.
+   // Conflicting repeats stay unknown rather than being added together.
+   const recent=rows.filter(r=>r.recent);
+   const source=recent.length?recent:rows;
+   const exact=source.filter(r=>r.exact);
+   const latestOrder=Math.max(...source.map(x=>x.sourceCohort?.order??-1));
+   const scoped=exact.length?exact:source.filter(r=>r.sourceCohort?.order===latestOrder);
+   const selected=scoped.length?scoped:source;
+   const unique=new Map(selected.map(r=>[JSON.stringify([...(exact.length?[r.discharge]:[]),r.planned,r.done,Boolean(r.planConflict)]),r]));
+   const first=selected[0],unambiguous=unique.size===1&&!selected.some(r=>r.planConflict);
    const planned=unambiguous?first.planned:null,done=unique.size===1?first.done:null;
    return {label:first.label,planned,done,remaining:planned!==null&&done!==null&&done<=planned?planned-done:null,needsReview:!unambiguous||planned!==null&&done!==null&&done>planned};
   })}))
@@ -271,7 +336,7 @@ export function decodeConsultationGviz(text,provider){
  // Header labels, not typed data rows: GViz otherwise drops header strings
  // in predominantly numeric/date columns. Retain all month headings.
  const values=[cols.map(c=>c.label),...rows.map(row=>expected.map((_,i)=>gvizCell(row.c?.[i],i)))];
- return parseConsultationRows(values,provider.name,{planColumnOnly:provider.planColumnOnly??PROVIDERS.some(p=>p.name===provider.name&&p.planColumnOnly)});
+ return parseConsultationRows(values,provider.name,{planColumnOnly:provider.planColumnOnly??PROVIDERS.some(p=>p.name===provider.name&&p.planColumnOnly),retainUncertain:true});
 }
 function gvizReader(env,request){
  return async()=>{
@@ -324,7 +389,7 @@ function privateReader(env,request,now){
    const n=Math.max(names.length,dates.length,done.length);
    if(n>10000)throw Error('CONSULTATIONS_ROW_LIMIT');
    const rows=Array.from({length:n},(_,j)=>[names[j]?.[0],dates[j]?.[0],dates[j]?.[1],dates[j]?.[2],done[j]?.[0],done[j]?.[1]]);
-   return parseConsultationRows(rows,p.name,{planColumnOnly:Boolean(p.planColumnOnly)});
+   return parseConsultationRows(rows,p.name,{planColumnOnly:Boolean(p.planColumnOnly),retainUncertain:true});
   });
  };
 }

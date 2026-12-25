@@ -167,6 +167,29 @@ test('a removed Greenwood row disappears from the roster after a refresh',async(
   now+=30000;
   assert.deepEqual(await roster.list(),[]);
 });
+test('clinical document access reuses a healthy recent roster but refuses stale data',async()=>{
+  const row={c:[{v:'Тестов Пациент'},{v:'Date(2024,1,29)',f:'29.02.2024'}]};
+  const env={DOCTORS_GREENWOOD_SHEET_ID:'synthetic',NEXT_SESSION_SECRET:'synthetic-roster-secret'};
+  let now=0,requests=0,unavailable=false,hidden=[];
+  const greenwood=createGreenwoodSource(env,async()=>{
+    requests++;
+    if(unavailable)return new Response('unavailable',{status:403});
+    const response={status:'ok',table:{cols:[{id:'C'},{id:'G'}],rows:[row]}};
+    return new Response('google.visualization.Query.setResponse('+JSON.stringify(response)+');');
+  },()=>now);
+  const sql=async([query])=>query.includes('SELECT patient_id FROM doctor_hidden_patients')?[hidden]:[[]];
+  const roster=createDoctorsRoster(sql,env,{greenwood});
+  const [patient]=await roster.currentVisible({requireHealthy:true});
+  assert.equal((await roster.currentVisible({requireHealthy:true})).length,1);
+  assert.equal(requests,1);
+  hidden=[{patient_id:patient.id}];
+  assert.deepEqual(await roster.currentVisible({requireHealthy:true}),[]);
+  assert.equal(requests,1);
+  hidden=[];now+=30000;unavailable=true;
+  await assert.rejects(roster.currentVisible({requireHealthy:true}),/Greenwood unavailable/);
+  assert.equal((await roster.currentVisible()).length,1,'ordinary roster has its existing fallback');
+  assert.equal(requests,2);
+});
 test('Greenwood keeps undated rows and uses an explicitly configured discharge fallback',async()=>{
   const env={DOCTORS_GREENWOOD_SHEET_ID:'synthetic',DOCTORS_GREENWOOD_DISCHARGE_COLUMN:'H',NEXT_SESSION_SECRET:'synthetic-roster-secret'};
   const rows=[

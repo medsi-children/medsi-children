@@ -76,7 +76,7 @@ export function createGreenwoodSource(env, request=fetch, now=Date.now) {
     latest=decodeGreenwood(body,column);
     lastComplete=new Date().toISOString();
   };
-  return {configured:Boolean(id),diagnostics:()=>({lastComplete,stale,counters:{patients:latest?.length||0,withAdmission:latest?.filter(r=>r.episode).length||0,withDischarge:latest?.filter(r=>r.discharge).length||0}}),async read({fresh=false,refresh:force=false}={}){
+  return {configured:Boolean(id),diagnostics:()=>({lastComplete,stale,counters:{patients:latest?.length||0,withAdmission:latest?.filter(r=>r.episode).length||0,withDischarge:latest?.filter(r=>r.discharge).length||0}}),async read({fresh=false,refresh:force=false,requireHealthy=false}={}){
     if(!id)return [];
     if(!reading && (fresh || force || now()>=expires)){
       reading=refresh().then(()=>{stale=false;},()=>{
@@ -85,7 +85,7 @@ export function createGreenwoodSource(env, request=fetch, now=Date.now) {
       }).finally(()=>{expires=now()+ROSTER_CACHE_MS;reading=null;});
     }
     await reading;
-    if(!latest || (fresh && stale))throw new Error('Greenwood unavailable');
+    if(!latest || ((fresh||requireHealthy) && stale))throw new Error('Greenwood unavailable');
     return latest;
   }};
 }

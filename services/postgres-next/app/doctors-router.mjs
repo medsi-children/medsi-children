@@ -200,7 +200,7 @@ export function createDoctorsRouter(services, env) {
     if(!services.doctorsDocuments?.enabled)return fail(res,503,'Документы временно недоступны.');
     const {patientId,documentId}=req.query;
     if(typeof patientId!=='string'||! /^[A-Za-z0-9_-]{43}$/.test(patientId))return fail(res,400,'Некорректный пациент.');
-    const active=(await roster.list({refresh:true,includeHidden:false})).some(p=>p.id===patientId&&!p.hidden);
+    const active=(await (roster.currentVisible?roster.currentVisible({requireHealthy:true}):roster.list({includeHidden:false,requireHealthy:true}))).some(p=>p.id===patientId&&!p.hidden);
     if(!active)return fail(res,404,'Пациент больше не в списке.');
     if(!read)return {ok:true,...await services.doctorsDocuments.list(patientId)};
     const doc=await services.doctorsDocuments.read(patientId,documentId);

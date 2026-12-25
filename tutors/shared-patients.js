@@ -610,6 +610,15 @@
       }
     }catch(error){documentLists.delete(patient.id);reloadList=true;if(dialog.isConnected)status.textContent=error.message||'Документ временно недоступен.';}
   }
+  function documentUnavailableLabel(type){
+    if(type.type!=='round')return type.status==='unverified'?'Документ не подтверждён':type.status==='unavailable'?'Временно недоступен':'Нет документа';
+    if(type.status==='unverified')return 'Результат не подтверждён';
+    if(type.status==='unavailable')return 'Результат временно недоступен';
+    if(type.status==='stale')return 'Проверяем наличие результата';
+    if(type.planned===true)return 'Запланирован · результата пока нет';
+    if(type.planned===false)return 'Не запланирован';
+    return 'План не подтверждён · результата пока нет';
+  }
   function documentInventory(patient,container,state){
     container.replaceChildren();
     if(state?.error){container.append(node('p','patient-document-notice',state.error));const retry=node('button','patient-document-retry','Повторить');retry.type='button';retry.onclick=()=>{documentLists.delete(patient.id);loadPatientDocuments(patient,container);};container.append(retry);return;}
@@ -621,11 +630,11 @@
       const group=node('div','patient-document-group');
       if(!type.documents?.length){
         const row=node('div','patient-document-row patient-document-unavailable');const symbol=node('span','patient-document-icon');symbol.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+documentIcons.documents+'</svg>';
-        const text=node('div','patient-document-label');text.append(node('strong','',type.label),node('small','',type.status==='unverified'?'Документ не подтверждён':type.status==='unavailable'?'Временно недоступен':'Нет документа'));row.append(symbol,text);group.append(row);
+        const text=node('div','patient-document-label');text.append(node('strong','',type.label),node('small','',documentUnavailableLabel(type)));row.append(symbol,text);group.append(row);
       }else for(let i=0;i<type.documents.length;i++){
         const doc=type.documents[i],row=node('button','patient-document-row');row.type='button';
         const symbol=node('span','patient-document-icon');symbol.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+documentIcons.documents+'</svg>';
-        const text=node('span','patient-document-label');text.append(node('strong','',type.label),node('small','',(doc.dateKind==='admission'?'Поступление ':doc.dateKind==='period'?'с ':doc.dateKind==='file'?'Файл от ':'')+dateText(doc.date)+(type.documents.length>1?' · '+(i+1)+' из '+type.documents.length:'')));
+        const text=node('span','patient-document-label');text.append(node('strong','',type.label),node('small','',(type.type==='round'?'Результат доступен · ':'')+(doc.dateKind==='admission'?'Поступление ':doc.dateKind==='period'?'с ':doc.dateKind==='file'?'Файл от ':'')+dateText(doc.date)+(type.documents.length>1?' · '+(i+1)+' из '+type.documents.length:'')));
         row.append(symbol,text,node('span','patient-document-arrow','›'));row.onclick=()=>openPatientDocument(patient,doc,type.label);group.append(row);
       }
       container.append(group);

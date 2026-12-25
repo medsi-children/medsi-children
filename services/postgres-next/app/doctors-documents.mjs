@@ -486,13 +486,24 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     }
     return true;
   }
+  // The actual result lives in the verified document inventory. Its planned
+  // status comes from the independently verified current-plan scanner, whose
+  // get() is in-memory, episode-scoped and rejects expired or failed scans.
+  function roundView(saved,current){
+    const view=saved.view;
+    if(view.status!=='ready')return view;
+    const plan=diskRead?.get?.(current.patient.id,current.patient.episode);
+    const planned=typeof plan?.roundPlanned==='boolean'?plan.roundPlanned:null;
+    return {...view,types:view.types.map(type=>type.type!=='round'?type:{...type,planned,
+      ...(type.status==='missing'&&saved.refreshAt<=now()?{status:'stale'}:{})})};
+  }
   async function list(patientId,access){
     const current=await accessFor(patientId,access);
     if(!current){forget(patientId);return empty('missing');}
     const saved=cache.get(patientId);
     if(readable(saved,current)){
       if(saved.refreshAt<=now())queue(patientId);
-      return saved.view;
+      return roundView(saved,current);
     }
     forget(patientId);queue(patientId);
     return empty('loading');

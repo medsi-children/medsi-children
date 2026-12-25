@@ -578,8 +578,8 @@ export function createDoctorsDiskRead({env,listPatients,nameVariants,disk,sql,st
             yearCorroborated?choosePlanEeg(yearMismatch,planAdmission,field):
             corroboratedNear?choosePlanEeg(near,[...nearAdmissions][0],field):choosePlanEeg(plans,planAdmission,field);
           const dischargePlaceholder=plans.some(t=>t.dischargePlaceholder);
-          const eegPlanned=planned('eegPlanned'),neuroPlanned=planned('neuroPlanned');
-          result={...result,eegPlanned,neuroPlanned,dischargePlaceholder,sampleReview,episodeForCheck:planAdmission,planAdmission,monthSuggestion,targets:plans.map(({path,version,discharge,admission})=>({path,version,discharge,...(admission!==p.episode?{admission}:{})})).sort((a,b)=>a.path.localeCompare(b.path)),
+          const eegPlanned=planned('eegPlanned'),neuroPlanned=planned('neuroPlanned'),roundPlanned=planned('roundPlanned');
+          result={...result,eegPlanned,neuroPlanned,roundPlanned,dischargePlaceholder,sampleReview,episodeForCheck:planAdmission,planAdmission,monthSuggestion,targets:plans.map(({path,version,discharge,admission})=>({path,version,discharge,...(admission!==p.episode?{admission}:{})})).sort((a,b)=>a.path.localeCompare(b.path)),
             writeReady:!incomplete&&(!yearMismatch.length||yearCorroborated)&&!near.length&&!episodeConflict&&!periodTypos.length&&!confirmedSample&&!confirmedSurname&&!(result.status==='conflict'&&clinicalUnreadable),unverified,currentFolderParseReason,
             ...(monthMismatch.length&&!plans.length?{foundAdmission:monthMismatch.sort((a,b)=>(Date.parse(b.created)||0)-(Date.parse(a.created)||0)||(Date.parse(b.modified)||0)-(Date.parse(a.modified)||0))[0].admission}:{}),
             ...(near.length&&!plans.length?{foundAdmission:near[0].admission}:{}),

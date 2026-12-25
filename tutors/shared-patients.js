@@ -624,13 +624,84 @@
     if(type.planned===false)return 'Не запланирован';
     return 'План не подтверждён · результата пока нет';
   }
+  function treatingDoctorStatus(status){
+    return ({
+      pending:'Сохранено в боте. Обновляем план.',
+      partial:'Не все планы обновлены.',
+      needsReview:'План требует сверки.',
+      local:'Сохранено в боте. План не обновлён.'
+    })[status]||'';
+  }
+  function canEditTreatingDoctor(patient,state){
+    return staffRole==='doctor'&&canEdit&&!patient.hidden&&state?.data?.doctorEditable===true;
+  }
+  function treatingDoctorCard(patient,state){
+    const data=state.data;
+    const editable=canEditTreatingDoctor(patient,state);
+    if(!data.doctor&&!editable)return null;
+    const card=node('div','patient-document-doctor');
+    const details=node('div','patient-document-doctor-details');
+    details.append(node('span','','Лечащий врач'),node('strong','',data.doctor||'Не указан'));
+    const sync=treatingDoctorStatus(data.doctorWriteStatus);
+    if(sync){const status=node('small','patient-document-doctor-status',sync);status.dataset.status=data.doctorWriteStatus;status.setAttribute('role','status');details.append(status);}
+    card.append(details);
+    if(editable){
+      const edit=node('button','patient-icon patient-document-doctor-edit');
+      edit.type='button';edit.title='Изменить лечащего врача';edit.setAttribute('aria-label',edit.title);
+      edit.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5.5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z"/></svg>';
+      edit.onclick=()=>openTreatingDoctorEditor(patient,state);card.append(edit);
+    }
+    return card;
+  }
+  function openTreatingDoctorEditor(patient,state){
+    if(!canEditTreatingDoctor(patient,state))return;
+    const dialog=node('dialog','doctor-date-editor patient-treating-doctor-editor');
+    dialog.setAttribute('aria-label','Изменить лечащего врача');
+    const form=node('form');
+    const label=node('label','','Лечащий врач');
+    const input=node('input');input.type='text';input.required=true;input.maxLength=100;
+    input.autocomplete='off';input.placeholder='Фамилия И. О.';input.value=state.data.doctor||'';
+    input.oninput=()=>input.setCustomValidity('');label.append(input);
+    const feedback=node('p','patient-name-source');feedback.setAttribute('role','alert');
+    const actions=node('div','doctor-tools');
+    const cancel=node('button','btn soft-back-btn','Отмена');cancel.type='button';cancel.onclick=()=>dialog.close();
+    const save=node('button','btn btn-teal','Сохранить');save.type='submit';
+    actions.append(cancel,save);form.append(label,feedback,actions);dialog.append(form);document.body.append(dialog);
+    dialog.onclose=()=>dialog.remove();
+    dialog.oncancel=event=>{if(save.disabled)event.preventDefault();};
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(save.disabled)return;
+      const doctor=input.value.trim().replace(/\s+/gu,' ');
+      input.setCustomValidity(doctor.length<=100&&/^\p{L}[\p{L} .’'\p{Pd}]*$/u.test(doctor)&&doctor.includes(' ')?'':'Укажите фамилию и инициалы или имя врача.');
+      if(!input.reportValidity())return;
+      save.disabled=true;cancel.disabled=true;input.disabled=true;feedback.textContent='';
+      try{
+        const initial=documentLists.get(patient.id);
+        if(initial)initial.doctorWriteRevision=(initial.doctorWriteRevision||0)+1;
+        const result=await request('/patient-treating-doctor',{body:{patientId:patient.id,doctor}});
+        if(result?.ok!==true||typeof result.doctor!=='string'||!result.doctor.trim())throw Error('Не удалось сохранить лечащего врача.');
+        const current=documentLists.get(patient.id);
+        // Keep the accepted, authoritative value if the roster refreshed while
+        // the dialog was open. Do not invent a successful Disk write.
+        if(current?.data){
+          current.doctorWriteRevision=(current.doctorWriteRevision||0)+1;
+          current.data={...current.data,doctor:result.doctor,doctorWriteStatus:result.doctorWriteStatus};
+          current.at=Date.now();
+        }else documentLists.delete(patient.id);
+        renderPatients();dialog.close();
+      }catch(error){feedback.textContent=error.message||'Не удалось сохранить лечащего врача.';}
+      finally{save.disabled=false;cancel.disabled=false;input.disabled=false;}
+    };
+    dialog.showModal();
+  }
   function documentInventory(patient,container,state){
     container.replaceChildren();
     if(state?.error){container.append(node('p','patient-document-notice',state.error));const retry=node('button','patient-document-retry','Повторить');retry.type='button';retry.onclick=()=>{documentLists.delete(patient.id);loadPatientDocuments(patient,container);};container.append(retry);return;}
     if(!state?.data){container.append(node('p','patient-document-notice','Загружаем документы…'));return;}
+    if(state.data.doctor||state.data.doctorEditable===true){const doctor=treatingDoctorCard(patient,state);if(doctor)container.append(doctor);}
     if(state.data.status==='loading'){container.append(node('p','patient-document-notice','Документы обновляются…'));return;}
     if(state.data.status!=='ready'){container.append(node('p','patient-document-notice',state.data.status==='ambiguous'?'Папка пациента не подтверждена.':state.data.status==='missing'?'Папка не найдена.':'Документы временно недоступны.'));return;}
-    if(state.data.doctor){const doctor=node('div','patient-document-doctor');doctor.append(node('span','','Лечащий врач'),node('strong','',state.data.doctor));container.append(doctor);}
     for(const type of state.data.types||[]){
       const group=node('div','patient-document-group');
       if(!type.documents?.length){
@@ -658,9 +729,23 @@
     state.container=container;
     documentInventory(patient,container,state);
     const retryLoading=()=>{
-      if(!container.isConnected||state.data?.status!=='loading'||state.retryScheduled)return;
+      const loading=state.data?.status==='loading',pendingWrite=state.data?.doctorWriteStatus==='pending';
+      if(!container.isConnected||(!loading&&!pendingWrite)||state.retryScheduled)return;
       state.retryScheduled=true;
-      setTimeout(()=>{state.retryScheduled=false;if(state.container?.isConnected&&documentLists.get(patient.id)===state){documentLists.delete(patient.id);loadPatientDocuments(patient,state.container);}},2200);
+      setTimeout(()=>{
+        state.retryScheduled=false;
+        if(!state.container?.isConnected||documentLists.get(patient.id)!==state)return;
+        // Pending physician writes are observed from the app's cached API.
+        // Leave the acknowledged name visible while polling, not a spinner.
+        if(pendingWrite&&!loading){
+          const revision=state.doctorWriteRevision||0;
+          request('/patient-documents?patientId='+encodeURIComponent(patient.id)).then(data=>{
+            if(documentLists.get(patient.id)!==state)return;
+            if(revision===(state.doctorWriteRevision||0)){state.data=data;state.at=Date.now();}
+            if(state.container?.isConnected)loadPatientDocuments(patient,state.container);
+          }).catch(()=>{if(state.container?.isConnected)loadPatientDocuments(patient,state.container);});
+        }else {documentLists.delete(patient.id);loadPatientDocuments(patient,state.container);}
+      },loading?2200:10000);
     };
     if(state.promise&&!state.data&&!state.error)state.promise.then(()=>{if(container.isConnected){documentInventory(patient,container,state);retryLoading();}});
     else retryLoading();

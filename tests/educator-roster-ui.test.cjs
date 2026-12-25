@@ -1057,7 +1057,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=patient-navigation-1/);
+  assert.match(html,/shared-patients\.css\?v=treating-doctor-1/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1603,7 +1603,7 @@ test('professor rounds use the same section typography and preserve unfamiliar s
  assert.equal(nodes.find(n=>n.className==='patient-intake-title').textContent,'ЗАКЛЮЧЕНИЕ ПО КЛИНИЧЕСКОМУ ОБХОДУ ПРОФЕССОРА');
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-section-heading').map(n=>n.textContent),['ОСОБЕННОСТИ ДИНАМИКИ','ЗАКЛЮЧЕНИЕ']);
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-paragraph').map(n=>n.textContent),['Синтетический текст без изменений.',' Следующая исходная строка.']);
- for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-navigation-1/);
+ for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=treating-doctor-1/);
 });
 
 test('orders preamble shows weight and height only as numeric values, without placeholders',()=>{
@@ -1696,4 +1696,48 @@ test('explicit quick-list back returns to cards, cached re-entry always opens th
  assert.match(educators,/const patientScreen=\$\('screenPatients'\);\s*panel\.beginView\(\)/);
  assert.match(source,/patientQuickBack[\s\S]*Назад к списку пациентов/);
  assert.match(read('doctors.html'),/id="patientQuickBack"[^>]*aria-label="Назад к списку пациентов"/);
+});
+
+test('treating physician editor is server-authorized, validates input and displays only acknowledged sync status',async()=>{
+ const source=read('tutors/shared-patients.js');
+ const rows=[{id:'sample',childName:'Синтетический Пациент',eegPlanned:false,walkAllowed:true,parents:[],admission:null,discharge:null,documentsAvailable:true}];
+ for(const [role,canEdit,serverEditable] of [['doctor',true,true],['doctor',false,true],['doctor',true,false],['psychologist',true,true],['educator',true,true],['administrator',true,true]]){
+  const elements=new Map(),dialogs=[];
+  const node=tag=>({tag,textContent:'',children:[],dataset:{},style:{},attrs:{},isConnected:true,validity:'',
+    append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items},setAttribute(k,v){this.attrs[k]=v},
+    classList:{toggle(){}},setCustomValidity(message){this.validity=message},reportValidity(){return !this.validity},
+    showModal(){this.open=true},close(){this.open=false;this.onclose?.()},remove(){this.isConnected=false}});
+  const document={getElementById:id=>{if(!elements.has(id))elements.set(id,{...node(),value:'',scrollTop:0});return elements.get(id)},createElement:node,createTextNode:value=>value,body:{append:dialog=>dialogs.push(dialog)}};
+  const window={};const timers=[];
+  new Function('window','document','setTimeout',source)(window,document,(fn,ms)=>timers.push({fn,ms}));
+  const calls=[],writes=[];let doctor='',status='synced';
+  const panel=window.MedsiPatients.mount({staffRole:role,canEdit,request:async(path,options)=>{
+   if(path.startsWith('/patients?'))return {patients:rows.map(p=>({...p}))};
+   if(path.startsWith('/patient-documents?')){calls.push(path);return {status:'ready',doctor,doctorEditable:serverEditable,doctorWriteStatus:status,types:[]};}
+   writes.push([path,options.body]);doctor=options.body.doctor;status='pending';
+   return {ok:true,doctor,doctorWriteStatus:status};
+  }});
+  const all=item=>[item,...(item.children||[]).flatMap(all)],find=(item,predicate)=>all(item).find(predicate),list=()=>elements.get('patientList');
+  await panel.loadPatients();
+  if(!['doctor','psychologist'].includes(role)){assert.equal(find(list(),n=>n.className==='patient-clinical-segments'),undefined);continue;}
+  find(list(),n=>n.tag==='button'&&n.textContent==='Документы').onclick();
+  await Promise.resolve();await Promise.resolve();await Promise.resolve();
+  const edit=()=>find(list(),n=>n.className?.includes('patient-document-doctor-edit'));
+  if(!(role==='doctor'&&canEdit&&serverEditable)){assert.equal(edit(),undefined);assert.equal(writes.length,0);continue;}
+  assert.ok(edit(),'missing physician can be set without an invented placeholder value');
+  edit().onclick();const dialog=dialogs.at(-1),form=dialog.children[0],input=find(form,n=>n.tag==='input');
+  assert.equal(input.value,'');assert.equal(dialog.open,true);
+  input.value='123';await form.onsubmit({preventDefault(){}});assert.equal(writes.length,0);
+  input.value='  Примеров   А. Б.  ';input.oninput();await form.onsubmit({preventDefault(){}});
+  assert.deepEqual(writes,[['/patient-treating-doctor',{patientId:'sample',doctor:'Примеров А. Б.'}]]);
+  assert.equal(dialog.open,false);
+  assert.equal(find(list(),n=>n.tag==='strong'&&n.textContent==='Примеров А. Б.').textContent,'Примеров А. Б.');
+  const badge=()=>find(list(),n=>n.className==='patient-document-doctor-status');
+  assert.equal(badge().dataset.status,'pending');
+  assert.match(badge().textContent,/Обновляем план/);
+  const poll=timers.find(t=>t.ms===10000);assert.ok(poll,'pending write gets a background cached status check');
+  status='partial';poll.fn();await Promise.resolve();await Promise.resolve();await Promise.resolve();
+  assert.equal(badge().dataset.status,'partial');assert.match(badge().textContent,/Не все планы обновлены/);
+  assert.equal(writes.length,1);assert.equal(calls.length,2);
+ }
 });

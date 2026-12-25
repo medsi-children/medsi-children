@@ -17,7 +17,7 @@ function book(body){
  zip.addFile('word/document.xml',Buffer.from('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+body+'</w:body></w:document>'));
  return zip.toBuffer();
 }
-const note=(who=name,date='14.02.2035')=>book(p('Первичный осмотр')+p('Пациент: '+who)+p('Дата осмотра: '+date)+p('Врач: Тестовый врач')+p('Тестовый абзац: сохраняется дословно.'));
+const note=(who=name,date='14.02.2035')=>book(p('Первичный осмотр')+p('Пациент: '+who)+p('Дата осмотра: '+date)+p('Лечащий врач: Тестовый врач')+p('Тестовый абзац: сохраняется дословно.'));
 const doses=book('<w:tbl>'+tr(cell('Ф.И.О. '+name,'<w:gridSpan w:val="4"/>'))+tr(cell('ПРЕПАРАТ/ДАТА'),cell('14.02.2035','<w:gridSpan w:val="3"/>'))+tr(cell(''),cell('У'),cell('Д'),cell('В'))+tr(cell('Препарат А'),cell('1'),cell(''),cell('0'))+'</w:tbl>');
 const file=(path,bytes)=>({path,name:path.split('/').at(-1),type:'file',sha256:createHash('sha256').update(bytes).digest('hex')});
 test('read-only Word blocks preserve text, table merges, empty versus zero and exact current identity',()=>{
@@ -286,6 +286,10 @@ test('current plan and final recognize generic physician labels, initials, split
   assert.equal(verifyMedicalDocument({...ctx,bytes}).doctor,expected);
   assert.equal(verifyMedicalDocument({...ctx,kind:'final',bytes}).doctor,expected);
  }
+ const spaced=clinicalPlan([['ВРАЧ','','','Примеров','','А.Г.']]);
+ assert.equal(verifyMedicalDocument({...ctx,bytes:spaced}).doctor,'Примеров А.Г.');
+ const noCross=clinicalPlan([['ВРАЧ','','Служебное поле'],['Примеров А.Г.']]);
+ assert.equal(verifyMedicalDocument({...ctx,bytes:noCross}).doctor,null);
  const explicit=clinicalPlan([['ВРАЧ Другов В.В.'],['Лечащий врач','Примеров А.Г.']]);
  assert.equal(verifyMedicalDocument({...ctx,bytes:explicit}).doctor,'Примеров А.Г.');
  const misleading=clinicalPlan([['Врач психиатр'],['Врач-невролог','Примеров А.Г.'],['Врач:',''],['Пациент','Другов П.П.'],['ВРАЧ','Профессор Другов В.В.']]);
@@ -298,7 +302,7 @@ test('current plan and final recognize generic physician labels, initials, split
  assert.equal(verifyMedicalDocument({...ctx,kind:'round',file:{name:'Обход профессора.docx'},bytes:genericRound}).doctor,null);
 });
 
-test('legacy cached physician values are recovered from verified blocks on restart without Disk access; final > intake > plan > round',async()=>{
+test('legacy cached physician values are recovered from verified blocks on restart without Disk access; plan > final > explicitly labelled intake > round',async t=>{
  const planPath=folder+'/План.xlsx',finalPath=folder+'/Итоговый план.xlsx',intakePath=folder+'/Первичный осмотр.docx',roundPath=folder+'/Обход профессора.docx';
  const records=new Map([[planPath,clinicalPlan([['ВРАЧ Примеров А.Г.']])],[finalPath,clinicalPlan([['ВРАЧ Другов В.В.']])],[intakePath,note()],[roundPath,book(p('Обход профессора')+p('Пациент: '+name)+p('Дата обхода: 20.02.2035')+p('Лечащий врач: Четвертов А.Б.'))]]);
  let unavailable=false,calls=0;const saved=new Map();
@@ -306,16 +310,26 @@ test('legacy cached physician values are recovered from verified blocks on resta
  const persistence={load:async()=>[...saved],save:async(k,v)=>saved.set(k,structuredClone(v)),prune:async()=>{}};
  const options={env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic-secret'},listPatients:async()=>[patient],disk,persistence};
  const first=createDoctorsDocuments(options);await first.refreshAll();
- assert.equal((await first.list(id)).doctor,'Другов В.В.');
+ assert.equal((await first.list(id)).doctor,'Примеров А.Г.');
+ const app=express();app.use('/doctors/api',createDoctorsRouter({
+  sessions:{verifyWorker:async token=>token==='d'?{role:'doctor'}:null},
+  doctorsRoster:{list:async()=>[{id}]},doctorsDocuments:first
+ },{NEXT_SESSION_SECRET:'synthetic-secret'}));
+ const server=app.listen(0,'127.0.0.1');t.after(()=>new Promise(r=>server.close(r)));await once(server,'listening');
+ const response=await fetch('http://127.0.0.1:'+server.address().port+'/doctors/api/patient-documents?patientId='+id,{headers:{'X-Medsi-Chat-Session':'d'}});
+ assert.equal(response.status,200);assert.equal((await response.json()).doctor,'Примеров А.Г.');
  // Simulate older cache built before plan physician recognition.
  const old=saved.get(id);old.view.doctor=null;for(const r of old.results)r.doc.doctor=null;
  unavailable=true;const second=createDoctorsDocuments(options);second.start();await new Promise(r=>setImmediate(r));second.stop();
- const count=calls;const inventory=await second.list(id);assert.equal(inventory.doctor,'Другов В.В.');
+ const count=calls;const inventory=await second.list(id);assert.equal(inventory.doctor,'Примеров А.Г.');
  const docId=inventory.types.find(x=>x.type==='final').documents[0].id;
  assert.equal((await second.read(id,docId)).doctor,'Другов В.В.');assert.equal(calls,count);
- unavailable=false;records.delete(finalPath);await first.refreshAll();assert.equal((await first.list(id)).doctor,'Тестовый врач');
- records.delete(intakePath);await first.refreshAll();assert.equal((await first.list(id)).doctor,'Примеров А.Г.');
- records.delete(planPath);await first.refreshAll();assert.equal((await first.list(id)).doctor,'Четвертов А.Б.');
+ unavailable=false;records.delete(planPath);await first.refreshAll();assert.equal((await first.list(id)).doctor,'Другов В.В.');
+ records.delete(finalPath);await first.refreshAll();assert.equal((await first.list(id)).doctor,'Тестовый врач');
+ // An otherwise valid note may carry a generic signature, not the treating physician.
+ records.set(intakePath,book(p('Первичный осмотр')+p('Пациент: '+name)+p('Дата осмотра: 14.02.2035')+p('Врач: Подписант А.Б.')));
+ await first.refreshAll();assert.equal((await first.list(id)).doctor,'Четвертов А.Б.');
+ records.delete(roundPath);await first.refreshAll();assert.equal((await first.list(id)).doctor,null);
 });
 
 test('document inventory combines current plan flag and verified folder result without a new disk read',async()=>{

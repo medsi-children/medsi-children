@@ -533,6 +533,7 @@
     const panel=getPatientPanel();if(!panel){alert('Не удалось загрузить список пациентов. Обновите страницу.');return;}
     if(patientWarmTimer){clearTimeout(patientWarmTimer);patientWarmTimer=null;}
     const patientScreen=$('screenPatients');
+    panel.beginView();
     patientScreen.classList.remove('hidden');
     document.body.dataset.screen='screenPatients';
     $('frame').inert=true;

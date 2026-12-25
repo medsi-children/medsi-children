@@ -1057,7 +1057,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=clinical-documents-5/);
+  assert.match(html,/shared-patients\.css\?v=patient-navigation-1/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1603,7 +1603,7 @@ test('professor rounds use the same section typography and preserve unfamiliar s
  assert.equal(nodes.find(n=>n.className==='patient-intake-title').textContent,'ЗАКЛЮЧЕНИЕ ПО КЛИНИЧЕСКОМУ ОБХОДУ ПРОФЕССОРА');
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-section-heading').map(n=>n.textContent),['ОСОБЕННОСТИ ДИНАМИКИ','ЗАКЛЮЧЕНИЕ']);
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-paragraph').map(n=>n.textContent),['Синтетический текст без изменений.',' Следующая исходная строка.']);
- for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=clinical-documents-10/);
+ for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-navigation-1/);
 });
 
 test('orders preamble shows weight and height only as numeric values, without placeholders',()=>{
@@ -1651,4 +1651,48 @@ test('verified professor conclusion renders completed state and stays clickable 
  }
  render(patient,container,{data:{status:'ready',types:[{type:'round',label:'Обход профессора',status:'missing',planned:true,amount:7250.5,documents:[]}]}});
  assert.equal(texts(container),'Обход профессора Запланирован · результата пока нет');
+});
+
+
+test('explicit quick-list back returns to cards, cached re-entry always opens the main roster',async()=>{
+ const source=read('tutors/shared-patients.js');
+ const rows=[{id:'sample',childName:'Синтетический Пациент',eegPlanned:true,eegCompleted:false,neuroPlanned:true,walkAllowed:true,parents:[],admission:null,discharge:null}];
+ for(const role of ['doctor','educator','administrator','psychologist']){
+  const elements=new Map(),node=tag=>({tag,textContent:'',children:[],dataset:{},style:{},hiddenClasses:new Set(),attrs:{},
+    append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items},setAttribute(k,v){this.attrs[k]=v},
+    get classList(){return {toggle:(name,on)=>on?this.hiddenClasses.add(name):this.hiddenClasses.delete(name)}}});
+  const document={getElementById:id=>{if(!elements.has(id))elements.set(id,{...node(),value:'',scrollTop:0});return elements.get(id)},createElement:node,createTextNode:value=>value};
+  const window={};new Function('window','document',source)(window,document);
+  let requests=0;
+  const panel=window.MedsiPatients.mount({staffRole:role,request:async()=>{requests++;return {patients:rows.map(p=>({...p}))}}});
+  const id=name=>elements.get(name),tabs=()=>id('patientQuickTabs').children;
+  await panel.loadPatients();
+  assert.equal(id('patientTitle').textContent,'Список пациентов');
+  assert.ok(id('patientQuickBack').hiddenClasses.has('hidden'));
+  if(role==='psychologist'){assert.equal(tabs().length,0);continue;}
+  assert.equal(tabs().length,2);
+  for(const [index,title] of [[0,'Невролог'],[1,'Прогулка']]){
+   tabs()[index].onclick();
+   assert.equal(id('patientTitle').textContent,title);
+   assert.ok(!id('patientQuickBack').hiddenClasses.has('hidden'));
+   assert.ok(!id('patientList').children[0].className.includes('patient-card'));
+   id('patientQuickBack').onclick();
+   assert.equal(id('patientTitle').textContent,'Список пациентов');
+   assert.ok(id('patientQuickBack').hiddenClasses.has('hidden'));
+   assert.ok(id('patientList').children[0].className.includes('patient-card'));
+   tabs()[index].onclick();id('patientSearch').value='не найдено';
+   panel.beginView(); // actual entrypoints invoke before the cached/silent load
+   assert.equal(id('patientTitle').textContent,'Список пациентов');
+   assert.equal(id('patientSearch').value,'');
+   assert.ok(id('patientList').children[0].className.includes('patient-card'));
+   assert.ok(id('patientQuickBack').hiddenClasses.has('hidden'));
+  }
+  assert.equal(requests,1,'return and re-entry use the cached roster');
+  await panel.loadPatients(true);
+  assert.equal(id('patientTitle').textContent,'Список пациентов');
+ }
+ const doctors=read('doctors/panel.js'),educators=read('tutors/full-web.js');
+ assert.match(doctors,/if\(name==='screenPatients'\)\{\s*patientPanel\.beginView\(\)/);
+ assert.match(educators,/const patientScreen=\$\('screenPatients'\);\s*panel\.beginView\(\)/);
+ assert.match(source,/patientQuickBack[\s\S]*Назад к списку пациентов/);
 });

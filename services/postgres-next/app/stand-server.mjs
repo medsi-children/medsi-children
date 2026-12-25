@@ -172,7 +172,7 @@ export function createNextServices({sql,env=process.env,team=null}) {
   const doctorsPlans=createDoctorsLocalDates({sql,greenwood,listPatients:source.current,diskRead:doctorsDiskRead});
   const consultations=createPsychologyConsultations(env);
   const doctorsRoster=createDoctorsRoster(sql,env,{greenwood,plans:doctorsPlans,consultations});
-  const doctorsDocuments=createDoctorsDocuments({env,listPatients:source.current,listActivePatients:doctorsRoster.currentVisible,nameVariants,diskRead:doctorsDiskRead,getPatientDates:p=>doctorsPlans.dates(p.id,p)});
+  const doctorsDocuments=createDoctorsDocuments({env,listPatients:source.current,listActivePatients:doctorsRoster.currentVisible,nameVariants,diskRead:doctorsDiskRead,getPatientDates:(p,display)=>doctorsPlans.dates(p.id,p,display)});
   const parentDeletion=createParentDeletionService({sql,currentChildMode:true,doctorsRoster,
     enabled:env.MEDSI_NEXT_DELETION_ENABLED==='1',
     removeMedia:async key=>{

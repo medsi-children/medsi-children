@@ -61,7 +61,7 @@ export function decodeGreenwood(text, configuredColumn='') {
 
 export function createGreenwoodSource(env, request=fetch, now=Date.now) {
   const id=env.DOCTORS_GREENWOOD_SHEET_ID;
-  let latest=null,expires=0,reading,stale=false,lastComplete=null;
+  let latest=null,expires=0,reading,stale=false,lastComplete=null,lastSuccessAt=null;
   const refresh=async()=>{
     if(!/^[\w-]+$/.test(id))throw new Error('Invalid Greenwood ID');
     const column=dischargeColumn(env.DOCTORS_GREENWOOD_DISCHARGE_COLUMN);
@@ -74,10 +74,14 @@ export function createGreenwoodSource(env, request=fetch, now=Date.now) {
     const body=await response.text();
     if(body.length>1024*1024)throw new Error('Oversized Greenwood response');
     latest=decodeGreenwood(body,column);
-    lastComplete=new Date().toISOString();
+    lastComplete=new Date().toISOString();lastSuccessAt=now();
   };
-  return {configured:Boolean(id),diagnostics:()=>({lastComplete,stale,counters:{patients:latest?.length||0,withAdmission:latest?.filter(r=>r.episode).length||0,withDischarge:latest?.filter(r=>r.discharge).length||0}}),async read({fresh=false,refresh:force=false,requireHealthy=false}={}){
+  return {configured:Boolean(id),diagnostics:()=>({lastComplete,stale,counters:{patients:latest?.length||0,withAdmission:latest?.filter(r=>r.episode).length||0,withDischarge:latest?.filter(r=>r.discharge).length||0}}),async read({fresh=false,refresh:force=false,requireHealthy=false,cacheOnly=false}={}){
     if(!id)return [];
+    if(cacheOnly){
+      if(!latest||stale||lastSuccessAt===null||now()-lastSuccessAt>900000)throw new Error('Greenwood unavailable');
+      return latest;
+    }
     if(!reading && (fresh || force || now()>=expires)){
       reading=refresh().then(()=>{stale=false;},()=>{
         stale=true;

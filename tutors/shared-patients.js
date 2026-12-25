@@ -410,6 +410,60 @@
     }
     return outer;
   }
+  // Plans are read in the original row order, but without horizontal scrolling.
+  // Map labels to their physical Excel columns (including merged intervals).
+  function documentPlan(block){
+    const wrapper=node('section','patient-plan');
+    if(block.title)wrapper.append(node('h3','patient-plan-sheet',block.title));
+    const coverage=new Map(),rows=[];
+    for(const [index,row] of block.rows.entries()){
+      let column=0;const cells=[];
+      for(const cell of row){
+        while((coverage.get(column)||0)>index)column++;
+        const span=Math.max(1,Number(cell.colSpan)||1),height=Math.max(1,Number(cell.rowSpan)||1);
+        const text=String(cell.text??'');
+        if(text.trim())cells.push({column,span,text});
+        if(height>1)for(let k=column;k<column+span;k++)coverage.set(k,index+height);
+        column+=span;
+      }
+      if(cells.length)rows.push(cells);
+    }
+    const headerName=/^(?:программы и услуги|наименование услуг|наименование программы и услуги)$/iu;
+    let headers=[],serviceColumn=null;
+    for(const cells of rows){
+      const service=cells.find(c=>headerName.test(c.text.trim()));
+      if(service){
+        headers=cells;serviceColumn=service.column;
+        wrapper.append(node('h3','patient-plan-section',service.text));
+        continue;
+      }
+      const main=serviceColumn===null?null:cells.find(c=>c.column===serviceColumn);
+      if(!main){
+        const line=node('div','patient-plan-note');
+        if(cells.length===1){line.append(node('h3','patient-plan-section',cells[0].text));}
+        else {for(const [i,c] of cells.entries())line.append(node(i===0?'strong':'span','',c.text));}
+        wrapper.append(line);continue;
+      }
+      const prefix=cells.filter(c=>c.column<serviceColumn);
+      const values=cells.filter(c=>c!==main&&!prefix.includes(c));
+      const item=node('article','patient-plan-item');
+      const heading=node('h4','patient-plan-service');
+      for(const c of prefix)heading.append(node('span','patient-plan-number',c.text));
+      heading.append(node('span','',main.text));item.append(heading);
+      if(values.length){
+        const measures=node('dl','patient-plan-values');
+        for(const c of values){
+          const field=headers.find(h=>h.column<=c.column&&c.column<h.column+h.span);
+          // Never invent a column label or treat a blank as zero.
+          if(field){const pair=node('div','patient-plan-value');pair.append(node('dt','',field.text),node('dd','',c.text));measures.append(pair);}
+          else measures.append(node('div','patient-plan-extra',c.text));
+        }
+        item.append(measures);
+      }
+      wrapper.append(item);
+    }
+    return wrapper;
+  }
   async function openPatientDocument(patient,meta,label){
     const dialog=node('dialog','patient-document-dialog');
     const header=node('header','patient-document-header');
@@ -424,13 +478,15 @@
       content.replaceChildren();
       const summary=node('div','patient-document-summary');
       summary.append(node('span','',(doc.dateKind==='admission'?'Поступление: ':doc.dateKind==='period'?'Начало периода: ':doc.dateKind==='file'?'Дата файла: ':'Дата: ')+dateText(doc.date)),node('span','patient-document-format',doc.extension==='xlsx'?'Excel':'Word'));
-      if(doc.doctor)summary.append(node('strong','',doc.doctor));content.append(summary);
+      if(doc.doctor)summary.append(node('strong','',doc.doctor));
+      if(doc.syncedAt&&Number.isFinite(Date.parse(doc.syncedAt)))summary.append(node('span','patient-document-synced','Обновлено: '+new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(doc.syncedAt))));
+      content.append(summary);
       const body=node('div','patient-document-body');
       for(const block of doc.blocks){
         if(block.kind==='paragraph'){
           if(block.headingPrefix&&block.text.startsWith(block.headingPrefix)){body.append(node('h3','',block.headingPrefix.trim()),node('p','',block.text.slice(block.headingPrefix.length).trimStart()));}
           else body.append(node(block.heading?'h3':'p','',block.text));
-        }else if(block.kind==='table'&&Array.isArray(block.rows))body.append(documentTable(block,doc.type==='orders'));
+        }else if(block.kind==='table'&&Array.isArray(block.rows))body.append(['plan','final'].includes(doc.type)?documentPlan(block):documentTable(block,doc.type==='orders'));
         else if(block.kind==='notice')body.append(node('p','patient-document-notice',block.text));
       }
       content.append(body);
@@ -443,13 +499,14 @@
     container.replaceChildren();
     if(state?.error){container.append(node('p','patient-document-notice',state.error));const retry=node('button','patient-document-retry','Повторить');retry.type='button';retry.onclick=()=>{documentLists.delete(patient.id);loadPatientDocuments(patient,container);};container.append(retry);return;}
     if(!state?.data){container.append(node('p','patient-document-notice','Загружаем документы…'));return;}
+    if(state.data.status==='loading'){container.append(node('p','patient-document-notice','Документы обновляются…'));return;}
     if(state.data.status!=='ready'){container.append(node('p','patient-document-notice',state.data.status==='ambiguous'?'Папка пациента не подтверждена.':state.data.status==='missing'?'Папка не найдена.':'Документы временно недоступны.'));return;}
     if(state.data.doctor){const doctor=node('div','patient-document-doctor');doctor.append(node('span','','Лечащий врач'),node('strong','',state.data.doctor));container.append(doctor);}
     for(const type of state.data.types||[]){
       const group=node('div','patient-document-group');
       if(!type.documents?.length){
         const row=node('div','patient-document-row patient-document-unavailable');const symbol=node('span','patient-document-icon');symbol.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+documentIcons.documents+'</svg>';
-        const text=node('div','patient-document-label');text.append(node('strong','',type.label),node('small','',type.status==='unverified'?'Документ не подтверждён':'Нет документа'));row.append(symbol,text);group.append(row);
+        const text=node('div','patient-document-label');text.append(node('strong','',type.label),node('small','',type.status==='unverified'?'Документ не подтверждён':type.status==='unavailable'?'Временно недоступен':'Нет документа'));row.append(symbol,text);group.append(row);
       }else for(let i=0;i<type.documents.length;i++){
         const doc=type.documents[i],row=node('button','patient-document-row');row.type='button';
         const symbol=node('span','patient-document-icon');symbol.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+documentIcons.documents+'</svg>';
@@ -461,14 +518,21 @@
   }
   function loadPatientDocuments(patient,container){
     let state=documentLists.get(patient.id);
-    if(state?.data&&Date.now()-state.at>120000){documentLists.delete(patient.id);state=null;}
+    if(state?.data&&Date.now()-state.at>(state.data.status==='loading'?1800:120000)){documentLists.delete(patient.id);state=null;}
     if(!state){
       state={at:Date.now()};
       documentLists.set(patient.id,state);
       state.promise=request('/patient-documents?patientId='+encodeURIComponent(patient.id)).then(data=>{state.data=data;state.at=Date.now();},error=>{state.error=error.message||'Не удалось загрузить документы.';});
     }
+    state.container=container;
     documentInventory(patient,container,state);
-    if(state.promise&&!state.data&&!state.error)state.promise.then(()=>{if(container.isConnected)documentInventory(patient,container,state);});
+    const retryLoading=()=>{
+      if(!container.isConnected||state.data?.status!=='loading'||state.retryScheduled)return;
+      state.retryScheduled=true;
+      setTimeout(()=>{state.retryScheduled=false;if(state.container?.isConnected&&documentLists.get(patient.id)===state){documentLists.delete(patient.id);loadPatientDocuments(patient,state.container);}},2200);
+    };
+    if(state.promise&&!state.data&&!state.error)state.promise.then(()=>{if(container.isConnected){documentInventory(patient,container,state);retryLoading();}});
+    else retryLoading();
   }
   function patientClinicalTabs(patient){
     const outer=node('div','patient-clinical-tabs'),tabs=node('div','patient-clinical-segments'),content=node('div','patient-clinical-content');

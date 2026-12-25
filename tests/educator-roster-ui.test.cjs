@@ -1057,7 +1057,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=clinical-documents-2/);
+  assert.match(html,/shared-patients\.css\?v=clinical-documents-3/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1509,4 +1509,29 @@ test('patient document tab is lazy, role-specific and requests only the opened p
   if(['doctor','psychologist'].includes(role)){assert.ok(tab);tab.onclick();await Promise.resolve();await Promise.resolve();assert.equal(calls[1],'/patient-documents?patientId=a');assert.equal(calls.length,2);}
   else assert.equal(tab,undefined);
  }
+});
+
+test('examination plans render vertical service headings and correctly labelled merged-column values',()=>{
+ const source=read('tutors/shared-patients.js'),start=source.indexOf('  function documentPlan('),end=source.indexOf('  async function openPatientDocument(',start);
+ const node=(tag,className,text='')=>({tag,className,textContent:text,children:[],append(...items){this.children.push(...items)}});
+ const render=new Function('node',source.slice(start,end)+';return documentPlan')(node);
+ const cell=(text,colSpan=1,rowSpan=1)=>({text,colSpan,rowSpan});
+ const rows=[
+  [cell('План тестовый',6)],
+  [cell('Дата'),cell('14.02.2035',5)],
+  [cell('П/п'),cell('Программы и услуги'),cell('Цена'),cell('Количество услуг',2),cell('Итого')],
+  [cell('Раздел А',6)],
+  [cell('1'),cell('Тестовое обследование'),cell('800'),cell('2',2),cell('1600')],
+  [cell('2'),cell('Тестовая услуга'),cell('100'),cell('',2),cell('0')],
+  [cell(''),cell('Дополнительное примечание',5)]
+ ];
+ const result=render({title:'Лист',rows});
+ const all=n=>[n,...n.children.flatMap(all)],text=n=>[n.textContent,...n.children.map(text)].join(' ');
+ const nodes=all(result),services=nodes.filter(n=>n.className==='patient-plan-service');
+ assert.match(text(result),/14.02.2035/);assert.match(text(result),/Раздел А/);assert.match(text(result),/Дополнительное примечание/);
+ assert.equal(services.length,3);assert.match(text(services[0]),/1 Тестовое обследование/);
+ assert.deepEqual(nodes.filter(n=>n.tag==='dt').map(n=>n.textContent),['Цена','Количество услуг','Итого','Цена','Итого']);
+ assert.deepEqual(nodes.filter(n=>n.tag==='dd').map(n=>n.textContent),['800','2','1600','100','0']);
+ assert.equal(nodes.some(n=>n.tag==='table'),false);
+ assert.match(source,/\['plan','final'\]\.includes\(doc\.type\)\?documentPlan\(block\):documentTable/);
 });

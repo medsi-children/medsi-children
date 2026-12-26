@@ -1499,7 +1499,8 @@ test('administrator confirms a month typo once; confirmed date repairs a newly r
  const sql=createPostgresSql(pool),root='disk:/',folder=root+'Примерова Александра',path=folder+'/План.xlsx',second=folder+'/План дополнительный.xlsx';
  const patient={id:randomUUID().replaceAll('-','')+'synthetic00',childName:'Примерова Александра',episode:'2026-11-26',registry:true};
  const bad=()=>book('26.11.2026-06.11.2026','Примерова Александра 11');
- const records=new Map([[path,bad()]]),backups=new Map(),writes=[];
+ const originalBadBytes=bad();
+ const records=new Map([[path,originalBadBytes]]),backups=new Map(),writes=[];
  const stat=path=>({type:'file',path,name:path.split('/').at(-1),sha256:hash(records.get(path))});
  const disk={list:async path=>path===root?[{type:'dir',path:folder,name:'Примерова Александра'}]:[...records.keys()].map(stat),stat:async p=>stat(p),download:async p=>records.get(p),upload:async(p,b)=>{writes.push(p);records.set(p,b)}};
  const storage={configured:true,hasObject:async k=>backups.has(k),putBuffer:async(k,b)=>backups.set(k,b),sha256Object:async k=>hash(backups.get(k)),removeObject:async k=>{backups.delete(k);return true}};
@@ -1514,7 +1515,9 @@ test('administrator confirms a month typo once; confirmed date repairs a newly r
  assert.equal((await first.local.confirmSuggestion(patient.id,'2026-12-07',before.revision)).ok,false);
  records.set(path,book('26.11.2026-07.11.2026','Примерова Александра 11'));
  assert.equal((await first.local.confirmSuggestion(patient.id,'2026-12-06',before.revision)).ok,false,'stale source must not confirm');
- records.set(path,bad());
+ // Restore the exact byte version used for the optimistic-lock assertion.
+ // Rebuilding a ZIP can change its entry timestamps at a second boundary.
+ records.set(path,originalBadBytes);
  assert.equal((await first.local.confirmSuggestion(patient.id,'2026-12-06',before.revision)).ok,true);
  assert.equal((await first.local.confirmSuggestion(patient.id,'2026-12-06',before.revision)).ok,false);
  const pending=await view(first.local);assert.equal(pending.discharge,'2026-12-06');assert.equal(pending.syncIssue.suggestion,undefined);

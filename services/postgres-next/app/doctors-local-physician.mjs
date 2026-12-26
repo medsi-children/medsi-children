@@ -1,14 +1,30 @@
 import {randomUUID} from 'node:crypto';
 import {normalizePlanPhysician,validIsoDate} from './doctors-xlsx.mjs';
 
+// Operator-confirmed professional display labels from the Greenwood roster.
+const greenwoodPhysicians=new Map([
+  ['САГ','Сушкевич Антон Геннадьевич'],
+  ['ЕА','Екатерина Андреевна'],
+  ['КФ','Кристина Федоровна'],
+  ['АМ','Анастасия Михайловна']
+]);
+export function displayPhysician(value){
+  if(typeof value!=='string'||!value.trim())return null;
+  const text=value.trim(),parts=text.split(/\s*[/,]\s*/u);
+  if(parts.some(part=>!part))return text;
+  const names=parts.map(part=>greenwoodPhysicians.get(part.toLocaleUpperCase('ru'))??part);
+  return names.some((name,index)=>name!==parts[index])?names.join(', '):text;
+}
+
 // Preserve existing local edits (including edits made under the former
 // synchronization policy) using the existing episode-scoped table. This
 // service has deliberately no Disk, Sheets, or backup-storage dependency.
 export function normalizeLocalPhysician(value){
   const text=typeof value==='string'?value.normalize('NFC').trim().replace(/\s+/gu,' '):'';
-  if(!text||text.length>100)return null;
+  if(!text||text.length>200)return null;
   if(/^\p{L}{1,8}(?:\s*\/\s*\p{L}{1,8})*$/u.test(text))return text;
-  return normalizePlanPhysician(text);
+  const parts=text.split(/\s*[/,]\s*/u).map(part=>/^\p{L}{1,8}$/u.test(part)?part:normalizePlanPhysician(part));
+  return parts.every(Boolean)?parts.join(', '):null;
 }
 export function createDoctorsPhysicianStore({sql}){
   let prepared;
@@ -27,7 +43,7 @@ export function createDoctorsPhysicianStore({sql}){
     const [[row]]=await sql`SELECT physician FROM doctor_treating_physician_changes
       WHERE patient_id=${patient.id} AND admission=${patient.episode} ORDER BY created_at DESC,id DESC LIMIT 1`;
     // A previous pending/partial/synced operation is now only an override.
-    return row?{doctor:row.physician,doctorWriteStatus:'local'}:null;
+    return row?{doctor:displayPhysician(row.physician),doctorWriteStatus:'local'}:null;
   }
   async function save(patient,value){
     const doctor=normalizeLocalPhysician(value);
@@ -38,7 +54,7 @@ export function createDoctorsPhysicianStore({sql}){
       await tx`SELECT pg_advisory_xact_lock(hashtext(${patient.id}))`;
       await tx`INSERT INTO doctor_treating_physician_changes(id,patient_id,admission,physician,scope,targets,status)
         VALUES(${randomUUID()},${patient.id},${patient.episode},${doctor},NULL,'[]'::jsonb,'local')`;
-      return {ok:true,doctor,doctorWriteStatus:'local'};
+      return {ok:true,doctor:displayPhysician(doctor),doctorWriteStatus:'local'};
     });
   }
   return {read,save};

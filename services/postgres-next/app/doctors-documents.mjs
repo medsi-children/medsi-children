@@ -1,3 +1,4 @@
+import {displayPhysician} from './doctors-local-physician.mjs';
 import {createHmac} from 'node:crypto';
 import {posix} from 'node:path';
 import AdmZip from 'adm-zip';
@@ -510,7 +511,7 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     if(!current){forget(patientId);return empty('missing');}
     const saved=cache.get(patientId);
     const manual=await physicianStore?.read(current.patient);
-    const physician={doctor:current.patient.registryDoctor??null,...manual};
+    const physician={doctor:displayPhysician(current.patient.registryDoctor),...manual};
     if(readable(saved,current)){
       if(saved.refreshAt<=now())queue(patientId);
       return {...roundView(saved,current),...physician};

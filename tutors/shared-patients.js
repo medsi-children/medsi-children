@@ -649,7 +649,7 @@
     dialog.setAttribute('aria-label','Изменить лечащего врача');
     const form=node('form');
     const label=node('label','','Лечащий врач');
-    const input=node('input');input.type='text';input.required=true;input.maxLength=100;
+    const input=node('input');input.type='text';input.required=true;input.maxLength=200;
     input.autocomplete='off';input.placeholder='Фамилия И. О.';input.value=state.data.doctor||'';
     input.oninput=()=>input.setCustomValidity('');label.append(input);
     const feedback=node('p','patient-name-source');feedback.setAttribute('role','alert');
@@ -663,7 +663,9 @@
       event.preventDefault();
       if(save.disabled)return;
       const doctor=input.value.trim().replace(/\s+/gu,' ');
-      input.setCustomValidity(doctor.length<=100&&((/^\p{L}[\p{L} .’'\p{Pd}]*$/u.test(doctor)&&doctor.includes(' '))||/^\p{L}{1,8}(?:\s*\/\s*\p{L}{1,8})*$/u.test(doctor))?'':'Укажите фамилию и инициалы или сокращение из реестра.');
+      const doctors=doctor.split(/\s*[/,]\s*/u);
+      const valid=doctor.length<=200&&doctors.every(value=>/^\p{L}{1,8}$/u.test(value)||(/^\p{L}[\p{L} .’'\p{Pd}]*$/u.test(value)&&value.includes(' ')));
+      input.setCustomValidity(valid?'':'Укажите фамилию и инициалы или сокращение из реестра.');
       if(!input.reportValidity())return;
       save.disabled=true;cancel.disabled=true;input.disabled=true;feedback.textContent='';
       try{

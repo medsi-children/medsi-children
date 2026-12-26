@@ -401,12 +401,12 @@ test('manual physician override is persistent, episode-scoped and role-limited; 
  const originalHashes=[...records].map(([path,bytes])=>[path,createHash('sha256').update(bytes).digest('hex')]);
  let writes=0,reads=0;
  const disk={list:async path=>{reads++;return path===root?[{type:'dir',name,path:folder}]:[...records].map(([path,bytes])=>file(path,bytes));},stat:async path=>file(path,records.get(path)),download:async path=>records.get(path),upload:async()=>{writes++;throw Error('must never upload');}};
- const registry={...patient,registryDoctor:'ТСТ/ПР'};
+ const registry={...patient,registryDoctor:'ЕА/КФ'};
  const local=createDoctorsPhysicianStore({sql});
  const options={env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic-secret'},listPatients:async()=>[registry],disk,physicianStore:local};
  const documents=createDoctorsDocuments(options);
  await documents.refreshAll();
- assert.equal((await documents.list(id)).doctor,'ТСТ/ПР');
+ assert.equal((await documents.list(id)).doctor,'Екатерина Андреевна, Кристина Федоровна');
  // Legacy pending entries remain local display overrides, never queued for Disk.
  rowState.push({patient_id:id,admission:patient.episode,physician:'Старый Врач',status:'pending'});
  assert.deepEqual(await local.read(patient),{doctor:'Старый Врач',doctorWriteStatus:'local'});
@@ -432,10 +432,26 @@ test('manual physician override is persistent, episode-scoped and role-limited; 
  assert.deepEqual(await restored.read(patient),{doctor:'Синтетиков А. Б.',doctorWriteStatus:'local'});
  const inventory=await (await fetch(base+'/patient-documents?patientId='+id,{headers:{'X-Medsi-Chat-Session':'d'}})).json();
  assert.equal(inventory.doctor,'Синтетиков А. Б.');assert.equal(inventory.doctorEditable,true);
+ const expanded=await post('d','АМ/ЕА');assert.equal(expanded.status,200);
+ assert.equal((await expanded.json()).doctor,'Анастасия Михайловна, Екатерина Андреевна');
  assert.equal((await post('d','АБ/ВГ')).status,200);
  registry.registryDoctor='ДР';
  await documents.refreshAll();
  assert.equal((await documents.list(id)).doctor,'АБ/ВГ','local override wins over subsequent Google refresh');
  assert.equal(writes,0);assert.deepEqual([...records].map(([path,bytes])=>[path,createHash('sha256').update(bytes).digest('hex')]),originalHashes);
  assert.equal(await restored.read({...patient,episode:'2036-02-14'}),null);
+});
+
+
+test('Greenwood physician labels are expanded individually, unknown entries and the source order are retained',async()=>{
+ const {displayPhysician,normalizeLocalPhysician}=await import('../app/doctors-local-physician.mjs');
+ assert.equal(displayPhysician('саг'),'Сушкевич Антон Геннадьевич');
+ assert.equal(displayPhysician('Еа / кф'),'Екатерина Андреевна, Кристина Федоровна');
+ assert.equal(displayPhysician('АМ/ЕА/КФ'),'Анастасия Михайловна, Екатерина Андреевна, Кристина Федоровна');
+ assert.equal(displayPhysician('САГ/НЗ'),'Сушкевич Антон Геннадьевич, НЗ');
+ assert.equal(displayPhysician('НЗ/ПР'),'НЗ/ПР');
+ assert.equal(displayPhysician(''),null);
+ assert.equal(displayPhysician('Примеров А. Б.'),'Примеров А. Б.');
+ assert.equal(normalizeLocalPhysician('Екатерина Андреевна, Кристина Федоровна'),'Екатерина Андреевна, Кристина Федоровна');
+ assert.equal(normalizeLocalPhysician('САГ/АМ'),'САГ/АМ');
 });

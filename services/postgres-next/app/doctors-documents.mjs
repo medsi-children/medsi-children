@@ -1,3 +1,4 @@
+import {displayPhysician} from './doctors-local-physician.mjs';
 import {createHmac} from 'node:crypto';
 import {posix} from 'node:path';
 import AdmZip from 'adm-zip';
@@ -268,16 +269,6 @@ function treatingDoctor(blocks,kind,{explicitOnly=false}={}){
   // A conflicting label is not a reliable attribution.
   return explicit.size===1?[...explicit.values()][0]:explicit.size?null:generic.size===1?[...generic.values()][0]:null;
 }
-function clinicalDoctor(results){
-  // The final examination plan is authoritative; the ordinary examination
-  // plan is the only fallback. Signatures in clinical notes never assign
-  // the treating physician shown in the roster.
-  for(const type of ['final','plan']){
-    const result=results.find(r=>r.metadata.type===type);
-    if(result?.doc.doctor)return result.doc.doctor;
-  }
-  return null;
-}
 function owner(name,patient,patients,matcher,folder){
   const matches=patients.filter(p=>matcher.matchesOptions(name,[...patientNameOptions(p),...folderSurnameOptions(folder,patientNameOptions(p))]));
   return matches.length===1&&matches[0].id===patient.id;
@@ -317,7 +308,7 @@ export function verifyMedicalDocument({bytes,file,kind,patient,patients,matcher,
   if(kind!=='orders'&&dates.some(d=>!within(d,admission,end)))return null;
   return {blocks,date:dates.find(d=>within(d,admission,end)),doctor:treatingDoctor(blocks,kind),extension,dateKind:kind==='orders'?'period':'document'};
 }
-export function createDoctorsDocuments({env,listPatients,listActivePatients=listPatients,nameVariants,diskRead,getPatientDates,disk,persistence=null,now=Date.now}){
+export function createDoctorsDocuments({env,listPatients,listActivePatients=listPatients,nameVariants,diskRead,getPatientDates,disk,persistence=null,physicianStore=null,now=Date.now}){
   const root=env.DOCTORS_DISK_ROOT,source=validDiskRoot(root)&&(disk||(env.DOCTORS_DISK_TOKEN?createDoctorsDisk(env.DOCTORS_DISK_TOKEN):null));
   // Clinical content stays in a bounded process cache and optional encrypted
   // disposable PostgreSQL snapshots. Only background work reads Disk.
@@ -339,7 +330,8 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     // snapshots saved by an older parser; no Yandex Disk I/O is needed.
     if(entry.view.status==='ready'){
       for(const result of entry.results)result.doc.doctor=treatingDoctor(result.doc.blocks,result.metadata.type);
-      entry.view.doctor=clinicalDoctor(entry.results);
+      // Old cached plan authors must never become the roster physician.
+      entry.view.doctor=null;
     }
     entry.size=Buffer.byteLength(JSON.stringify(entry.results));
     if(entry.size>maxBytes)return;
@@ -462,8 +454,7 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
         const unverified=files.filter(f=>f.kind===type).length>documents.length;
         return {type,label,documents,status:documents.length?'available':files.some(f=>f.kind===type&&failed.has(f.path))?'unavailable':unverified?'unverified':'missing'};
       });
-      const doctor=clinicalDoctor(results);
-      const syncedAt=now(),view={status:'ready',types,doctor,syncedAt:new Date(syncedAt).toISOString()};
+      const syncedAt=now(),view={status:'ready',types,doctor:null,syncedAt:new Date(syncedAt).toISOString()};
       // Never retain an oversized snapshot in the bounded process cache.
       await publish(key,{view,results,identity:ctx.identity,signature:ctx.signature,folder:resolved.folder.path,expires:syncedAt+maxAge,refreshAt:syncedAt+(failed.size?Math.min(interval,30000):interval),syncedAt});
       return view;
@@ -519,13 +510,20 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     const current=await accessFor(patientId,access);
     if(!current){forget(patientId);return empty('missing');}
     const saved=cache.get(patientId);
-    const manual=await diskRead?.readPhysician?.(current.patient);
+    const manual=await physicianStore?.read(current.patient);
+    const physician={doctor:displayPhysician(current.patient.registryDoctor),...manual};
     if(readable(saved,current)){
       if(saved.refreshAt<=now())queue(patientId);
-      return {...roundView(saved,current),...manual};
+      return {...roundView(saved,current),...physician};
     }
     forget(patientId);queue(patientId);
-    return {...empty('loading'),...manual};
+    return {...empty('loading'),...physician};
+  }
+  async function savePhysician(patientId,value,access){
+    if(!physicianStore)return {ok:false,status:503,message:'Сохранение врача временно недоступно.'};
+    const current=await accessFor(patientId,access);
+    if(!current)return {ok:false,status:404,message:'Пациент больше не в списке.'};
+    return physicianStore.save(current.patient,value);
   }
   async function read(patientId,documentId,access){
     if(typeof documentId!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(documentId))return null;
@@ -567,5 +565,5 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
   }
   function start(){if(!enabled||!stopped)return;stopped=false;void hydrate();timer=setTimeout(cycle,100);timer.unref?.();}
   function stop(){stopped=true;if(timer)clearTimeout(timer);timer=null;}
-  return {enabled,list,read,refreshAll,start,stop};
+  return {enabled,physicianEditable:Boolean(physicianStore),savePhysician,list,read,refreshAll,start,stop};
 }

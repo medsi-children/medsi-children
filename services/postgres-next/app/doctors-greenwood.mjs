@@ -9,7 +9,7 @@ const ROSTER_CACHE_MS=25000;
 // Only the explicitly configured discharge column may be projected.
 const dischargeColumn=value=>{
   const column=String(value||'').trim().toUpperCase();
-  if(column && (!/^[A-Z]$/.test(column) || ['C','G'].includes(column)))
+  if(column && (!/^[A-Z]$/.test(column) || ['C','E','G'].includes(column)))
     throw new Error('Invalid Greenwood discharge column');
   return column;
 };
@@ -39,7 +39,7 @@ function serviceRow(name){
 }
 export function decodeGreenwood(text, configuredColumn='') {
   const column=dischargeColumn(configuredColumn);
-  const columns=['C','G',...(column?[column]:[])];
+  const columns=['C','E','G',...(column?[column]:[])];
   const payload=/^\s*(?:\/\*O_o\*\/\s*)?google\.visualization\.Query\.setResponse\(([\s\S]+)\);\s*$/.exec(text)?.[1];
   if(!payload)throw new Error('Unexpected Greenwood response');
   const data=JSON.parse(payload);
@@ -49,12 +49,14 @@ export function decodeGreenwood(text, configuredColumn='') {
   const byId=new Map();
   for(const row of rows){
     const childName=String(row.c?.[0]?.v || '').trim().replace(/\s+/gu,' ');
-    const episode=sheetDate(row.c?.[1]);
-    const discharge=column ? sheetDate(row.c?.[2]) : null;
+    const rawDoctor=row.c?.[1]?.v;
+    const registryDoctor=typeof rawDoctor==='string'?rawDoctor.trim()||null:null;
+    const episode=sheetDate(row.c?.[2]);
+    const discharge=column ? sheetDate(row.c?.[3]) : null;
     if(serviceRow(childName))continue;
     const key=fullName(childName)+'|'+(episode||'undated');
     if(byId.has(key))throw new Error('Ambiguous Greenwood row');
-    byId.set(key,{key,childName,episode,discharge:episode && discharge>=episode ? discharge : null});
+    byId.set(key,{key,childName,episode,registryDoctor,discharge:episode && discharge>=episode ? discharge : null});
   }
   return [...byId.values()];
 }
@@ -66,7 +68,7 @@ export function createGreenwoodSource(env, request=fetch, now=Date.now) {
     if(!/^[\w-]+$/.test(id))throw new Error('Invalid Greenwood ID');
     const column=dischargeColumn(env.DOCTORS_GREENWOOD_DISCHARGE_COLUMN);
     const params=new URLSearchParams({sheet:SHEET,range:column?'A2:Z1007':RANGE,headers:'1',tqx:'out:json',
-      tq:'select C,G'+(column?','+column:'')+' where C is not null'});
+      tq:'select C,E,G'+(column?','+column:'')+' where C is not null'});
     const response=await sourceRead(()=>request('https://docs.google.com/spreadsheets/d/'+id+'/gviz/tq?'+params,{
       redirect:'error',signal:AbortSignal.timeout(8000),headers:{Accept:'text/plain'}
     }));

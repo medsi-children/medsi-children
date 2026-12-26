@@ -203,20 +203,20 @@ export function createDoctorsRouter(services, env) {
     const access=roster.documentAccess?await roster.documentAccess(patientId):null;
     const active=roster.documentAccess?Boolean(access):(await roster.list({includeHidden:false,requireHealthy:true})).some(p=>p.id===patientId&&!p.hidden);
     if(!active)return fail(res,404,'Пациент больше не в списке.');
-    if(!read)return {ok:true,...await services.doctorsDocuments.list(patientId,access),doctorEditable:req.staffRole==='doctor'&&!req.staffPreview&&Boolean(services.doctorsDiskRead?.savePhysician)};
+    if(!read)return {ok:true,...await services.doctorsDocuments.list(patientId,access),doctorEditable:req.staffRole==='doctor'&&!req.staffPreview&&services.doctorsDocuments.physicianEditable===true};
     const doc=await services.doctorsDocuments.read(patientId,documentId,access);
     return doc?{ok:true,document:doc}:fail(res,409,'Документ изменился или не подтверждён. Обновите список документов.');
   };
   router.get('/patient-documents',run((req,res)=>documentAccess(req,res,false)));
   router.post('/patient-treating-doctor',run(async(req,res)=>{
     if(req.staffRole!=='doctor'||req.staffPreview||req.canReadPatientDocuments!==true)return fail(res,403,'Недостаточно прав.');
-    if(!services.doctorsDiskRead?.savePhysician)return fail(res,503,'Сохранение врача временно недоступно.');
+    if(!services.doctorsDocuments?.physicianEditable)return fail(res,503,'Сохранение врача временно недоступно.');
     const {patientId,doctor}=req.body||{};
     if(typeof patientId!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(patientId))return fail(res,400,'Некорректный пациент.');
     const access=roster.documentAccess?await roster.documentAccess(patientId):null;
     const active=roster.documentAccess?Boolean(access):(await roster.list({includeHidden:false,requireHealthy:true})).some(p=>p.id===patientId&&!p.hidden);
     if(!active)return fail(res,404,'Пациент больше не в списке.');
-    const result=await services.doctorsDiskRead.savePhysician(patientId,doctor);
+    const result=await services.doctorsDocuments.savePhysician(patientId,doctor,access);
     return result.ok?res.json(result):fail(res,result.status,result.message);
   }));
   router.get('/patient-document',run((req,res)=>documentAccess(req,res,true)));

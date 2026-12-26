@@ -255,14 +255,14 @@ test('encrypted document snapshots round-trip in isolated PostgreSQL and are pru
 
 test('document access uses one lightweight query against a cached roster and refuses hidden or absent children',async()=>{
  const {createDoctorsRoster}=await import('../app/doctors-roster.mjs');
- const row={key:'тестов пациент|2035-02-14',childName:'Тестов Пациент',episode:'2035-02-14'};
+ const row={key:'тестов пациент|2035-02-14',childName:'Тестов Пациент',episode:'2035-02-14',registryDoctor:'ТСТ/ПР'};
  const env={NEXT_SESSION_SECRET:'synthetic-secret'};
  const {createHmac}=await import('node:crypto'),target=createHmac('sha256',env.NEXT_SESSION_SECRET).update('doctor-patient:greenwood:'+row.key).digest('base64url');
  let hidden=false,queries=0,rows=[row];
  const greenwood={configured:true,read:async options=>{assert.equal(options.cacheOnly,true);return rows;}};
  const sql=async(strings)=>{const query=strings.join('?');if(query.includes('CREATE TABLE'))return [[]];assert.match(query,/FROM unnest/);queries++;return [[{patient_id:target,display_name:'Тестовый Пациент',hidden}]];};
  const roster=createDoctorsRoster(sql,env,{greenwood});
- const access=await roster.documentAccess(target);assert.equal(access.patient.childName,'Тестовый Пациент');assert.equal(access.patient.registryName,'Тестов Пациент');
+ const access=await roster.documentAccess(target);assert.equal(access.patient.childName,'Тестовый Пациент');assert.equal(access.patient.registryName,'Тестов Пациент');assert.equal(access.patient.registryDoctor,'ТСТ/ПР');
  assert.equal(queries,1);
  hidden=true;assert.equal(await roster.documentAccess(target),null);assert.equal(queries,2);
  rows=[];assert.equal(await roster.documentAccess(target),null);assert.equal(queries,2);
@@ -304,29 +304,31 @@ test('current plan and final recognize generic physician labels, initials, split
  assert.equal(verifyMedicalDocument({...ctx,kind:'round',file:{name:'Обход профессора.docx'},bytes:genericRound}).doctor,null);
 });
 
-test('legacy cached physician values are recovered from verified blocks on restart without Disk access; final > ordinary examination plan only',async t=>{
+test('registry doctor wins over all plan authors, including stale document cache',async t=>{
  const planPath=folder+'/План.xlsx',finalPath=folder+'/Итоговый план.xlsx',intakePath=folder+'/Первичный осмотр.docx',roundPath=folder+'/Обход профессора.docx';
  const records=new Map([[planPath,clinicalPlan([['ВРАЧ Примеров А.Г.']])],[finalPath,clinicalPlan([['ВРАЧ Другов В.В.']])],[intakePath,note()],[roundPath,book(p('Обход профессора')+p('Пациент: '+name)+p('Дата обхода: 20.02.2035')+p('Лечащий врач: Четвертов А.Б.'))]]);
  let unavailable=false,calls=0;const saved=new Map();
  const disk={list:async p=>{calls++;if(unavailable)throw Error('offline');return p===root?[{type:'dir',name,path:folder}]:[...records].map(([path,bytes])=>file(path,bytes));},stat:async p=>file(p,records.get(p)),download:async p=>records.get(p)};
  const persistence={load:async()=>[...saved],save:async(k,v)=>saved.set(k,structuredClone(v)),prune:async()=>{}};
- const options={env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic-secret'},listPatients:async()=>[patient],disk,persistence};
+ const registry={...patient,registryDoctor:'ТСТ/ПР'};
+ const options={env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic-secret'},listPatients:async()=>[registry],disk,persistence};
  const first=createDoctorsDocuments(options);await first.refreshAll();
- assert.equal((await first.list(id)).doctor,'Другов В.В.');
+ assert.equal((await first.list(id)).doctor,'ТСТ/ПР');
  const app=express();app.use('/doctors/api',createDoctorsRouter({
   sessions:{verifyWorker:async token=>token==='d'?{role:'doctor'}:null},
   doctorsRoster:{list:async()=>[{id}]},doctorsDocuments:first
  },{NEXT_SESSION_SECRET:'synthetic-secret'}));
  const server=app.listen(0,'127.0.0.1');t.after(()=>new Promise(r=>server.close(r)));await once(server,'listening');
  const response=await fetch('http://127.0.0.1:'+server.address().port+'/doctors/api/patient-documents?patientId='+id,{headers:{'X-Medsi-Chat-Session':'d'}});
- assert.equal(response.status,200);assert.equal((await response.json()).doctor,'Другов В.В.');
+ assert.equal(response.status,200);assert.equal((await response.json()).doctor,'ТСТ/ПР');
  // Simulate older cache built before plan physician recognition.
- const old=saved.get(id);old.view.doctor=null;for(const r of old.results)r.doc.doctor=null;
+ const old=saved.get(id);old.view.doctor='Другов В.В.';for(const r of old.results)r.doc.doctor=null;
  unavailable=true;const second=createDoctorsDocuments(options);second.start();await new Promise(r=>setImmediate(r));second.stop();
- const count=calls;const inventory=await second.list(id);assert.equal(inventory.doctor,'Другов В.В.');
+ const count=calls;const inventory=await second.list(id);assert.equal(inventory.doctor,'ТСТ/ПР');
  const docId=inventory.types.find(x=>x.type==='final').documents[0].id;
  assert.equal((await second.read(id,docId)).doctor,'Другов В.В.');assert.equal(calls,count);
- unavailable=false;records.delete(finalPath);await first.refreshAll();assert.equal((await first.list(id)).doctor,'Примеров А.Г.');
+ unavailable=false;records.delete(finalPath);await first.refreshAll();assert.equal((await first.list(id)).doctor,'ТСТ/ПР');
+ registry.registryDoctor=null;assert.equal((await first.list(id)).doctor,null,'an empty registry physician never falls back to a plan author');
  records.delete(planPath);await first.refreshAll();assert.equal((await first.list(id)).doctor,null);
  // An otherwise valid note may carry a generic signature, not the treating physician.
  records.set(intakePath,book(p('Первичный осмотр')+p('Пациент: '+name)+p('Дата осмотра: 14.02.2035')+p('Врач: Подписант А.Б.')));
@@ -379,42 +381,40 @@ test('physician XLSX writer replaces only the plan field, preserves unrelated ce
  assert.throws(()=>updatePlanPhysician(hidden.toBuffer(),'Синтетиков А.Б.'));
 });
 
-test('manual physician edit is persistent, guarded, role-limited and updates both verified plans, never Word notes',async t=>{
- const {createDoctorsPhysicianWrite}=await import('../app/doctors-physician-write.mjs');
- const {readPlanPhysician}=await import('../app/doctors-xlsx.mjs');
+test('manual physician override is persistent, episode-scoped and role-limited; never writes any plan',async t=>{
+ const {createDoctorsPhysicianStore}=await import('../app/doctors-local-physician.mjs');
  const rowState=[];const sql=async(strings,...args)=>{
   const query=strings.join('?');
   if(query.includes('CREATE '))return [[]];
-  if(query.includes('pg_try_advisory_xact_lock'))return [[{owned:true}]];
   if(query.includes('pg_advisory_xact_lock'))return [[]];
-  if(query.includes('SELECT * FROM doctor_treating_physician_changes'))return [[rowState.filter(r=>r.patient_id===args[0]&&r.admission===args[1]).at(-1)].filter(Boolean)];
+  if(query.includes('SELECT physician FROM doctor_treating_physician_changes'))return [[rowState.filter(r=>r.patient_id===args[0]&&r.admission===args[1]).at(-1)].filter(Boolean)];
   if(query.includes('INSERT INTO doctor_treating_physician_changes')){
-   const [id,patient_id,admission,physician,scope,targets,status]=args;
-   rowState.push({id,patient_id,admission,physician,scope,targets:JSON.parse(targets),status});return [[]];
+   const [id,patient_id,admission,physician]=args;
+   assert.match(query,/NULL,'\[\]'::jsonb,'local'/);
+   rowState.push({id,patient_id,admission,physician,status:'local'});return [[]];
   }
-  if(query.includes('SET status=')){rowState.find(r=>r.id===args[1]).status=args[0];return [[]];}
-  if(query.includes('SET targets=')){rowState.find(r=>r.id===args[1]).targets=JSON.parse(args[0]);return [[]];}
-  if(query.includes('SELECT id,targets FROM'))return [rowState.filter(r=>r.status==='synced'&&!r.cleanup_done)];
-  if(query.includes('SET cleanup_done=true')){rowState.find(r=>r.id===args[0]).cleanup_done=true;return [[]];}
   throw Error('Unsupported synthetic SQL');
  };
  sql.begin=async(_options,callback)=>callback(sql);
  const ordinary=folder+'/План.xlsx',final=folder+'/Итоговый план.xlsx',word=folder+'/Первичный осмотр.docx';
- const originalWord=note();
- const records=new Map([[ordinary,clinicalPlan([['ВРАЧ Примеров А.Г.']])],[final,clinicalPlan([['ВРАЧ Другов В.В.']])],[word,originalWord]]);
- const backup=new Map(),uploads=[];
- const source={download:async path=>records.get(path),stat:async path=>file(path,records.get(path)),upload:async(path,bytes)=>{assert.ok(backup.size>=2);uploads.push(path);records.set(path,bytes);}};
- const storage={hasObject:async k=>backup.has(k),putBuffer:async(k,bytes)=>backup.set(k,bytes),sha256Object:async k=>createHash('sha256').update(backup.get(k)).digest('hex'),removeObject:async k=>{backup.delete(k);return true;}};
- const policy={scope:'synthetic-scope'};
- const writer=createDoctorsPhysicianWrite({sql,policy,source,root,storage});
- const targets=()=>[ordinary,final].map(path=>({path,version:file(path,records.get(path)).sha256,admission:patient.episode,doctor:readPlanPhysician(records.get(path))?.doctor??null}));
- const plan=()=>({writeReady:true,physicianTargets:targets()});
+ const records=new Map([[ordinary,clinicalPlan([['ВРАЧ Примеров А.Г.']])],[final,clinicalPlan([['ВРАЧ Другов В.В.']])],[word,note()]]);
+ const originalHashes=[...records].map(([path,bytes])=>[path,createHash('sha256').update(bytes).digest('hex')]);
+ let writes=0,reads=0;
+ const disk={list:async path=>{reads++;return path===root?[{type:'dir',name,path:folder}]:[...records].map(([path,bytes])=>file(path,bytes));},stat:async path=>file(path,records.get(path)),download:async path=>records.get(path),upload:async()=>{writes++;throw Error('must never upload');}};
+ const registry={...patient,registryDoctor:'ТСТ/ПР'};
+ const local=createDoctorsPhysicianStore({sql});
+ const options={env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic-secret'},listPatients:async()=>[registry],disk,physicianStore:local};
+ const documents=createDoctorsDocuments(options);
+ await documents.refreshAll();
+ assert.equal((await documents.list(id)).doctor,'ТСТ/ПР');
+ // Legacy pending entries remain local display overrides, never queued for Disk.
+ rowState.push({patient_id:id,admission:patient.episode,physician:'Старый Врач',status:'pending'});
+ assert.deepEqual(await local.read(patient),{doctor:'Старый Врач',doctorWriteStatus:'local'});
+ assert.equal((await documents.list(id)).doctor,'Старый Врач');
  const roles={d:{role:'doctor'},p:{role:'psychologist'},a:{role:'administrator'}};
  const app=express();app.use('/doctors/api',createDoctorsRouter({
   sessions:{verifyWorker:async token=>roles[token],verifyStaffPreview:async token=>token==='eye'?{role:'doctor',profile:'doctor'}:null},
-  doctorsRoster:{list:async()=>[{id}]},
-  doctorsDocuments:{enabled:true,list:async()=>({status:'ready',types:[],...(await writer.read(patient))})},
-  doctorsDiskRead:{savePhysician:async(pid,doctor)=>writer.save(pid===id?patient:null,doctor,plan())}
+  doctorsRoster:{list:async()=>[{id}]},doctorsDocuments:documents
  },{NEXT_SESSION_SECRET:'synthetic-secret'}));
  const server=app.listen(0,'127.0.0.1');t.after(()=>new Promise(r=>server.close(r)));await once(server,'listening');
  const base='http://127.0.0.1:'+server.address().port+'/doctors/api';
@@ -424,26 +424,18 @@ test('manual physician edit is persistent, guarded, role-limited and updates bot
  assert.equal((await post('eye','Синтетиков А.Б.')).status,401);
  assert.equal((await post('d','123')).status,400);
  assert.equal((await post('d','Синтетиков А.Б.','x'.repeat(43))).status,404);
+ const count=reads;
  const saved=await post('d','Синтетиков А.Б.');assert.equal(saved.status,200);
- assert.equal((await saved.json()).doctorWriteStatus,'pending');
- const restored=createDoctorsPhysicianWrite({sql,policy,source,root,storage});
- assert.deepEqual(await restored.read(patient),{doctor:'Синтетиков А. Б.',doctorWriteStatus:'pending'});
+ assert.equal((await saved.json()).doctorWriteStatus,'local');
+ assert.equal(reads,count,'manual save must not read or write Disk');
+ const restored=createDoctorsPhysicianStore({sql});
+ assert.deepEqual(await restored.read(patient),{doctor:'Синтетиков А. Б.',doctorWriteStatus:'local'});
  const inventory=await (await fetch(base+'/patient-documents?patientId='+id,{headers:{'X-Medsi-Chat-Session':'d'}})).json();
  assert.equal(inventory.doctor,'Синтетиков А. Б.');assert.equal(inventory.doctorEditable,true);
- assert.equal(await restored.run(patient,plan(),who=>who===name,async()=>true),'synced');
- assert.deepEqual(uploads.sort(),[ordinary,final].sort());
- assert.equal(readPlanPhysician(records.get(ordinary)).doctor,'Синтетиков А. Б.');
- assert.equal(readPlanPhysician(records.get(final)).doctor,'Синтетиков А. Б.');
- assert.deepEqual(records.get(word),originalWord);assert.equal((await restored.read(patient)).doctorWriteStatus,'synced');
- await restored.cleanup();assert.equal(backup.size,0);
- // A simultaneous independent physician change must not be overwritten. Other
- // verified plans may sync, and the UI explicitly reports a partial outcome.
- assert.equal((await post('d','Новый В.В.')).status,200);
- records.set(final,clinicalPlan([['ВРАЧ Другой Г.Г.']]));
- assert.equal(await restored.run(patient,plan(),who=>who===name,async()=>true),'partial');
- assert.equal(readPlanPhysician(records.get(final)).doctor,'Другой Г. Г.');
- assert.equal(readPlanPhysician(records.get(ordinary)).doctor,'Новый В. В.');
- assert.equal(await restored.run(patient,plan(),who=>who===name,async()=>true),'partial');
- assert.equal((await restored.read(patient)).doctorWriteStatus,'partial');
+ assert.equal((await post('d','АБ/ВГ')).status,200);
+ registry.registryDoctor='ДР';
+ await documents.refreshAll();
+ assert.equal((await documents.list(id)).doctor,'АБ/ВГ','local override wins over subsequent Google refresh');
+ assert.equal(writes,0);assert.deepEqual([...records].map(([path,bytes])=>[path,createHash('sha256').update(bytes).digest('hex')]),originalHashes);
  assert.equal(await restored.read({...patient,episode:'2036-02-14'}),null);
 });

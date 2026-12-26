@@ -89,7 +89,7 @@ test('conflicting local year anchors cannot inherit an unrelated section year',(
  assert.deepEqual(records,[]);
 });
 test('typed calendar outranks its mask, invalid typed dates stay unknown',()=>{
- const input=v=>'google.visualization.Query.setResponse('+JSON.stringify({status:'ok',table:{cols:[{id:'C'},{id:'G'}],rows:[{c:[{v:name},v]}]}})+');';
+ const input=v=>'google.visualization.Query.setResponse('+JSON.stringify({status:'ok',table:{cols:[{id:'C'},{id:'E'},{id:'G'}],rows:[{c:[{v:name},null,v]}]}})+');';
  const episode=v=>decodeGreenwood(input(v))[0].episode;
  assert.equal(episode({v:'Date(2032,1,29)',f:'01.03.2032'}),'2032-02-29');
  assert.equal(episode({v:'Date(2031,1,29)',f:'01.03.2031'}),null);

@@ -624,14 +624,6 @@
     if(type.planned===false)return 'Не запланирован';
     return 'План не подтверждён · результата пока нет';
   }
-  function treatingDoctorStatus(status){
-    return ({
-      pending:'Сохранено в боте. Обновляем план.',
-      partial:'Не все планы обновлены.',
-      needsReview:'План требует сверки.',
-      local:'Сохранено в боте. План не обновлён.'
-    })[status]||'';
-  }
   function canEditTreatingDoctor(patient,state){
     return staffRole==='doctor'&&canEdit&&!patient.hidden&&state?.data?.doctorEditable===true;
   }
@@ -642,8 +634,6 @@
     const card=node('div','patient-document-doctor');
     const details=node('div','patient-document-doctor-details');
     details.append(node('span','','Лечащий врач'),node('strong','',data.doctor||'Не указан'));
-    const sync=treatingDoctorStatus(data.doctorWriteStatus);
-    if(sync){const status=node('small','patient-document-doctor-status',sync);status.dataset.status=data.doctorWriteStatus;status.setAttribute('role','status');details.append(status);}
     card.append(details);
     if(editable){
       const edit=node('button','patient-icon patient-document-doctor-edit');
@@ -673,19 +663,16 @@
       event.preventDefault();
       if(save.disabled)return;
       const doctor=input.value.trim().replace(/\s+/gu,' ');
-      input.setCustomValidity(doctor.length<=100&&/^\p{L}[\p{L} .’'\p{Pd}]*$/u.test(doctor)&&doctor.includes(' ')?'':'Укажите фамилию и инициалы или имя врача.');
+      input.setCustomValidity(doctor.length<=100&&((/^\p{L}[\p{L} .’'\p{Pd}]*$/u.test(doctor)&&doctor.includes(' '))||/^\p{L}{1,8}(?:\s*\/\s*\p{L}{1,8})*$/u.test(doctor))?'':'Укажите фамилию и инициалы или сокращение из реестра.');
       if(!input.reportValidity())return;
       save.disabled=true;cancel.disabled=true;input.disabled=true;feedback.textContent='';
       try{
-        const initial=documentLists.get(patient.id);
-        if(initial)initial.doctorWriteRevision=(initial.doctorWriteRevision||0)+1;
         const result=await request('/patient-treating-doctor',{body:{patientId:patient.id,doctor}});
         if(result?.ok!==true||typeof result.doctor!=='string'||!result.doctor.trim())throw Error('Не удалось сохранить лечащего врача.');
         const current=documentLists.get(patient.id);
         // Keep the accepted, authoritative value if the roster refreshed while
-        // the dialog was open. Do not invent a successful Disk write.
+        // the dialog was open. The physician override is local only.
         if(current?.data){
-          current.doctorWriteRevision=(current.doctorWriteRevision||0)+1;
           current.data={...current.data,doctor:result.doctor,doctorWriteStatus:result.doctorWriteStatus};
           current.at=Date.now();
         }else documentLists.delete(patient.id);
@@ -729,23 +716,14 @@
     state.container=container;
     documentInventory(patient,container,state);
     const retryLoading=()=>{
-      const loading=state.data?.status==='loading',pendingWrite=state.data?.doctorWriteStatus==='pending';
-      if(!container.isConnected||(!loading&&!pendingWrite)||state.retryScheduled)return;
+      const loading=state.data?.status==='loading';
+      if(!container.isConnected||!loading||state.retryScheduled)return;
       state.retryScheduled=true;
       setTimeout(()=>{
         state.retryScheduled=false;
         if(!state.container?.isConnected||documentLists.get(patient.id)!==state)return;
-        // Pending physician writes are observed from the app's cached API.
-        // Leave the acknowledged name visible while polling, not a spinner.
-        if(pendingWrite&&!loading){
-          const revision=state.doctorWriteRevision||0;
-          request('/patient-documents?patientId='+encodeURIComponent(patient.id)).then(data=>{
-            if(documentLists.get(patient.id)!==state)return;
-            if(revision===(state.doctorWriteRevision||0)){state.data=data;state.at=Date.now();}
-            if(state.container?.isConnected)loadPatientDocuments(patient,state.container);
-          }).catch(()=>{if(state.container?.isConnected)loadPatientDocuments(patient,state.container);});
-        }else {documentLists.delete(patient.id);loadPatientDocuments(patient,state.container);}
-      },loading?2200:10000);
+        documentLists.delete(patient.id);loadPatientDocuments(patient,state.container);
+      },2200);
     };
     if(state.promise&&!state.data&&!state.error)state.promise.then(()=>{if(container.isConnected){documentInventory(patient,container,state);retryLoading();}});
     else retryLoading();

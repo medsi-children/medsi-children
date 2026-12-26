@@ -133,11 +133,12 @@ test('selects one discharge date by stay, final plan, version and a stable date 
   assert.equal(selectCurrentPlans([later,{...current,discharge:null},current],today).discharge,later.discharge);
 });
 test('Greenwood accepts only the projected columns and detects ambiguous rows',()=>{
-  const row={c:[{v:'Тестов Пациент'},{v:'Date(2024,1,29)',f:'29.02.2024'}]};
+  const row={c:[{v:'Тестов Пациент'},{v:'ТСТ/ПР'},{v:'Date(2024,1,29)',f:'29.02.2024'}]};
   const encode=rows=>'/*O_o*/\ngoogle.visualization.Query.setResponse('+JSON.stringify({
-    status:'ok',table:{cols:[{id:'C'},{id:'G'}],rows}
+    status:'ok',table:{cols:[{id:'C'},{id:'E'},{id:'G'}],rows}
   })+');';
   assert.equal(decodeGreenwood(encode([row]))[0].episode,'2024-02-29');
+  assert.equal(decodeGreenwood(encode([row]))[0].registryDoctor,'ТСТ/ПР');
   assert.throws(()=>decodeGreenwood(encode([row,row])));
   assert.throws(()=>decodeGreenwood('<html>Sign in</html>'));
 });
@@ -146,12 +147,12 @@ async function emptyDoctorVisibility([query]){
   return [[]];
 }
 test('a removed Greenwood row disappears from the roster after a refresh',async()=>{
-  const row={c:[{v:'Тестов Пациент'},{v:'Date(2024,1,29)',f:'29.02.2024'}]};
+  const row={c:[{v:'Тестов Пациент'},{v:'ТСТ/ПР'},{v:'Date(2024,1,29)',f:'29.02.2024'}]};
   const env={DOCTORS_GREENWOOD_SHEET_ID:'synthetic',NEXT_SESSION_SECRET:'synthetic-roster-secret'};
   let now=0,rows=[row],requests=0;
   const greenwood=createGreenwoodSource(env,async()=>{
     requests++;
-    const response={status:'ok',table:{cols:[{id:'C'},{id:'G'}],rows}};
+    const response={status:'ok',table:{cols:[{id:'C'},{id:'E'},{id:'G'}],rows}};
     return new Response('google.visualization.Query.setResponse('+JSON.stringify(response)+');');
   },()=>now);
   const roster=createDoctorsRoster(emptyDoctorVisibility,env,{greenwood});
@@ -168,13 +169,13 @@ test('a removed Greenwood row disappears from the roster after a refresh',async(
   assert.deepEqual(await roster.list(),[]);
 });
 test('clinical document access reuses a healthy recent roster but refuses stale data',async()=>{
-  const row={c:[{v:'Тестов Пациент'},{v:'Date(2024,1,29)',f:'29.02.2024'}]};
+  const row={c:[{v:'Тестов Пациент'},{v:'ТСТ/ПР'},{v:'Date(2024,1,29)',f:'29.02.2024'}]};
   const env={DOCTORS_GREENWOOD_SHEET_ID:'synthetic',NEXT_SESSION_SECRET:'synthetic-roster-secret'};
   let now=0,requests=0,unavailable=false,hidden=[];
   const greenwood=createGreenwoodSource(env,async()=>{
     requests++;
     if(unavailable)return new Response('unavailable',{status:403});
-    const response={status:'ok',table:{cols:[{id:'C'},{id:'G'}],rows:[row]}};
+    const response={status:'ok',table:{cols:[{id:'C'},{id:'E'},{id:'G'}],rows:[row]}};
     return new Response('google.visualization.Query.setResponse('+JSON.stringify(response)+');');
   },()=>now);
   const sql=async([query])=>query.includes('SELECT patient_id FROM doctor_hidden_patients')?[hidden]:[[]];
@@ -196,13 +197,13 @@ test('clinical document access reuses a healthy recent roster but refuses stale 
 test('Greenwood keeps undated rows and uses an explicitly configured discharge fallback',async()=>{
   const env={DOCTORS_GREENWOOD_SHEET_ID:'synthetic',DOCTORS_GREENWOOD_DISCHARGE_COLUMN:'H',NEXT_SESSION_SECRET:'synthetic-roster-secret'};
   const rows=[
-    {c:[{v:'Тестов Пациент'},{v:'Date(2024,1,29)',f:'29.02.2024'},{v:'Date(2024,2,10)',f:'10.03.2024'}]},
-    {c:[{v:'Другой Пациент'},null,null]}
+    {c:[{v:'Тестов Пациент'},{v:'ТСТ/ПР'},{v:'Date(2024,1,29)',f:'29.02.2024'},{v:'Date(2024,2,10)',f:'10.03.2024'}]},
+    {c:[{v:'Другой Пациент'},null,null,null]}
   ];
   const greenwood=createGreenwoodSource(env,async url=>{
-    assert.equal(new URL(url).searchParams.get('tq'),'select C,G,H where C is not null');
+    assert.equal(new URL(url).searchParams.get('tq'),'select C,E,G,H where C is not null');
     return new Response('google.visualization.Query.setResponse('+JSON.stringify({
-      status:'ok',table:{cols:[{id:'C'},{id:'G'},{id:'H'}],rows}
+      status:'ok',table:{cols:[{id:'C'},{id:'E'},{id:'G'},{id:'H'}],rows}
     })+');');
   });
   const sql=emptyDoctorVisibility;
@@ -215,6 +216,7 @@ test('Greenwood keeps undated rows and uses an explicitly configured discharge f
   const override=createDoctorsRoster(sql,env,{greenwood,plans:{dates:async()=>({discharge:'2024-03-12',editable:true})}});
   assert.equal((await override.list())[0].discharge,'2024-03-12');
   assert.throws(()=>decodeGreenwood('', 'C'));
+  assert.throws(()=>decodeGreenwood('', 'E'));
 });
 test('Greenwood contacts require explicit episode-specific verified links',async()=>{
   const env={NEXT_SESSION_SECRET:'synthetic-roster-secret'};
@@ -633,28 +635,29 @@ test('doctor matching uses Medsi given-name variants, exact surname and unique f
 });
 
 test('Greenwood parses calendar datetimes without guessing missing admission',()=>{
-  const encode=rows=>'google.visualization.Query.setResponse('+JSON.stringify({status:'ok',table:{cols:[{id:'C'},{id:'G'}],rows}})+');';
+  const encode=rows=>'google.visualization.Query.setResponse('+JSON.stringify({status:'ok',table:{cols:[{id:'C'},{id:'E'},{id:'G'}],rows}})+');';
   const rows=decodeGreenwood(encode([
-    {c:[{v:'Тестов Пациент'},{v:'Date(2024,1,29,12,30,0)'}]},
-    {c:[{v:'Другой Пациент'},{v:'01.03.2024 09:00'}]},
-    {c:[{v:'Третий Пациент'},{v:'31.02.2024 09:00'}]}
+    {c:[{v:'Тестов Пациент'},{v:'ТСТ/ПР'},{v:'Date(2024,1,29,12,30,0)'}]},
+    {c:[{v:'Другой Пациент'},null,{v:'01.03.2024 09:00'}]},
+    {c:[{v:'Третий Пациент'},null,{v:'31.02.2024 09:00'}]}
   ]));
   assert.equal(rows[0].episode,'2024-02-29');
   assert.equal(rows[1].episode,'2024-03-01');
   assert.equal(rows[2].episode,null);
 });
 
-test('Google roster uses actual second header row and C G I projection',async()=>{
+test('Google roster uses actual second header row and C E G I projection',async()=>{
   const greenwood=createGreenwoodSource({DOCTORS_GREENWOOD_SHEET_ID:'synthetic',DOCTORS_GREENWOOD_DISCHARGE_COLUMN:'I'},async url=>{
     const params=new URL(url).searchParams;
     assert.equal(params.get('range'),'A2:Z1007');
     assert.equal(params.get('headers'),'1');
-    assert.equal(params.get('tq'),'select C,G,I where C is not null');
+    assert.equal(params.get('tq'),'select C,E,G,I where C is not null');
     return new Response('google.visualization.Query.setResponse('+JSON.stringify({status:'ok',table:{
-      cols:[{id:'C'},{id:'G'},{id:'I'}],rows:[{c:[{v:'Тестов Пациент'},{v:'Date(2024,1,1)'},{v:'Date(2024,1,20)'}]}]
+      cols:[{id:'C'},{id:'E'},{id:'G'},{id:'I'}],rows:[{c:[{v:'Тестов Пациент'},{v:'ТСТ/ПР'},{v:'Date(2024,1,1)'},{v:'Date(2024,1,20)'}]}]
     }})+');');
   });
   assert.equal((await greenwood.read())[0].discharge,'2024-02-20');
+  assert.equal((await greenwood.read())[0].registryDoctor,'ТСТ/ПР');
   assert.equal(greenwood.diagnostics().counters.withDischarge,1);
 });
 test('doctor local override survives restart and sheet changes but not a different stay',{
@@ -711,9 +714,9 @@ test('doctor local override survives restart and sheet changes but not a differe
 
 test('Greenwood excludes room labels and punctuation while retaining undated patients',()=>{
   const encode=rows=>'google.visualization.Query.setResponse('+JSON.stringify({status:'ok',table:{
-    cols:[{id:'C'},{id:'G'},{id:'I'}],rows
+    cols:[{id:'C'},{id:'E'},{id:'G'},{id:'I'}],rows
   }})+');';
-  const row=(name,admission=null,discharge=null)=>({c:[{v:name},admission,discharge]});
+  const row=(name,admission=null,discharge=null)=>({c:[{v:name},null,admission,discharge]});
   const result=decodeGreenwood(encode([
     row('Кабинет Психологов'),row('ОРДИНАТОРСКАЯ'),row(','),row('   '),
     row('ФИО'),row('Процедурная'),row('Тестов Пациент',{v:'Date(2024,1,1)'}),
@@ -2360,4 +2363,27 @@ test('specific weekly professor therapy control recognizes a positive verified p
  }
  const unrelated=read('Комплекс занятий с профессором','<c r="F15"><v>6000</v></c>');assert.equal(unrelated.roundPlanned,null);
  const localized=read(labels[0],'<c r="F15" t="inlineStr"><is><t>7 250,50</t></is></c>');assert.equal(localized.roundPlanned,true);
+});
+
+test('local physician uses the existing PostgreSQL history, never queues another document write',{
+  skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT
+},async t=>{
+  const {createDoctorsPhysicianStore}=await import('../app/doctors-local-physician.mjs');
+  const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),
+    database:process.env.PGDATABASE||'postgres',max:2});
+  const sql=createPostgresSql(pool);
+  const patient={id:'synthetic-'+randomUUID(),registry:true,episode:'2035-02-14'};
+  t.after(async()=>{try{await sql`DELETE FROM doctor_treating_physician_changes WHERE patient_id=${patient.id}`;}finally{await pool.end();}});
+  const store=createDoctorsPhysicianStore({sql});
+  assert.equal(await store.read(patient),null);
+  await sql`INSERT INTO doctor_treating_physician_changes(id,patient_id,admission,physician,scope,targets,status)
+    VALUES(${randomUUID()},${patient.id},${patient.episode},'Старый Врач','synthetic-old-policy','[]'::jsonb,'pending')`;
+  assert.deepEqual(await store.read(patient),{doctor:'Старый Врач',doctorWriteStatus:'local'});
+  assert.equal((await store.save(patient,'АБ/ВГ')).ok,true);
+  const restarted=createDoctorsPhysicianStore({sql});
+  assert.deepEqual(await restarted.read(patient),{doctor:'АБ/ВГ',doctorWriteStatus:'local'});
+  const [[saved]]=await sql`SELECT status,scope,targets FROM doctor_treating_physician_changes
+    WHERE patient_id=${patient.id} AND physician='АБ/ВГ'`;
+  assert.deepEqual(saved,{status:'local',scope:null,targets:[]});
+  assert.equal(await restarted.read({...patient,episode:'2036-02-14'}),null);
 });

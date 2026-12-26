@@ -79,7 +79,7 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
     // The tab contains no verified contact identifier. Keep contacts in the
     // bot's phone directory and avoid assigning them to a possible namesake.
     const patients=rows.map(row=>({id:ref('greenwood:'+row.key),
-      childName:row.childName,episode:row.episode,registry:true,registryDischarge:row.discharge||null,parents:[]}));
+      childName:row.childName,episode:row.episode,registry:true,registryDischarge:row.discharge||null,registryDoctor:row.registryDoctor??null,parents:[]}));
     await applyNames(patients);
     if(!verifiedLinks.size)return patients;
     const botPatients=new Map((await listBot()).filter(p=>p.childId).map(p=>[p.id,p]));
@@ -197,7 +197,7 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
     // expensive clinical-plan/status calculation on a document navigation.
     if(!greenwood?.configured)return null;
     const rows=await greenwood.read({requireHealthy:true,cacheOnly:true});
-    const patients=rows.map(row=>({id:ref('greenwood:'+row.key),childName:row.childName,episode:row.episode,registry:true,registryDischarge:row.discharge||null}));
+    const patients=rows.map(row=>({id:ref('greenwood:'+row.key),childName:row.childName,episode:row.episode,registry:true,registryDischarge:row.discharge||null,registryDoctor:row.registryDoctor??null}));
     const patient=patients.find(p=>p.id===patientId);
     if(!patient)return null;
     await Promise.all([prepareNames(),prepareVisibility()]);
@@ -238,7 +238,7 @@ export function createDoctorsRoster(sql, env, {greenwood, plans, consultations} 
       hidden=new Set(rows.map(row=>row.patient_id));
       if(!options?.includeHidden)patients=patients.filter(patient=>!hidden.has(patient.id));
     }
-    const resultRows=await Promise.all(patients.map(async({childId,episode,registry,registryDischarge,...details})=>{
+    const resultRows=await Promise.all(patients.map(async({childId,episode,registry,registryDischarge,registryDoctor,...details})=>{
       const clinical=registry&&!episode?null:await plans?.dates(details.id,{episode,registry,registryDischarge},diskDisplay,options?.includeSyncDiagnostics===true);
       // Keep the actual registry key for visibility, saved edits and Disk scans.
       const corrected=years.get(details.id);

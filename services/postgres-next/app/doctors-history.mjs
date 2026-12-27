@@ -34,7 +34,7 @@ export function chooseDailyPlanPoint(previous,current){
   return current;
 }
 
-export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.now}){
+export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.now,rosterVersion=()=>String(now())}){
   const secret=env.NEXT_SESSION_SECRET;
   const enabled=Boolean(sql?.begin&&secret&&env.DOCTORS_GREENWOOD_SHEET_ID);
   // Scoped to the same configured roster and Disk as existing clinical cache;
@@ -49,7 +49,7 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
     )`;
     await sql`CREATE TABLE IF NOT EXISTS doctor_hidden_patients (patient_id text PRIMARY KEY, hidden_at timestamptz NOT NULL DEFAULT now())`;
     await sql`CREATE TABLE IF NOT EXISTS doctor_daily_plan_history (
-      scope text NOT NULL, day date NOT NULL, observed_at bigint NOT NULL, payload text NOT NULL, PRIMARY KEY(scope,day)
+      scope text NOT NULL, day date NOT NULL, observed_at bigint NOT NULL, roster_version text NOT NULL, payload text NOT NULL, PRIMARY KEY(scope,day)
     )`;
   })().catch(error=>{prepared=null;throw error;});
   function seal(id,value){
@@ -74,7 +74,10 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
       // Both calls reuse the healthy Greenwood cache and existing Disk/clinical
       // snapshots. No new folder crawl or financial request to Yandex.
       const options={cacheOnly:true,requireHealthy:true,includeHidden:true,includeWalkPermissions:true};
+      const version=rosterVersion();
+      if(typeof version!=='string'||!version||version.length>100)return false;
       const registry=await source.current(options),rows=await roster.list(options);
+      if(rosterVersion()!==version)return false;
       if(!Array.isArray(registry)||!Array.isArray(rows)||registry.length!==rows.length||rows.length>1000)return false;
       const byId=new Map(registry.map(p=>[p.id,p]));
       if(byId.size!==registry.length||new Set(rows.map(p=>p.id)).size!==rows.length||rows.some(p=>!ID.test(p.id)||!byId.has(p.id)))return false;
@@ -89,14 +92,15 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
         if(!row.hidden&&!snapshot&&documents?.snapshotPhysician)try{doctor=await documents.snapshotPhysician(byId.get(row.id));}catch{/* roster value remains */}
         batch.push({id:row.id,hidden:row.hidden===true,card:{...snapshotPatient(row),doctor},docs:snapshot?{view:snapshot.view,documents:snapshot.documents,syncedAt:snapshot.syncedAt}:null,totalKopecks:snapshot?.totalKopecks??null});
       }
+      if(rosterVersion()!==version)return false;
       const point={day,observedAt:new Date(capturedAt).toISOString(),...dailyPlanPoint(batch)};
       await prepare();
       return sql.begin({isolation:'serializableReadWrite',idempotent:true},async tx=>{
         // Prevent old concurrent snapshots from restoring stale status or
         // incrementing absence more than once for the same observation.
         await tx`SELECT pg_advisory_xact_lock(hashtext(${scope}))`;
-        const [[latest]]=await tx`SELECT max(observed_at) AS latest FROM doctor_daily_plan_history WHERE scope=${scope}`;
-        if(latest?.latest!=null&&Number(latest.latest)>=capturedAt)return false;
+        const [[latest]]=await tx`SELECT observed_at,roster_version FROM doctor_daily_plan_history WHERE scope=${scope} ORDER BY observed_at DESC LIMIT 1`;
+        if(latest?.observed_at!=null&&Number(latest.observed_at)>=capturedAt)return false;
         const ids=batch.map(p=>p.id);
         const [old]=await tx`SELECT patient_id,card_payload,document_payload FROM doctor_patient_history WHERE scope=${scope} AND patient_id=ANY(${ids}::text[])`;
         const previous=new Map(old.map(p=>[p.patient_id,p]));
@@ -127,13 +131,13 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
         }
         // A planned discharge date alone (or one temporary missing row) is
         // not an actual departure. Require two complete healthy observations.
-        await tx`UPDATE doctor_patient_history SET missing_count=LEAST(2,missing_count+1)
+        if(latest?.roster_version!==version)await tx`UPDATE doctor_patient_history SET missing_count=LEAST(2,missing_count+1)
           WHERE scope=${scope} AND NOT suppressed AND NOT(patient_id=ANY(${ids}::text[])) AND missing_count<2`;
         const [[todayRow]]=await tx`SELECT payload FROM doctor_daily_plan_history WHERE scope=${scope} AND day=${day}::date`;
         const best=chooseDailyPlanPoint(open('day:'+day,todayRow?.payload),point);
-        await tx`INSERT INTO doctor_daily_plan_history(scope,day,observed_at,payload)
-          VALUES(${scope},${day}::date,${capturedAt},${seal('day:'+day,best)})
-          ON CONFLICT(scope,day) DO UPDATE SET observed_at=EXCLUDED.observed_at,payload=EXCLUDED.payload
+        await tx`INSERT INTO doctor_daily_plan_history(scope,day,observed_at,roster_version,payload)
+          VALUES(${scope},${day}::date,${capturedAt},${version},${seal('day:'+day,best)})
+          ON CONFLICT(scope,day) DO UPDATE SET observed_at=EXCLUDED.observed_at,roster_version=EXCLUDED.roster_version,payload=EXCLUDED.payload
           WHERE doctor_daily_plan_history.observed_at<EXCLUDED.observed_at`;
         return true;
       });

@@ -395,3 +395,37 @@ button.patient-document-row:hover {background:#f1f8f8;border-radius:9px}
 .patient-intake .patient-intake-field {font-size:13px;line-height:1.55;padding:7px 9px;border-radius:8px;background:#f0f6f7;white-space:pre-wrap;overflow-wrap:anywhere}
 .patient-intake-field strong {font-weight:720;color:#325b68}
 @media(min-width:601px){.patient-intake-content {padding:16px;gap:12px}.patient-intake .patient-intake-section-heading {padding:12px 16px}.patient-intake .patient-intake-paragraph {font-size:15px}}
+
+/* Patient history and financial snapshots use the existing staff-card system. */
+#patientHistoryMenu[hidden],#patientHistoryMenu button[hidden] {display:none!important}
+#patientHistoryMenu:has(button[hidden]) {grid-template-columns:1fr}
+html body[data-screen="screenChoose"] #screenChoose .educator-actions #patientHistoryMenu .menu-card-patient-archive {background-image:linear-gradient(128deg,#91a8cb,#687fae)!important;color:#fff!important}
+html body[data-screen="screenChoose"] #screenChoose .educator-actions #patientHistoryMenu .menu-card-patient-finance {background-image:linear-gradient(128deg,#57c2af,#259f92)!important;color:#fff!important}
+#screenChoose :is(.menu-card-patient-archive,.menu-card-patient-finance) :is(.menu-card-title,.menu-card-text){color:#fff!important}
+html[data-staff-theme="night"] body[data-screen="screenChoose"] #screenChoose .educator-actions #patientHistoryMenu .menu-card-patient-archive {background-image:linear-gradient(128deg,#576f98,#425574)!important}
+html[data-staff-theme="night"] body[data-screen="screenChoose"] #screenChoose .educator-actions #patientHistoryMenu .menu-card-patient-finance {background-image:linear-gradient(128deg,#3b9384,#28695f)!important}
+.patient-archive-stamp{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#527a76;font-size:12px;padding:8px 10px;border-radius:9px;background:color-mix(in srgb,#29ac9c 10%,transparent)}
+.patient-archive-stamp span{font-weight:750}
+.patient-finance-panel{padding:16px;display:grid;gap:14px;min-width:0;border:1px solid color-mix(in srgb,currentColor 12%,transparent);border-radius:16px;background:color-mix(in srgb,currentColor 2%,transparent)}
+.patient-finance-panel h3{margin:0;font:inherit;font-weight:750;font-size:15px}
+.patient-finance-day{display:grid;gap:4px}
+.patient-finance-day span,.patient-finance-note{font-size:12px;opacity:.72;margin:0}
+.patient-finance-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.patient-finance-metric{display:flex;flex-direction:column;gap:8px;min-width:0;padding:12px;border-radius:12px;background:color-mix(in srgb,#29ac9c 12%,transparent)}
+.patient-finance-average{background:color-mix(in srgb,#8370cc 14%,transparent)}
+.patient-finance-metric span{font-size:12px;font-weight:650;opacity:.84}
+.patient-finance-metric strong{font-size:clamp(16px,4.4vw,25px);overflow-wrap:anywhere;line-height:1.15}
+.patient-finance-periods{display:flex;gap:4px;background:color-mix(in srgb,currentColor 7%,transparent);padding:4px;border-radius:12px}
+.patient-finance-periods button[aria-pressed=true]{background:color-mix(in srgb,#20a99c 15%,transparent);color:inherit;border-color:color-mix(in srgb,#20a99c 40%,transparent)}
+.patient-finance-chart{display:grid;gap:7px;min-width:0;border:1px solid color-mix(in srgb,currentColor 10%,transparent);border-radius:12px;padding:10px}
+.patient-finance-chart svg{width:100%;display:block;max-height:210px}
+.patient-finance-days{display:grid;gap:2px}
+.patient-finance-day-row{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 4px;border-bottom:1px solid color-mix(in srgb,currentColor 10%,transparent);font-size:13px}
+.patient-finance-day-row>div{display:grid;gap:4px;min-width:0}.patient-finance-day-row>div:last-child{text-align:right}
+.patient-finance-day-row small{font-size:11px;opacity:.72}
+[data-staff-theme="night"] .patient-archive-stamp{color:#97d8ca}
+.patient-search.hidden{display:none!important}
+
+body[data-screen="screenChoose"] #screenChoose .educator-actions #patientHistoryMenu .menu-card-title{white-space:normal!important;align-items:flex-start!important}
+body[data-screen="screenChoose"] #screenChoose .educator-actions #patientHistoryMenu .menu-card::after{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 280 90' preserveAspectRatio='none'%3E%3Cpath fill='%23fff' fill-opacity='.16' d='M0 90C52 72 92 83 145 56S228 55 280 18V90Z'/%3E%3Cpath fill='%23fff' fill-opacity='.16' d='M0 90C68 74 118 92 178 65S241 51 280 38V90Z'/%3E%3C/svg%3E") center bottom/100% 100% no-repeat}
+.patient-finance-metric{justify-content:space-between}

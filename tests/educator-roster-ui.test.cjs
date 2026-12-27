@@ -1057,7 +1057,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=treating-doctor-1/);
+  assert.match(html,/shared-patients\.css\?v=patient-history-1/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1603,7 +1603,7 @@ test('professor rounds use the same section typography and preserve unfamiliar s
  assert.equal(nodes.find(n=>n.className==='patient-intake-title').textContent,'ЗАКЛЮЧЕНИЕ ПО КЛИНИЧЕСКОМУ ОБХОДУ ПРОФЕССОРА');
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-section-heading').map(n=>n.textContent),['ОСОБЕННОСТИ ДИНАМИКИ','ЗАКЛЮЧЕНИЕ']);
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-paragraph').map(n=>n.textContent),['Синтетический текст без изменений.',' Следующая исходная строка.']);
- for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=treating-doctor-local-2/);
+ for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-history-1/);
 });
 
 test('orders preamble shows weight and height only as numeric values, without placeholders',()=>{
@@ -1693,7 +1693,7 @@ test('explicit quick-list back returns to cards, cached re-entry always opens th
  }
  const doctors=read('doctors/panel.js'),educators=read('tutors/full-web.js');
  assert.match(doctors,/if\(name==='screenPatients'\)\{\s*patientPanel\.beginView\(\)/);
- assert.match(educators,/const patientScreen=\$\('screenPatients'\);\s*panel\.beginView\(\)/);
+ assert.match(educators,/const patientScreen=\$\('screenPatients'\);\s*patientEntryMode=[^;]+;\s*panel\.beginView\(patientEntryMode\)/);
  assert.match(source,/patientQuickBack[\s\S]*Назад к списку пациентов/);
  assert.match(read('doctors.html'),/id="patientQuickBack"[^>]*aria-label="Назад к списку пациентов"/);
 });

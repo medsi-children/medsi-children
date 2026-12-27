@@ -2390,3 +2390,35 @@ test('local physician uses the existing PostgreSQL history, never queues another
   assert.deepEqual(saved,{status:'local',scope:null,targets:[]});
   assert.equal(await restarted.read({...patient,episode:'2036-02-14'}),null);
 });
+
+test('encrypted patient history keeps only verified observations across restart and never revives hidden patients',{
+ skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT
+},async t=>{
+ const {createDoctorsHistory}=await import('../app/doctors-history.mjs');
+ const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),database:process.env.PGDATABASE||'postgres',max:2});
+ t.after(()=>pool.end());const sql=createPostgresSql(pool);
+ const id=randomUUID().replaceAll('-','')+'synthetic00',second=randomUUID().replaceAll('-','')+'synthetic00',doc='z'.repeat(43);
+ const first={id,childName:'Синтетический Пациент',registry:true,episode:'2032-01-01',admission:'2032-01-01',discharge:'2032-01-15'};
+ let at=Date.parse('2032-01-15T12:00:00Z'),fail=false,current=[first,{...first,id:second,childName:'Синтетический Другой',discharge:'2032-02-01'}];
+ const source={current:async()=>{if(fail)throw Error('offline');return current;}},roster={list:async()=>current};
+ const documents={enabled:true,snapshotVerified:async p=>p.id===id?{view:{status:'ready',types:[],doctor:'Синтетический Врач'},documents:[{id:doc,blocks:[{kind:'paragraph',text:'Синтетический текст'}]}],totalKopecks:10000,syncedAt:at}:null};
+ const env={NEXT_SESSION_SECRET:'synthetic-'+randomUUID(),DOCTORS_GREENWOOD_SHEET_ID:'synthetic-'+randomUUID()};
+ const make=()=>createDoctorsHistory({env,sql,roster,source,documents,now:()=>at});
+ let svc=make();assert.equal(await svc.capture(),true);
+ assert.equal((await svc.analytics())[0].totalKopecks,10000);assert.equal((await svc.analytics())[0].patients,2);
+ current=[current[1]];at+=120000;await svc.capture();assert.equal((await svc.archive()).length,0);
+ fail=true;at+=120000;await assert.rejects(svc.capture());fail=false;assert.equal((await svc.archive()).length,0);
+ await svc.capture();assert.equal((await svc.archive({clinical:true}))[0].id,id);
+ assert.equal((await svc.archive({clinical:true}))[0].documentsAvailable,true);
+ assert.equal((await svc.archive({clinical:false}))[0].documentsAvailable,false);
+ assert.equal((await svc.document(id,doc)).blocks[0].text,'Синтетический текст');
+ svc=make();assert.equal((await svc.inventory(id)).doctor,'Синтетический Врач');
+ await sql`INSERT INTO doctor_hidden_patients(patient_id) VALUES(${id})`;
+ assert.equal((await svc.archive()).length,0);assert.equal(await svc.document(id,doc),null);
+ await sql`DELETE FROM doctor_hidden_patients WHERE patient_id=${id}`;
+ current=[first,...current];at+=120000;await svc.capture();assert.equal((await svc.archive()).length,0);
+ at+=86400000;await svc.capture();assert.equal((await svc.analytics()).length,2);
+ const [encrypted]=await sql`SELECT card_payload,document_payload FROM doctor_patient_history WHERE patient_id=${id}`;
+ assert.ok(encrypted.length&&encrypted.every(row=>!JSON.stringify(row).includes('Синтетический')));
+ assert.equal(await svc.capture(),false);
+});

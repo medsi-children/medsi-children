@@ -480,7 +480,7 @@
     }
   });
   // One in-page patient view, using the existing educator session.
-  let patientPanel=null,patientWarmTimer=null,wardCalendar=null;
+  let patientPanel=null,patientWarmTimer=null,wardCalendar=null,patientEntryMode="live";
   function getPatientPanel(){
     if(!patientPanel&&window.MedsiPatients){
       patientPanel=window.MedsiPatients.mount({
@@ -489,6 +489,13 @@
         canDiagnose:administrator&&!staffPreview,
         confirmEeg:educator,
         onSnapshot:rows=>wardCalendar?.setPatients(rows),
+        onCapabilities:({archive,analytics})=>{
+          // Only the verified server response unlocks the menu entries.
+          const archiveButton=$('patientArchiveOpen'),financeButton=$('patientFinanceOpen'),menu=$('patientHistoryMenu');
+          if(!archiveButton||!financeButton||!menu)return;
+          archiveButton.hidden=staffPreview||!archive;financeButton.hidden=staffPreview||!analytics;
+          menu.hidden=archiveButton.hidden&&financeButton.hidden;
+        },
         request:async(path,{body}={})=>{
           if(!window.MedsiOverlayTransport?.request)await feature('transport',()=>typeof window.MedsiOverlayTransport?.request==='function');
           if(!educator)return MedsiOverlayTransport.request(await ensureD1Fresh(),'/doctors/api'+path,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:undefined,false);
@@ -501,7 +508,7 @@
         onBack:()=>{
           $('screenPatients').classList.add('hidden');$('frame').inert=false;
           if(patientPoll){clearInterval(patientPoll);patientPoll=null;}
-          showMenu();$('tutorPatientsOpen').focus({preventScroll:true});
+          showMenu();$(patientEntryMode==='archive'?'patientArchiveOpen':patientEntryMode==='finance'?'patientFinanceOpen':'tutorPatientsOpen').focus({preventScroll:true});
         }
       });
     }
@@ -528,12 +535,13 @@
     getPatientPanel()?.loadPatients(true);
   }
   let patientPoll=null;
-  function openPatientPanel(){
+  function openPatientPanel(mode="live"){
     if(!authReady||document.body.dataset.screen!=='screenChoose'||(administrator&&document.documentElement.dataset.staffView))return;
     const panel=getPatientPanel();if(!panel){alert('Не удалось загрузить список пациентов. Обновите страницу.');return;}
     if(patientWarmTimer){clearTimeout(patientWarmTimer);patientWarmTimer=null;}
     const patientScreen=$('screenPatients');
-    panel.beginView();
+    patientEntryMode=['archive','finance'].includes(mode)?mode:'live';
+    panel.beginView(patientEntryMode);
     patientScreen.classList.remove('hidden');
     document.body.dataset.screen='screenPatients';
     $('frame').inert=true;
@@ -545,6 +553,12 @@
   const patientShortcut=$('tutorPatientsOpen');
   if(window.MedsiPatients?.bindOpen)window.MedsiPatients.bindOpen(patientShortcut,openPatientPanel);
   else patientShortcut.addEventListener('click',openPatientPanel);
+  for(const [name,mode] of [['patientArchiveOpen','archive'],['patientFinanceOpen','finance']]){
+    const button=$(name);if(!button)continue;
+    const open=()=>{if(!button.hidden)openPatientPanel(mode);};
+    if(window.MedsiPatients?.bindOpen)window.MedsiPatients.bindOpen(button,open);
+    else button.addEventListener('click',open);
+  }
   async function openChat(){
     if(!window.MedsiStaffPermissions.can(staffRole,'chats')||chatOpening)return;
     chatOpening=true;

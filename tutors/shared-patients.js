@@ -12,7 +12,7 @@
     const parts=childNameParts(value);
     return ['educator','administrator'].includes(role)?parts.short:parts.full;
   }
-  function mount({request,canEdit=false,canDiagnose=false,confirmEeg=false,staffRole='doctor',onBack,onSnapshot}){
+  function mount({request,canEdit=false,canDiagnose=false,confirmEeg=false,staffRole='doctor',onBack,onSnapshot,onCapabilities}){
     if(!document.getElementById('screenPatients')){
       const fragment=document.createElement('template');fragment.innerHTML=markup;
       document.body.append(fragment.content);
@@ -35,7 +35,7 @@
 
   let patients=[],listing=null,renderedDay='',showHidden=false,loaded=false;
   const openPsychology=new Set();
-  let quickTopic=null;
+  let quickTopic=null,historyMode='live',historyState=null,historyPeriod=30;
   const eegPending=new Set();
   const walkPending=new Set();
   let eegRevision=0;
@@ -585,14 +585,14 @@
     const content=node('article','patient-document-content'),status=node('p','patient-document-notice','Загружаем документ…');content.append(status);
     let reloadList=false;dialog.append(header,content);document.body.append(dialog);dialog.addEventListener('close',()=>{dialog.remove();if(reloadList)renderPatients();},{once:true});dialog.showModal();
     try{
-      const data=await request('/patient-document?patientId='+encodeURIComponent(patient.id)+'&documentId='+encodeURIComponent(meta.id));
+      const data=await request((patient.archived?'/history-document?patientId=':'/patient-document?patientId=')+encodeURIComponent(patient.id)+'&documentId='+encodeURIComponent(meta.id));
       if(!dialog.isConnected)return;
       const doc=data?.document;if(!doc||!Array.isArray(doc.blocks))throw Error('Не удалось прочитать документ.');
       content.replaceChildren();
       const summary=node('div','patient-document-summary');
       summary.append(node('span','',(doc.dateKind==='admission'?'Поступление: ':doc.dateKind==='period'?'Начало периода: ':doc.dateKind==='file'?'Дата файла: ':'Дата: ')+dateText(doc.date)),node('span','patient-document-format',doc.extension==='xlsx'?'Excel':'Word'));
       if(doc.doctor)summary.append(node('strong','',doc.doctor));
-      if(doc.syncedAt&&Number.isFinite(Date.parse(doc.syncedAt)))summary.append(node('span','patient-document-synced','Обновлено: '+new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(doc.syncedAt))));
+      if(doc.syncedAt&&Number.isFinite(Date.parse(doc.syncedAt)))summary.append(node('span','patient-document-synced',(patient.archived?'Снимок: ':'Обновлено: ')+new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(doc.syncedAt))));
       content.append(summary);
       const clinicalNote=['intake','round'].includes(doc.type);
       const body=node('div','patient-document-body'+(clinicalNote?' patient-document-intake':''));
@@ -713,7 +713,7 @@
     if(!state){
       state={at:Date.now()};
       documentLists.set(patient.id,state);
-      state.promise=request('/patient-documents?patientId='+encodeURIComponent(patient.id)).then(data=>{state.data=data;state.at=Date.now();},error=>{state.error=error.message||'Не удалось загрузить документы.';});
+      state.promise=request((patient.archived?'/history-documents?patientId=':'/patient-documents?patientId=')+encodeURIComponent(patient.id)).then(data=>{state.data=data;state.at=Date.now();},error=>{state.error=error.message||'Не удалось загрузить документы.';});
     }
     state.container=container;
     documentInventory(patient,container,state);
@@ -790,7 +790,11 @@
     }
     dates.append(patientDate('Госпитализация',patient.admission),discharge);
     row.append(identity,dates);
-    row.append(patientDeadline(patient,day,scale));
+    if(patient.archived){
+      const archive=node('div','patient-archive-stamp');
+      archive.append(node('span','','Выписан'),node('small','','Снимок от '+dateText(String(patient.archivedAt||'').slice(0,10))));
+      row.append(archive);
+    }else row.append(patientDeadline(patient,day,scale));
     if(!patient.hidden&&['doctor','psychologist'].includes(staffRole))row.append(patientClinicalTabs(patient));
     if(syncPanel)row.append(syncPanel);
     if(patient.hideable){
@@ -910,6 +914,7 @@
     const tabs=id('patientQuickTabs');
     const canWalk=['educator','doctor','administrator'].includes(staffRole);
     const enabled=canWalk&&!showHidden&&patients.some(p=>Object.hasOwn(p,'eegPlanned')||Object.hasOwn(p,'neuroPlanned')||(canWalk&&Object.hasOwn(p,'walkAllowed')));
+    if(historyMode!=='live'){tabs.classList.add('hidden');tabs.replaceChildren();id('patientQuickBack').classList.add('hidden');return;}
     tabs.classList.toggle('hidden',!enabled);
     if(!enabled){quickTopic=null;tabs.replaceChildren();syncQuickNavigation();return;}
     const topics=quickTopics.filter(([key])=>key==='eeg'||(canWalk&&key==='walk'));
@@ -925,7 +930,7 @@
     }));
   }
   function syncQuickNavigation(){
-    id('patientTitle').textContent=quickTopics.find(([key])=>key===quickTopic)?.[1]||'Список пациентов';
+    id('patientTitle').textContent=historyMode==='archive'?'Архив пациентов':historyMode==='finance'?'Финансы':quickTopics.find(([key])=>key===quickTopic)?.[1]||'Список пациентов';
     id('patientQuickBack').classList.toggle('hidden',!quickTopic);
   }
   function returnToPatientList(){
@@ -938,13 +943,15 @@
   }
   // Each entry into the roster starts at the main list, even when its
   // warmed/cached data haven't changed and the next refresh is silent.
-  function beginView(){
+  function beginView(mode='live'){
+    const wasHistory=historyMode!=='live';
+    historyMode=['archive','finance'].includes(mode)?mode:'live';historyState=null;historyPeriod=30;
     quickTopic=null;showHidden=false;
     id('patientSearch').value='';
     id('screenPatients').scrollTop=0;
     patientPanels.clear();openPsychology.clear();openIssues.clear();
     syncQuickNavigation();
-    if(loaded)renderPatients();
+    if(historyMode!=='live')loadHistory();else if(loaded||wasHistory)renderPatients();
   }
   function neurologyStatusBadge(state){
     const status={done:['✓','Выполнено'],pending:['','Не выполнено'],absent:['—','Не назначено'],unknown:['?','Нет данных']}[state];
@@ -1020,7 +1027,101 @@
       return section;
     });
   }
+  function currency(value){
+    return Number.isSafeInteger(value)?new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',minimumFractionDigits:0,maximumFractionDigits:2}).format(value/100):'—';
+  }
+  function chartLine(points,field,title,color){
+    const figure=node('section','patient-finance-chart');
+    figure.append(node('h3','',title));
+    const known=points.filter(p=>Number.isSafeInteger(p[field]));
+    if(!known.length){figure.append(node('p','patient-document-notice','Пока нет подтверждённых сумм.'));return figure;}
+    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+    const W=340,H=166,left=74,right=12,top=12,bottom=28;
+    svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.setAttribute('role','img');svg.setAttribute('aria-label',title+' по дням');
+    const mk=(tag,attrs,text)=>{const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(text)e.textContent=text;svg.append(e);return e;};
+    const first=Date.parse(points[0].day+'T00:00:00Z'),last=Date.parse(points.at(-1).day+'T00:00:00Z');
+    const max=Math.max(1,...known.map(p=>p[field]));
+    const x=p=>last===first?(left+W-right)/2:left+(W-left-right)*(Date.parse(p.day+'T00:00:00Z')-first)/(last-first);
+    const y=p=>top+(H-top-bottom)*(1-p[field]/max);
+    const compact=n=>new Intl.NumberFormat('ru-RU',{notation:'compact',maximumFractionDigits:1}).format(n/100);
+    for(const share of [0,.5,1]){
+      const value=top+(H-top-bottom)*(1-share);
+      mk('line',{x1:left,y1:value,x2:W-right,y2:value,stroke:'currentColor','stroke-opacity':'.12','stroke-dasharray':'3 4'});
+      mk('text',{x:left-6,y:value+4,'text-anchor':'end',fill:'currentColor','font-size':10,opacity:'.65'},compact(max*share));
+    }
+    let previous=null,path='';
+    for(const point of points){
+      if(!Number.isSafeInteger(point[field])){previous=null;continue;}
+      const continuous=previous&&days(point.day,previous.day)===1;
+      path+=(continuous?'L':'M')+x(point).toFixed(2)+' '+y(point).toFixed(2)+' ';
+      previous=point;
+    }
+    mk('path',{d:path,fill:'none',stroke:color,'stroke-width':2.8,'stroke-linecap':'round','stroke-linejoin':'round'});
+    for(const point of known){
+      const dot=mk('circle',{cx:x(point),cy:y(point),r:3.2,fill:color,stroke:'currentColor','stroke-opacity':'.3','stroke-width':1});
+      const tip=document.createElementNS(ns,'title');tip.textContent=dateText(point.day)+': '+currency(point[field]);dot.append(tip);
+    }
+    const labels=points.length===1?[points[0]]:[points[0],points.at(-1)];
+    for(const point of labels)mk('text',{x:x(point),y:H-7,'text-anchor':labels.length===1?'middle':point===labels[0]?'start':'end',fill:'currentColor','font-size':10,opacity:'.75'},dateText(point.day).slice(0,5));
+    figure.append(svg);return figure;
+  }
+  function financePanel(all){
+    const card=node('li','patient-finance-panel');
+    if(!all.length){card.append(node('h3','','Здесь появится динамика'),node('p','patient-document-notice','Бот начинает сохранять данные с момента запуска раздела. История будет накапливаться по дням.'));return card;}
+    const latest=all.at(-1),cutoff=new Date(Date.parse(latest.day+'T00:00:00Z')-(historyPeriod-1)*86400000).toISOString().slice(0,10);
+    const points=all.filter(p=>p.day>=cutoff);
+    const current=node('div','patient-finance-day');current.append(node('strong','',dateText(latest.day)),node('span','','Учтено '+latest.plans+' из '+latest.patients+' пациентов'+(latest.observedAt?' · '+new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'}).format(new Date(latest.observedAt)):'')));
+    const metrics=node('div','patient-finance-metrics');
+    for(const [label,key,kind] of [['Оборот дня','totalKopecks','turnover'],['Средний чек','averageKopecks','average']]){
+      const metric=node('section','patient-finance-metric patient-finance-'+kind);
+      metric.append(node('span','',label),node('strong','',currency(latest[key])));metrics.append(metric);
+    }
+    card.append(current,metrics,node('p','patient-finance-note','Суммы отражают итоговые планы, а не фактическую оплату. Неподтверждённые планы не учитываются.'));
+    const periods=node('div','patient-finance-periods');periods.setAttribute('aria-label','Период истории');
+    for(const n of [7,30,90]){
+      const button=node('button','patient-clinical-segment',n+' дней');button.type='button';button.setAttribute('aria-pressed',String(n===historyPeriod));
+      button.onclick=()=>{historyPeriod=n;renderPatients();};periods.append(button);
+    }
+    card.append(periods,chartLine(points,'totalKopecks','Оборот по дням','#20a99c'),chartLine(points,'averageKopecks','Средний чек по дням','#8370cc'));
+    const rows=node('div','patient-finance-days');
+    for(const day of points.slice().reverse()){
+      const line=node('div','patient-finance-day-row');
+      const detail=node('div');detail.append(node('strong','',dateText(day.day)),node('small','',day.plans+' из '+day.patients+' планов'));
+      const figures=node('div');figures.append(node('strong','',currency(day.totalKopecks)),node('small','','Средний: '+currency(day.averageKopecks)));
+      line.append(detail,figures);rows.append(line);
+    }
+    card.append(rows);return card;
+  }
+  function renderHistory(){
+    syncQuickNavigation();
+    id('patientQuickTabs').classList.add('hidden');id('patientQuickBack').classList.add('hidden');id('patientHiddenToggle').classList.add('hidden');
+    const list=id('patientList');list.classList.remove('patient-list-neurology','hidden');
+    if(!historyState||historyState.loading){
+      id('patientCount').textContent='';list.replaceChildren(node('li','patient-finance-panel patient-document-notice','Загрузка…'));return;
+    }
+    if(historyState.error){id('patientCount').textContent='';list.replaceChildren(node('li','patient-finance-panel patient-document-notice',historyState.error));return;}
+    if(historyMode==='finance'){
+      id('patientCount').textContent='';list.replaceChildren(financePanel(historyState.data));return;
+    }
+    const rows=historyState.data.filter(p=>normalize(p.childName).includes(normalize(id('patientSearch').value)));
+    id('patientCount').textContent='Выписано: '+rows.length;
+    list.replaceChildren(...(rows.length?rows.map(p=>patientRow(p,today(),14)):[node('li','patient-finance-panel patient-document-notice',historyState.data.length?'Пациенты не найдены':'Выписанные пациенты начнут появляться здесь после сохранения первых снимков.')]));
+  }
+  async function loadHistory(){
+    const mode=historyMode;if(mode==='live')return;
+    const state={loading:true};historyState=state;renderPatients();
+    try{
+      const data=await request(mode==='archive'?'/patient-history':'/plan-history');
+      const values=mode==='archive'?data.patients:data.days;
+      if(!Array.isArray(values))throw Error('Не удалось загрузить данные.');
+      state.data=values.slice().sort((a,b)=>mode==='archive'?String(b.discharge).localeCompare(String(a.discharge)):String(a.day).localeCompare(String(b.day)));
+    }catch(error){state.error=error.message||'Данные временно недоступны.';}
+    finally{state.loading=false;if(historyMode===mode&&historyState===state)renderPatients();}
+  }
   function renderPatients(){
+    const search=id('patientSearch').closest?.('.patient-search');
+    if(search)search.classList.toggle('hidden',historyMode==='finance');
+    if(historyMode!=='live'){renderHistory();return;}
     const value=normalize(id('patientSearch').value);
     const visible=patients.filter(patient=>Boolean(patient.hidden)===showHidden);
     const hiddenCount=patients.filter(patient=>patient.hidden).length;
@@ -1052,7 +1153,9 @@
     if(!silent&&!loaded)id('patientCount').textContent='';
     try{
       const revision=eegRevision;
-      const next=(await request('/patients?includeHidden=1'+(refresh?'&refresh=1':''))).patients;
+      const response=await request('/patients?includeHidden=1'+(refresh?'&refresh=1':''));
+      const next=response.patients;
+      try{onCapabilities?.({archive:response.archiveAvailable===true,analytics:response.analyticsAvailable===true})}catch(_){}
       if(revision!==eegRevision)return;
       next.sort((a,b)=>(a.discharge||'9999').localeCompare(b.discharge||'9999') ||
         String(a.childName||'').localeCompare(String(b.childName||''),'ru'));
@@ -1065,7 +1168,7 @@
     }catch(error){if(!silent||!loaded){if(!loaded)id('patientCount').textContent='';setStatus('patientError',error.message);}}
   }
 
-    id('refreshPatients').onclick=()=>loadPatients(false,true);
+    id('refreshPatients').onclick=()=>historyMode==='live'?loadPatients(false,true):loadHistory();
     id('patientSearch').oninput=renderPatients;
     id('patientHiddenToggle').onclick=()=>{showHidden=!showHidden;renderPatients();};
     id('patientQuickBack').onclick=returnToPatientList;

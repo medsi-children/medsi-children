@@ -39,6 +39,7 @@ import {createGroupTherapySchedule} from './group-therapy-schedule.mjs';
 import {createWardCalendar} from './ward-calendar.mjs';
 import {prepareDoctorWriteGeneration} from './doctors-write-generation.mjs';
 import {createDoctorsRouter} from './doctors-router.mjs';
+import {createDoctorsHistory} from './doctors-history.mjs';
 import {createSessionService,configuredStaffRoles,isSpecialist} from './session-auth.mjs';
 import {prepareTeamAuth,wrapTeamSessions} from './team-auth.mjs';
 import {createCurrentParentReportReader} from './current-parent-report-reader.mjs';
@@ -175,6 +176,7 @@ export function createNextServices({sql,env=process.env,team=null}) {
   const consultations=createPsychologyConsultations(env);
   const doctorsRoster=createDoctorsRoster(sql,env,{greenwood,plans:doctorsPlans,consultations});
   const doctorsDocuments=createDoctorsDocuments({env,physicianStore:createDoctorsPhysicianStore({sql}),persistence:createDocumentCache({sql,env}),listPatients:source.current,listActivePatients:doctorsRoster.currentVisible,nameVariants,diskRead:doctorsDiskRead,getPatientDates:(p,display)=>doctorsPlans.dates(p.id,p,display)});
+  const doctorsHistory=createDoctorsHistory({sql,env,roster:doctorsRoster,source,documents:doctorsDocuments});
   const parentDeletion=createParentDeletionService({sql,currentChildMode:true,doctorsRoster,
     enabled:env.MEDSI_NEXT_DELETION_ENABLED==='1',
     removeMedia:async key=>{
@@ -192,7 +194,7 @@ export function createNextServices({sql,env=process.env,team=null}) {
   const dbHealth=async()=>{await sql`SELECT 1 AS connected`;};
   const dbSchemaHealth=()=>checkCurrentChildSchema(sql);
   return {sessions,reportReader,reports,chatOperations,chatStore,dashboard,roster,
-    nameVariants,reportEdits,reportHistoryReview,push,parentRegistration,parentAccess,parentDirectory,parentDeletion,passkeys,dbHealth,dbSchemaHealth,media,sql,storage,doctorsDiskRead,doctorsDocuments,doctorsPlans,doctorsRoster,groupTherapy,wardCalendar,consultations};
+    nameVariants,reportEdits,reportHistoryReview,push,parentRegistration,parentAccess,parentDirectory,parentDeletion,passkeys,dbHealth,dbSchemaHealth,media,sql,storage,doctorsDiskRead,doctorsDocuments,doctorsHistory,doctorsPlans,doctorsRoster,groupTherapy,wardCalendar,consultations};
 }
 
 // Fail closed. Deployments must never replay dormant push queues merely
@@ -475,12 +477,12 @@ export async function startIsolatedStand(env=process.env,{
     console.log('MEDSI_NEXT_STAND_HTTP_LISTENING');
   });
   if(externalServer)installHandler(app);
-  let doctorsDiskRead,doctorsDocuments,groupTherapy;
+  let doctorsDiskRead,doctorsDocuments,doctorsHistory,groupTherapy;
   const releaseDriver=async()=>{const current=driver;driver=null;await closeDatabaseDriver(current);};
   const shutdown=async()=>{
     stopped=true;
     if(startupTimer){clearTimeout(startupTimer);startupTimer=null;}
-    doctorsDiskRead?.stop();doctorsDocuments?.stop();groupTherapy?.stop();
+    doctorsDiskRead?.stop();doctorsDocuments?.stop();doctorsHistory?.stop();groupTherapy?.stop();
     if(ticker)clearInterval(ticker);
     await new Promise(resolve=>server.close(resolve));
     await releaseDriver();
@@ -534,6 +536,8 @@ export async function startIsolatedStand(env=process.env,{
       void Promise.resolve().then(()=>doctorsDiskRead?.start()).catch(()=>console.warn('MEDSI_DOCTORS_SYNC_START_FAILED'));
       doctorsDocuments=services.doctorsDocuments;
       void Promise.resolve().then(()=>doctorsDocuments?.start()).catch(()=>console.warn('MEDSI_DOCUMENT_SYNC_START_FAILED'));
+      doctorsHistory=services.doctorsHistory;
+      void Promise.resolve().then(()=>doctorsHistory?.start()).catch(()=>console.warn('MEDSI_PATIENT_HISTORY_START_FAILED'));
       groupTherapy=services.groupTherapy;
       void Promise.resolve().then(()=>groupTherapy?.start()).catch(()=>console.warn('MEDSI_THERAPY_SYNC_START_FAILED'));
       void Promise.resolve().then(()=>services.consultations?.refresh()).catch(()=>console.warn('MEDSI_PSYCHOLOGY_CONSULTATIONS_UNAVAILABLE'));

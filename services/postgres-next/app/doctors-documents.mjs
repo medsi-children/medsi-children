@@ -4,7 +4,7 @@ import {posix} from 'node:path';
 import AdmZip from 'adm-zip';
 import {DOMParser} from '@xmldom/xmldom';
 import {createDoctorsDisk,validDiskRoot,directDiskChild,diskVersion,verifyDiskBytes,excludedPlanSegment} from './doctors-disk.mjs';
-import {readPlanClinicalSummary,validIsoDate} from './doctors-xlsx.mjs';
+import {readPlanClinicalSummary,readPlanTotalKopecks,validIsoDate} from './doctors-xlsx.mjs';
 import {hospitalizationFolderMonth} from './doctors-disk-read.mjs';
 import {createDoctorNameMatcher,patientNameOptions,folderSurnameOptions} from './doctors-names.mjs';
 
@@ -287,7 +287,7 @@ export function verifyMedicalDocument({bytes,file,kind,patient,patients,matcher,
     if(!['plan','final'].includes(kind))return null;
     let summary;try{summary=readPlanClinicalSummary(bytes,{allowReversed:true});}catch{return null;}
     if(summary.admission!==admission||!owner(summary.patient,patient,patients,matcher,folder))return null;
-    return {blocks,date:summary.admission,doctor:treatingDoctor(blocks,kind),extension,dateKind:'admission'};
+    return {blocks,date:summary.admission,doctor:treatingDoctor(blocks,kind),extension,dateKind:'admission',...(kind==='final'?{totalKopecks:readPlanTotalKopecks(bytes)}:{})};
   }
   if(['plan','final'].includes(kind))return null;
   const names=namesFrom(entries(blocks));
@@ -442,7 +442,7 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
       const results=[],failed=new Set();
       for(let i=0;i<files.length;i+=3){
         const group=await Promise.all(files.slice(i,i+3).map(async f=>{
-          const existing=old.find(x=>x.file.kind===f.kind&&sameFile(x.file,f));
+          const existing=old.find(x=>x.file.kind===f.kind&&sameFile(x.file,f)&&(f.kind!=='final'||Object.hasOwn(x.doc,'totalKopecks')));
           if(existing)return existing;
           try{return await inspect(resolved,f);}catch{failed.add(f.path);return null;}
         }));
@@ -455,8 +455,20 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
         return {type,label,documents,status:documents.length?'available':files.some(f=>f.kind===type&&failed.has(f.path))?'unavailable':unverified?'unverified':'missing'};
       });
       const syncedAt=now(),view={status:'ready',types,doctor:null,syncedAt:new Date(syncedAt).toISOString()};
+      // A newer/unordered unverified final file may supersede a verified one.
+      // Do not turn a partial scan into an apparently complete financial total.
+      const verifiedFinals=results.filter(item=>item.metadata.type==='final');
+      const financialAmbiguous=files.some(file=>file.kind==='final'&&!verifiedFinals.some(item=>item.file.path===file.path)&&
+        !verifiedFinals.some(item=>{
+          for(const field of ['created','modified']){
+            const a=Date.parse(file[field]),b=Date.parse(item.file[field]);
+            if(!Number.isFinite(a)||!Number.isFinite(b))return false;
+            if(a!==b)return a<b;
+          }
+          return false;
+        }));
       // Never retain an oversized snapshot in the bounded process cache.
-      await publish(key,{view,results,identity:ctx.identity,signature:ctx.signature,folder:resolved.folder.path,expires:syncedAt+maxAge,refreshAt:syncedAt+(failed.size?Math.min(interval,30000):interval),syncedAt});
+      await publish(key,{view,results,financialAmbiguous,identity:ctx.identity,signature:ctx.signature,folder:resolved.folder.path,expires:syncedAt+maxAge,refreshAt:syncedAt+(failed.size?Math.min(interval,30000):interval),syncedAt});
       return view;
     })().finally(()=>pending.delete(key));
     pending.set(key,{signature:ctx.signature,task});return task;
@@ -519,6 +531,29 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     forget(patientId);queue(patientId);
     return {...empty('loading'),...physician};
   }
+  // No archive request or snapshot triggers Yandex I/O. Only already
+  // validated, current inventory/blocks can be retained for later read-only use.
+  async function snapshotPhysician(patient){
+    const manual=await physicianStore?.read(patient);
+    return manual?.doctor??displayPhysician(patient.registryDoctor);
+  }
+  async function snapshotVerified(patient,patients){
+    const access={patient,patients},saved=cache.get(patient.id);
+    if(!readable(saved,access)||saved.view.status!=='ready'||saved.refreshAt<=now())return null;
+    const physician={doctor:displayPhysician(patient.registryDoctor),...await physicianStore?.read(patient)};
+    const view={...roundView(saved,access),doctor:physician.doctor??null,doctorEditable:false};
+    const documents=saved.results.map(x=>({...x.metadata,blocks:x.doc.blocks,doctor:x.doc.doctor,syncedAt:view.syncedAt}));
+    // Do not count duplicate versions or conflicting final plans. Use the
+    // latest verifiable creation and modification times, with exact consensus.
+    let finals=saved.results.filter(x=>x.metadata.type==='final');
+    for(const key of ['created','modified']){
+      const stamps=finals.map(x=>Date.parse(x.file[key]));
+      if(stamps.length&&stamps.every(Number.isFinite)){const latest=Math.max(...stamps);finals=finals.filter((_,i)=>stamps[i]===latest);}
+    }
+    const totals=finals.map(x=>x.doc.totalKopecks);
+    const totalKopecks=saved.financialAmbiguous===false&&totals.length&&Number.isSafeInteger(totals[0])&&totals.every(x=>x===totals[0])?totals[0]:null;
+    return {view,documents,totalKopecks,syncedAt:saved.syncedAt};
+  }
   async function savePhysician(patientId,value,access){
     if(!physicianStore)return {ok:false,status:503,message:'Сохранение врача временно недоступно.'};
     const current=await accessFor(patientId,access);
@@ -565,5 +600,5 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
   }
   function start(){if(!enabled||!stopped)return;stopped=false;void hydrate();timer=setTimeout(cycle,100);timer.unref?.();}
   function stop(){stopped=true;if(timer)clearTimeout(timer);timer=null;}
-  return {enabled,physicianEditable:Boolean(physicianStore),savePhysician,list,read,refreshAll,start,stop};
+  return {enabled,physicianEditable:Boolean(physicianStore),savePhysician,list,read,snapshotPhysician,snapshotVerified,refreshAll,start,stop};
 }

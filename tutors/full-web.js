@@ -493,7 +493,7 @@
           // Only the verified server response unlocks the menu entries.
           const archiveButton=$('patientArchiveOpen'),financeButton=$('patientFinanceOpen'),menu=$('patientHistoryMenu');
           if(!archiveButton||!financeButton||!menu)return;
-          archiveButton.hidden=staffPreview||!archive;financeButton.hidden=staffPreview||!analytics;
+          archiveButton.hidden=!archive;financeButton.hidden=!analytics;
           menu.hidden=archiveButton.hidden&&financeButton.hidden;
         },
         request:async(path,{body}={})=>{

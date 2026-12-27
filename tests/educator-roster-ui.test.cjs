@@ -1603,7 +1603,7 @@ test('professor rounds use the same section typography and preserve unfamiliar s
  assert.equal(nodes.find(n=>n.className==='patient-intake-title').textContent,'ЗАКЛЮЧЕНИЕ ПО КЛИНИЧЕСКОМУ ОБХОДУ ПРОФЕССОРА');
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-section-heading').map(n=>n.textContent),['ОСОБЕННОСТИ ДИНАМИКИ','ЗАКЛЮЧЕНИЕ']);
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-paragraph').map(n=>n.textContent),['Синтетический текст без изменений.',' Следующая исходная строка.']);
- for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-chart-styles-1/);
+ for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-chart-styles-2/);
 });
 
 test('orders preamble shows weight and height only as numeric values, without placeholders',()=>{
@@ -1773,5 +1773,22 @@ test('finance graph palette offers three icon-only styles and charts never conne
  }
  assert.equal(flatten(render('line')([{day:'2032-01-01',value:null}],'value','Оборот','#20a99c')).some(n=>n.tag==='svg'),false);
  for(const markup of [source,read('doctors.html')])for(const id of ['patientChartPalette','patientChartLine','patientChartArea','patientChartBars'])assert.ok(markup.includes(id));
- assert.match(source,/let chartStyle='line'/);assert.match(source,/localStorage\?\.getItem\(chartPreference\)/);assert.match(source,/localStorage\?\.setItem\(chartPreference,style\)/);
+ assert.match(source,/let chartStyle='line'/);assert.match(source,/localStorage\?\.getItem\(chartPreference\)/);assert.match(source,/if\(!window\.MedsiStaffPreview\)window\.localStorage\?\.setItem\(chartPreference,style\)/);
+});
+
+
+test('staff role preview keeps patient-history shortcuts governed solely by server capabilities',()=>{
+ const source=read('tutors/full-web.js'),start=source.indexOf('onCapabilities:({archive,analytics})=>{'),end=source.indexOf('request:async(path,{body}={})=>{',start);
+ const fragment=source.slice(start,end).trim().replace(/,$/,'');
+ for(const staffPreview of [true,false])for(const [archive,analytics] of [[false,false],[true,false],[true,true]]){
+  const ids=['patientArchiveOpen','patientFinanceOpen','patientHistoryMenu'];
+  const elements=Object.fromEntries(ids.map(id=>[id,{hidden:true}]));
+  const callback=new Function('$','staffPreview','return ({'+fragment+'}).onCapabilities')(id=>elements[id],staffPreview);
+  callback({archive,analytics});
+  assert.equal(elements.patientArchiveOpen.hidden,!archive);
+  assert.equal(elements.patientFinanceOpen.hidden,!analytics);
+  assert.equal(elements.patientHistoryMenu.hidden,!archive&&!analytics);
+ }
+ assert.match(source,/canEdit:!staffPreview&&window\.MedsiStaffPermissions\.can\(staffRole,'discharge'\)/);
+ assert.match(read('tutors.html'),/full-web\.js\?v=patient-history-2-patient-navigation-1/);
 });

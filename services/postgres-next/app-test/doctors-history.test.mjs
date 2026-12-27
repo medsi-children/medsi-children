@@ -53,12 +53,13 @@ test('archive requires real absence and a dated discharge, never hides or grants
 });
 test('history and finance endpoints require independently verified roles',async t=>{
   const id='a'.repeat(43),doc='b'.repeat(43),roles={doctor:{role:'doctor',teamProfile:'doctor'},director:{role:'doctor',teamProfile:'director'},psych:{role:'psychologist',teamProfile:'psychologist'},admin:{role:'administrator',teamProfile:'administrator'},ed:{role:'educator'},preview:{role:'doctor',teamProfile:'director',preview:true}};
-  const calls=[];
-  const services={sessions:{verifyWorker:async token=>roles[token]},doctorsRoster:{list:async()=>[]},doctorsHistory:{enabled:true,archive:async opts=>{calls.push(opts.clinical);return [];},inventory:async()=>({status:'ready'}),document:async()=>({id:doc,blocks:[]}),analytics:async()=>[]}};
+  const calls=[],writes=[];
+  const previews=Object.fromEntries(['doctor','director','psychologist','educator'].map(profile=>['eye-'+profile,{role:profile==='director'?'doctor':profile,profile}]));
+  const services={sessions:{verifyWorker:async token=>roles[token],verifyStaffPreview:async token=>previews[token]},doctorsRoster:{list:async()=>[],setHidden:async()=>{writes.push('hide');return {ok:true};}},doctorsHistory:{enabled:true,archive:async opts=>{calls.push(opts.clinical);return [];},inventory:async()=>({status:'ready'}),document:async()=>({id:doc,blocks:[]}),analytics:async()=>[]}};
   const app=express();app.use('/doctors/api',createDoctorsRouter(services,{NEXT_TUTOR_LOGIN:'synthetic',NEXT_TUTOR_PASSWORD:'synthetic',NEXT_SESSION_SECRET:'synthetic'}));
   const server=app.listen(0,'127.0.0.1');t.after(()=>new Promise(r=>server.close(r)));await once(server,'listening');
   const base='http://127.0.0.1:'+server.address().port+'/doctors/api';
-  for(const [role,history,finance,clinical] of [['doctor',200,403,200],['director',200,200,200],['psych',200,403,200],['admin',200,403,403],['ed',401,401,401],['preview',401,401,401]]){
+  for(const [role,history,finance,clinical] of [['doctor',200,200,200],['director',200,200,200],['psych',200,403,200],['admin',200,403,403],['ed',401,401,401],['preview',401,401,401],['eye-doctor',200,200,200],['eye-director',200,200,200],['eye-psychologist',200,403,200],['eye-educator',401,401,401],['forged-director',401,401,401]]){
     const headers={'X-Medsi-Chat-Session':role};
     for(const [route,status] of [['/patient-history',history],['/plan-history',finance],['/history-documents?patientId='+id,clinical],['/history-document?patientId='+id+'&documentId='+doc,clinical]]){
       const response=await fetch(base+route,{headers});assert.equal(response.status,status,role+': '+route);assert.equal(response.headers.get('cache-control'),'no-store');
@@ -66,7 +67,18 @@ test('history and finance endpoints require independently verified roles',async 
     const response=await fetch(base+'/patients',{headers});
     if(response.ok){const data=await response.json();assert.equal(data.archiveAvailable,history===200);assert.equal(data.analyticsAvailable,finance===200);}
   }
-  assert.deepEqual(calls,[true,true,true,false]);
+  assert.deepEqual(calls,[true,true,true,false,true,true,true]);
+  for(const token of Object.keys(previews)){
+    for(const route of ['/patient-history','/plan-history','/history-documents','/history-document','/patient-visibility']){
+      const response=await fetch(base+route,{method:'POST',headers:{'X-Medsi-Chat-Session':token,'content-type':'application/json'},body:JSON.stringify({patientId:id,hidden:true})});
+      assert.equal(response.status,401,token+' POST '+route);
+    }
+  }
+  assert.deepEqual(writes,[]);
+  for(const token of ['psych','ed','admin','eye-psychologist','eye-educator','forged-director']){
+    const response=await fetch(base+'/plan-history?profile=director&role=doctor',{headers:{'X-Medsi-Chat-Session':token}});
+    assert.equal(response.status,['ed','eye-educator','forged-director'].includes(token)?401:403,'client profile hints never grant financial access');
+  }
   const login=await fetch(base+'/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({login:'synthetic',password:'synthetic'})});
   const cookie=login.headers.get('set-cookie').split(';')[0];
   assert.equal((await fetch(base+'/plan-history',{headers:{cookie}})).status,403);

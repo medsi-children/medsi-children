@@ -47,7 +47,7 @@
   }
   function chooseChartStyle(style){
     if(!Object.hasOwn(chartOptions,style)||historyMode!=='finance')return;
-    chartStyle=style;try{window.localStorage?.setItem(chartPreference,style);}catch(_){/* preference only */}
+    chartStyle=style;try{if(!window.MedsiStaffPreview)window.localStorage?.setItem(chartPreference,style);}catch(_){/* preference only */}
     closeChartPicker();syncChartPicker();renderPatients();id('patientChartPalette').focus?.({preventScroll:true});
   }
   const eegPending=new Set();

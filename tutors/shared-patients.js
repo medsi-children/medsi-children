@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const markup="<section id=\"screenPatients\" class=\"medsi-tutor-reports hidden\" aria-labelledby=\"patientTitle\" tabindex=\"-1\">\n    <div class=\"medsi-reports-shell patient-shell\">\n      <header class=\"medsi-reports-header patient-header\">\n        <button id=\"patientBack\" class=\"medsi-reports-back\" type=\"button\" data-home aria-label=\"В меню\">←</button>\n        <h2 id=\"patientTitle\">Список пациентов</h2>\n        <button id=\"refreshPatients\" class=\"medsi-reports-refresh\" type=\"button\" aria-label=\"Обновить список\">↻</button>\n      </header>\n      <div class=\"patient-list-meta\">\n        <p id=\"patientCount\" role=\"status\"></p>\n        <button id=\"patientHiddenToggle\" class=\"patient-visibility hidden\" type=\"button\"></button>\n      </div>\n      <div class=\"patient-search\">\n        <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 4 4\"/></svg>\n        <input id=\"patientSearch\" type=\"search\" placeholder=\"Поиск пациента\" aria-label=\"Поиск пациентов\">\n      </div>\n      <p id=\"patientError\" class=\"medsi-reports-feedback hidden\" role=\"alert\"></p>\n      <nav id=\"patientQuickTabs\" class=\"patient-quick-tabs hidden\" aria-label=\"Быстрые списки\"></nav>\n      <button id=\"patientQuickBack\" class=\"patient-quick-back hidden\" type=\"button\" aria-label=\"Назад к списку пациентов\" aria-controls=\"patientList\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M19 12H5m7-7-7 7 7 7\"/></svg><span>Назад</span></button>\n      <ul id=\"patientList\" class=\"medsi-reports-content\" aria-label=\"Пациенты\"></ul>\n    </div>\n  </section>";
+  const markup="<section id=\"screenPatients\" class=\"medsi-tutor-reports hidden\" aria-labelledby=\"patientTitle\" tabindex=\"-1\">\n    <div class=\"medsi-reports-shell patient-shell\">\n      <header class=\"medsi-reports-header patient-header\">\n        <button id=\"patientBack\" class=\"medsi-reports-back\" type=\"button\" data-home aria-label=\"В меню\">←</button>\n        <h2 id=\"patientTitle\">Список пациентов</h2>\n        <div class=\"patient-header-actions\">\n          <button id=\"refreshPatients\" class=\"medsi-reports-refresh\" type=\"button\" aria-label=\"Обновить список\">↻</button>\n          <div id=\"patientChartControl\" class=\"patient-chart-control\" hidden>\n            <button id=\"patientChartPalette\" class=\"medsi-reports-refresh patient-chart-palette\" type=\"button\" aria-label=\"Стиль графика\" aria-expanded=\"false\" aria-controls=\"patientChartPicker\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3a9 9 0 1 0 0 18h1.5a2 2 0 0 0 1.1-3.7 1.5 1.5 0 0 1 .8-2.8H17a4 4 0 0 0 4-4C21 6 17 3 12 3Z\"/><circle cx=\"7.9\" cy=\"10\" r=\".8\"/><circle cx=\"10.8\" cy=\"6.8\" r=\".8\"/><circle cx=\"15\" cy=\"7.2\" r=\".8\"/><circle cx=\"17.7\" cy=\"10.3\" r=\".8\"/></svg></button>\n            <div id=\"patientChartPicker\" class=\"patient-chart-picker\" role=\"group\" aria-label=\"Стиль графика\" hidden>\n              <button id=\"patientChartLine\" type=\"button\" aria-label=\"Точная линия\" aria-pressed=\"true\" title=\"Точная линия\"><svg viewBox=\"0 0 54 36\" aria-hidden=\"true\"><path d=\"M5 28 17 19 29 24 40 11 49 6\" class=\"mini-chart-line\"/><g class=\"mini-chart-dot\"><circle cx=\"5\" cy=\"28\" r=\"2.5\"/><circle cx=\"17\" cy=\"19\" r=\"2.5\"/><circle cx=\"29\" cy=\"24\" r=\"2.5\"/><circle cx=\"40\" cy=\"11\" r=\"2.5\"/><circle cx=\"49\" cy=\"6\" r=\"2.5\"/></g></svg></button>\n              <button id=\"patientChartArea\" type=\"button\" aria-label=\"Мягкая волна\" aria-pressed=\"false\" title=\"Мягкая волна\"><svg viewBox=\"0 0 54 36\" aria-hidden=\"true\"><path d=\"M5 28Q11 28 17 19T29 24Q35 24 40 11T49 6V32H5Z\" class=\"mini-chart-fill\"/><path d=\"M5 28Q11 28 17 19T29 24Q35 24 40 11T49 6\" class=\"mini-chart-line\"/></svg></button>\n              <button id=\"patientChartBars\" type=\"button\" aria-label=\"Столбики\" aria-pressed=\"false\" title=\"Столбики\"><svg viewBox=\"0 0 54 36\" aria-hidden=\"true\"><g class=\"mini-chart-bars\"><rect x=\"5\" y=\"23\" width=\"7\" height=\"9\" rx=\"2\"/><rect x=\"15\" y=\"15\" width=\"7\" height=\"17\" rx=\"2\"/><rect x=\"25\" y=\"19\" width=\"7\" height=\"13\" rx=\"2\"/><rect x=\"35\" y=\"10\" width=\"7\" height=\"22\" rx=\"2\"/><rect x=\"45\" y=\"4\" width=\"7\" height=\"28\" rx=\"2\"/></g></svg></button>\n            </div>\n          </div>\n        </div>\n      </header>\n      <div class=\"patient-list-meta\">\n        <p id=\"patientCount\" role=\"status\"></p>\n        <button id=\"patientHiddenToggle\" class=\"patient-visibility hidden\" type=\"button\"></button>\n      </div>\n      <div class=\"patient-search\">\n        <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 4 4\"/></svg>\n        <input id=\"patientSearch\" type=\"search\" placeholder=\"Поиск пациента\" aria-label=\"Поиск пациентов\">\n      </div>\n      <p id=\"patientError\" class=\"medsi-reports-feedback hidden\" role=\"alert\"></p>\n      <nav id=\"patientQuickTabs\" class=\"patient-quick-tabs hidden\" aria-label=\"Быстрые списки\"></nav>\n      <button id=\"patientQuickBack\" class=\"patient-quick-back hidden\" type=\"button\" aria-label=\"Назад к списку пациентов\" aria-controls=\"patientList\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M19 12H5m7-7-7 7 7 7\"/></svg><span>Назад</span></button>\n      <ul id=\"patientList\" class=\"medsi-reports-content\" aria-label=\"Пациенты\"></ul>\n    </div>\n  </section>";
   function childNameParts(value){
     const full=String(value||'').trim().replace(/\s+/gu,' ');
     const words=full.split(' ');
@@ -36,6 +36,20 @@
   let patients=[],listing=null,renderedDay='',showHidden=false,loaded=false;
   const openPsychology=new Set();
   let quickTopic=null,historyMode='live',historyState=null,historyPeriod=30;
+  const chartOptions={line:'patientChartLine',area:'patientChartArea',bars:'patientChartBars'},chartPreference='medsi.finance.chartStyle.v1';
+  let chartStyle='line';
+  try{const saved=window.localStorage?.getItem(chartPreference);if(Object.hasOwn(chartOptions,saved))chartStyle=saved;}catch(_){/* preference only */}
+  function closeChartPicker(){id('patientChartPicker').hidden=true;id('patientChartPalette').setAttribute('aria-expanded','false');}
+  function syncChartPicker(){
+    id('patientChartControl').hidden=historyMode!=='finance';
+    if(historyMode!=='finance')closeChartPicker();
+    for(const [style,name] of Object.entries(chartOptions))id(name).setAttribute('aria-pressed',String(style===chartStyle));
+  }
+  function chooseChartStyle(style){
+    if(!Object.hasOwn(chartOptions,style)||historyMode!=='finance')return;
+    chartStyle=style;try{window.localStorage?.setItem(chartPreference,style);}catch(_){/* preference only */}
+    closeChartPicker();syncChartPicker();renderPatients();id('patientChartPalette').focus?.({preventScroll:true});
+  }
   const eegPending=new Set();
   const walkPending=new Set();
   let eegRevision=0;
@@ -931,7 +945,7 @@
   }
   function syncQuickNavigation(){
     id('patientTitle').textContent=historyMode==='archive'?'Архив пациентов':historyMode==='finance'?'Финансы':quickTopics.find(([key])=>key===quickTopic)?.[1]||'Список пациентов';
-    id('patientQuickBack').classList.toggle('hidden',!quickTopic);
+    id('patientQuickBack').classList.toggle('hidden',!quickTopic);syncChartPicker();
   }
   function returnToPatientList(){
     if(!quickTopic)return;
@@ -945,7 +959,7 @@
   // warmed/cached data haven't changed and the next refresh is silent.
   function beginView(mode='live'){
     const wasHistory=historyMode!=='live';
-    historyMode=['archive','finance'].includes(mode)?mode:'live';historyState=null;historyPeriod=30;
+    historyMode=['archive','finance'].includes(mode)?mode:'live';historyState=null;historyPeriod=30;closeChartPicker();
     quickTopic=null;showHidden=false;
     id('patientSearch').value='';
     id('screenPatients').scrollTop=0;
@@ -1032,37 +1046,63 @@
   }
   function chartLine(points,field,title,color){
     const figure=node('section','patient-finance-chart');
+    figure.dataset.chartStyle=chartStyle;
     figure.append(node('h3','',title));
-    const known=points.filter(p=>Number.isSafeInteger(p[field]));
-    if(!known.length){figure.append(node('p','patient-document-notice','Пока нет подтверждённых сумм.'));return figure;}
+    const known=points.filter(p=>Number.isSafeInteger(p[field])&&p[field]>=0);
+    if(!known.length){figure.append(node('p','patient-document-notice','Пока нет данных.'));return figure;}
     const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
-    const W=340,H=166,left=74,right=12,top=12,bottom=28;
-    svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.setAttribute('role','img');svg.setAttribute('aria-label',title+' по дням');
-    const mk=(tag,attrs,text)=>{const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(text)e.textContent=text;svg.append(e);return e;};
-    const first=Date.parse(points[0].day+'T00:00:00Z'),last=Date.parse(points.at(-1).day+'T00:00:00Z');
-    const max=Math.max(1,...known.map(p=>p[field]));
-    const x=p=>last===first?(left+W-right)/2:left+(W-left-right)*(Date.parse(p.day+'T00:00:00Z')-first)/(last-first);
-    const y=p=>top+(H-top-bottom)*(1-p[field]/max);
+    const W=340,H=166,left=64,right=16,top=13,bottom=28,base=H-bottom;
+    svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.setAttribute('role','img');svg.setAttribute('aria-label',title);
+    const mk=(tag,attrs,text,parent=svg)=>{const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(text)e.textContent=text;parent.append(e);return e;};
+    const first=Date.parse(points[0].day+'T00:00:00Z'),last=Date.parse(points.at(-1).day+'T00:00:00Z'),span=Math.max(1,Math.round((last-first)/86400000)+1);
+    const rawMax=Math.max(1,...known.map(p=>p[field])),pow=10**Math.floor(Math.log10(rawMax));
+    const max=rawMax===1?1:Math.ceil(rawMax/(pow/2))*(pow/2);
+    const width=W-left-right,slot=width/span;
+    const barWidth=Math.min(24,Math.max(1,slot*.68));
+    const x=p=>last===first?(left+W-right)/2:chartStyle==='bars'?left+slot*(.5+(Date.parse(p.day+'T00:00:00Z')-first)/86400000):left+width*(Date.parse(p.day+'T00:00:00Z')-first)/(last-first);
+    const y=p=>top+(base-top)*(1-p[field]/max);
     const compact=n=>new Intl.NumberFormat('ru-RU',{notation:'compact',maximumFractionDigits:1}).format(n/100);
     for(const share of [0,.5,1]){
-      const value=top+(H-top-bottom)*(1-share);
-      mk('line',{x1:left,y1:value,x2:W-right,y2:value,stroke:'currentColor','stroke-opacity':'.12','stroke-dasharray':'3 4'});
-      mk('text',{x:left-6,y:value+4,'text-anchor':'end',fill:'currentColor','font-size':10,opacity:'.65'},compact(max*share));
+      const level=top+(base-top)*(1-share);
+      mk('line',{x1:left,y1:level,x2:W-right,y2:level,stroke:'currentColor','stroke-opacity':'.12','stroke-dasharray':chartStyle==='bars'?'none':'3 4'});
+      mk('text',{x:left-7,y:level+4,'text-anchor':'end',fill:'currentColor','font-size':10,opacity:'.7'},compact(max*share));
     }
-    let previous=null,path='';
+    const latest=known.at(-1),hasLatest=latest===points.at(-1),radius=known.length>30?1.7:known.length>14?2.3:3.2;
+    if(chartStyle==='line'&&hasLatest){const band=Math.min(24,Math.max(8,slot*.72));mk('rect',{x:x(latest)-band/2,y:top-5,width:band,height:base-top+5,rx:Math.min(7,band/2),fill:color,'fill-opacity':'.12'});}
+    const segments=[];let segment=[];
     for(const point of points){
-      if(!Number.isSafeInteger(point[field])){previous=null;continue;}
-      const continuous=previous&&days(point.day,previous.day)===1;
-      path+=(continuous?'L':'M')+x(point).toFixed(2)+' '+y(point).toFixed(2)+' ';
-      previous=point;
+      if(!Number.isSafeInteger(point[field])||point[field]<0){if(segment.length)segments.push(segment);segment=[];continue;}
+      if(segment.length&&days(point.day,segment.at(-1).day)!==1){segments.push(segment);segment=[];}
+      segment.push(point);
     }
-    mk('path',{d:path,fill:'none',stroke:color,'stroke-width':2.8,'stroke-linecap':'round','stroke-linejoin':'round'});
-    for(const point of known){
-      const dot=mk('circle',{cx:x(point),cy:y(point),r:3.2,fill:color,stroke:'currentColor','stroke-opacity':'.3','stroke-width':1});
-      const tip=document.createElementNS(ns,'title');tip.textContent=dateText(point.day)+': '+currency(point[field]);dot.append(tip);
+    if(segment.length)segments.push(segment);
+    const addTip=(shape,p)=>mk('title',{},dateText(p.day)+': '+currency(p[field]),shape);
+    if(chartStyle==='bars'){
+      for(const point of known){const py=y(point),height=Math.max(1,base-py);addTip(mk('rect',{x:x(point)-barWidth/2,y:base-height,width:barWidth,height,rx:Math.min(5,barWidth/3,height/2),fill:color,'fill-opacity':point===latest&&hasLatest?1:.48+.3*(Date.parse(point.day+'T00:00:00Z')-first)/Math.max(1,last-first)}),point);}
+    }else{
+      const gradientId='patient-chart-gradient-'+field;
+      if(chartStyle==='area'){
+        const defs=mk('defs',{}),gradient=mk('linearGradient',{id:gradientId,x1:0,y1:0,x2:0,y2:1},null,defs);
+        mk('stop',{offset:'0%','stop-color':color,'stop-opacity':'.32'},null,gradient);mk('stop',{offset:'100%','stop-color':color,'stop-opacity':'.025'},null,gradient);
+      }
+      for(const values of segments){
+        let path='M'+x(values[0]).toFixed(2)+' '+y(values[0]).toFixed(2);
+        for(let i=1;i<values.length;i++){
+          const p=values[i],prev=values[i-1],px=x(p),py=y(p),mid=(x(prev)+px)/2;
+          path+=chartStyle==='area'?' C'+mid.toFixed(2)+' '+y(prev).toFixed(2)+' '+mid.toFixed(2)+' '+py.toFixed(2)+' '+px.toFixed(2)+' '+py.toFixed(2):' L'+px.toFixed(2)+' '+py.toFixed(2);
+        }
+        if(chartStyle==='area'&&values.length>1)mk('path',{d:path+' L'+x(values.at(-1))+' '+base+' L'+x(values[0])+' '+base+' Z',fill:'url(#'+gradientId+')'});
+        if(values.length>1)mk('path',{d:path,fill:'none',stroke:color,'stroke-width':chartStyle==='area'?2.8:2.1,'stroke-linecap':'round','stroke-linejoin':'round'});
+        for(const p of values){
+          const active=hasLatest&&p===latest;
+          if(active)mk('circle',{cx:x(p),cy:y(p),r:6.4,fill:color,'fill-opacity':'.22'});
+          const dot=mk('circle',{cx:x(p),cy:y(p),r:active?3.7:chartStyle==='area'&&values.length>1?Math.min(radius,1.9):radius,fill:active||chartStyle==='area'?color:'var(--patient-chart-point,#fff)',stroke:active?'var(--patient-chart-point,#fff)':color,'stroke-width':active?1.45:chartStyle==='line'?1.6:.4});
+          addTip(dot,p);
+        }
+      }
     }
-    const labels=points.length===1?[points[0]]:[points[0],points.at(-1)];
-    for(const point of labels)mk('text',{x:x(point),y:H-7,'text-anchor':labels.length===1?'middle':point===labels[0]?'start':'end',fill:'currentColor','font-size':10,opacity:'.75'},dateText(point.day).slice(0,5));
+    const labels=span<=7?points:Array.from({length:5},(_,i)=>({day:new Date(first+Math.round(i*(span-1)/4)*86400000).toISOString().slice(0,10)}));
+    for(const point of labels)mk('text',{x:x(point),y:H-7,'text-anchor':'middle',fill:'currentColor','font-size':labels.length>5?9:10,opacity:'.75'},dateText(point.day).slice(0,5));
     figure.append(svg);return figure;
   }
   function financePanel(all){
@@ -1168,11 +1208,19 @@
     }catch(error){if(!silent||!loaded){if(!loaded)id('patientCount').textContent='';setStatus('patientError',error.message);}}
   }
 
+    id('patientChartPalette').onclick=()=>{
+      if(historyMode!=='finance')return;
+      const picker=id('patientChartPicker');picker.hidden=!picker.hidden;
+      id('patientChartPalette').setAttribute('aria-expanded',String(!picker.hidden));
+    };
+    for(const [style,name] of Object.entries(chartOptions))id(name).onclick=()=>chooseChartStyle(style);
+    document.addEventListener?.('pointerdown',event=>{if(!id('patientChartPicker').hidden&&!id('patientChartControl').contains(event.target))closeChartPicker();});
+    document.addEventListener?.('keydown',event=>{if(event.key==='Escape'&&!id('patientChartPicker').hidden){event.preventDefault();closeChartPicker();id('patientChartPalette').focus?.({preventScroll:true});}});
     id('refreshPatients').onclick=()=>historyMode==='live'?loadPatients(false,true):loadHistory();
     id('patientSearch').oninput=renderPatients;
     id('patientHiddenToggle').onclick=()=>{showHidden=!showHidden;renderPatients();};
     id('patientQuickBack').onclick=returnToPatientList;
-    if(onBack)id('patientBack').onclick=()=>{documentLists.clear();patientPanels.clear();for(const dialog of document.querySelectorAll?.('.patient-document-dialog')||[])dialog.close();onBack();};
+    if(onBack)id('patientBack').onclick=()=>{closeChartPicker();documentLists.clear();patientPanels.clear();for(const dialog of document.querySelectorAll?.('.patient-document-dialog')||[])dialog.close();onBack();};
     return Object.freeze({beginView,loadPatients,hasData:()=>loaded,snapshot:()=>patients.slice()});
   }
   // A native click remains available for mouse and keyboard. On touch screens

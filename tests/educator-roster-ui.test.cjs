@@ -1057,7 +1057,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=patient-history-1/);
+  assert.match(html,/shared-patients\.css\?v=patient-chart-styles-1/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1603,7 +1603,7 @@ test('professor rounds use the same section typography and preserve unfamiliar s
  assert.equal(nodes.find(n=>n.className==='patient-intake-title').textContent,'ЗАКЛЮЧЕНИЕ ПО КЛИНИЧЕСКОМУ ОБХОДУ ПРОФЕССОРА');
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-section-heading').map(n=>n.textContent),['ОСОБЕННОСТИ ДИНАМИКИ','ЗАКЛЮЧЕНИЕ']);
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-paragraph').map(n=>n.textContent),['Синтетический текст без изменений.',' Следующая исходная строка.']);
- for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-history-2/);
+ for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-chart-styles-1/);
 });
 
 test('orders preamble shows weight and height only as numeric values, without placeholders',()=>{
@@ -1754,4 +1754,24 @@ test('patient history shortcuts stay directly below the patient list after staff
   if(role==='doctor'||role==='psychologist')assert.equal(pos,0);else assert.equal(pos,buttons.length-2);
  }
  assert.match(read('tutors.html'),/ward-calendar\.js\?v=patient-history-menu-1/);
+});
+
+test('finance graph palette offers three icon-only styles and charts never connect missing days',()=>{
+ const source=read('tutors/shared-patients.js'),start=source.indexOf('  function chartLine('),end=source.indexOf('  function financePanel(',start);
+ const node=(tag,className='',textContent='')=>({tag,className,textContent,dataset:{},attrs:{},children:[],append(...items){this.children.push(...items)},setAttribute(k,v){this.attrs[k]=String(v)}});
+ const document={createElementNS:(_,tag)=>node(tag)};
+ const render=style=>new Function('node','document','chartStyle','days','dateText','currency',source.slice(start,end)+';return chartLine')(node,document,style,(a,b)=>(Date.parse(a)-Date.parse(b))/86400000,x=>x.split('-').reverse().join('.'),x=>String(x));
+ const points=[{day:'2032-01-01',value:0},{day:'2032-01-02',value:10},{day:'2032-01-03',value:null},{day:'2032-01-04',value:5},{day:'2032-01-06',value:7}];
+ const flatten=n=>[n,...n.children.flatMap(flatten)];
+ for(const style of ['line','area','bars']){
+  const chart=render(style)(points,'value','Оборот','#20a99c'),all=flatten(chart);
+  assert.equal(chart.dataset.chartStyle,style);
+  assert.equal(all.filter(n=>n.tag==='title').length,4,'missing points do not produce markers, zero does');
+  if(style==='line')assert.equal(all.filter(n=>n.tag==='path').length,1,'only adjacent known days connect');
+  if(style==='area'){assert.equal(all.filter(n=>n.tag==='linearGradient').length,1);assert.equal(all.filter(n=>n.tag==='path').length,2,'one continuous area and its line');}
+  if(style==='bars')assert.equal(all.filter(n=>n.tag==='rect').length,4);
+ }
+ assert.equal(flatten(render('line')([{day:'2032-01-01',value:null}],'value','Оборот','#20a99c')).some(n=>n.tag==='svg'),false);
+ for(const markup of [source,read('doctors.html')])for(const id of ['patientChartPalette','patientChartLine','patientChartArea','patientChartBars'])assert.ok(markup.includes(id));
+ assert.match(source,/let chartStyle='line'/);assert.match(source,/localStorage\?\.getItem\(chartPreference\)/);assert.match(source,/localStorage\?\.setItem\(chartPreference,style\)/);
 });

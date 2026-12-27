@@ -946,7 +946,7 @@ test('shared calendar exposes optional multiline event descriptions safely',()=>
  assert.match(css,/\.ward-calendar-event-description\{[^}]*white-space:pre-wrap/);
  for(const html of ['tutors.html','doctors.html']){
    assert.match(read(html),/ward-calendar\.css\?v=20261130-event-description-1/);
-   assert.match(read(html),/ward-calendar\.js\?v=staff-names-1/);
+   assert.match(read(html),/ward-calendar\.js\?v=(?:staff-names-1|patient-history-menu-1)/);
  }
 });
 
@@ -1603,7 +1603,7 @@ test('professor rounds use the same section typography and preserve unfamiliar s
  assert.equal(nodes.find(n=>n.className==='patient-intake-title').textContent,'ЗАКЛЮЧЕНИЕ ПО КЛИНИЧЕСКОМУ ОБХОДУ ПРОФЕССОРА');
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-section-heading').map(n=>n.textContent),['ОСОБЕННОСТИ ДИНАМИКИ','ЗАКЛЮЧЕНИЕ']);
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-paragraph').map(n=>n.textContent),['Синтетический текст без изменений.',' Следующая исходная строка.']);
- for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-history-1/);
+ for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-history-2/);
 });
 
 test('orders preamble shows weight and height only as numeric values, without placeholders',()=>{
@@ -1736,4 +1736,22 @@ test('treating physician editor is server-authorized, validates input and saves 
   assert.equal(timers.some(t=>t.ms===10000),false,'local physician edits must not schedule Disk synchronization polling');
   assert.equal(writes.length,1);assert.equal(calls.length,1);
  }
+});
+
+test('patient history shortcuts stay directly below the patient list after staff menu layout',()=>{
+ const source=read('tutors/ward-calendar.js');
+ const body=source.slice(source.indexOf('    const chatCard=host.querySelector'),source.indexOf('    applyStaffLayout(viewRole());'));
+ const permissions=require('../tutors/staff-permissions.js');
+ const make=name=>({name,hidden:false,children:[],querySelector:()=>null,
+  append(...items){for(const item of items){if(item.parent)item.parent.children.splice(item.parent.children.indexOf(item),1);this.children.push(item);item.parent=this;}},
+  insertBefore(item,ref){if(item.parent)item.parent.children.splice(item.parent.children.indexOf(item),1);this.children.splice(this.children.indexOf(ref),0,item);item.parent=this;},
+  after(item){if(item.parent)item.parent.children.splice(item.parent.children.indexOf(item),1);this.parent.children.splice(this.parent.children.indexOf(this)+1,0,item);item.parent=this.parent;}});
+ const ids=['#btnParentChats','.educator-report-grid','.educator-secondary-grid','.specialist-extra-grid','#tutorPatientsOpen','#patientHistoryMenu','#btnPsychology','#btnParentPhones','#doctorReportsOpen','#doctorDirectoryOpen'];
+ const nodes=Object.fromEntries(ids.map(id=>[id,make(id)])),host=make('host');host.querySelector=id=>nodes[id];host.append(...ids.slice(0,6).map(id=>nodes[id]));nodes[ids[2]].append(nodes[ids[6]],nodes[ids[7]]);nodes[ids[3]].append(nodes[ids[8]],nodes[ids[9]]);
+ const layout=new Function('host','window',body+';return applyStaffLayout;')(host,{MedsiStaffPermissions:permissions});
+ for(const role of ['doctor','psychologist','educator','administrator','doctor']){
+  layout(role);const buttons=host.children.map(node=>node.name);const pos=buttons.indexOf('#tutorPatientsOpen');assert.equal(buttons[pos+1],'#patientHistoryMenu');
+  if(role==='doctor'||role==='psychologist')assert.equal(pos,0);else assert.equal(pos,buttons.length-2);
+ }
+ assert.match(read('tutors.html'),/ward-calendar\.js\?v=patient-history-menu-1/);
 });

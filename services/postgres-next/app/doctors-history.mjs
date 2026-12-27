@@ -47,11 +47,14 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
       scope text NOT NULL, patient_id text NOT NULL, captured_at bigint NOT NULL, missing_count integer NOT NULL DEFAULT 0,
       suppressed boolean NOT NULL DEFAULT false, card_payload text NOT NULL, document_payload text, PRIMARY KEY(scope,patient_id)
     )`;
+    await sql`ALTER TABLE doctor_patient_history ADD COLUMN IF NOT EXISTS discharge_day_key text`;
+    await sql`CREATE INDEX IF NOT EXISTS doctor_patient_history_day_idx ON doctor_patient_history(scope,discharge_day_key) WHERE missing_count>=2 AND NOT suppressed`;
     await sql`CREATE TABLE IF NOT EXISTS doctor_hidden_patients (patient_id text PRIMARY KEY, hidden_at timestamptz NOT NULL DEFAULT now())`;
     await sql`CREATE TABLE IF NOT EXISTS doctor_daily_plan_history (
       scope text NOT NULL, day date NOT NULL, observed_at bigint NOT NULL, roster_version text NOT NULL, payload text NOT NULL, PRIMARY KEY(scope,day)
     )`;
   })().catch(error=>{prepared=null;throw error;});
+  const dayKey=day=>validIsoDate(day)?createHmac('sha256',secret).update(scope+':discharge:'+day).digest('hex'):null;
   function seal(id,value){
     const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);
     cipher.setAAD(Buffer.from(scope+':'+id));
@@ -67,7 +70,7 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
       return JSON.parse(Buffer.concat([decipher.update(data.subarray(28)),decipher.final()]).toString('utf8'));
     }catch{return null;}
   }
-  async function capture(){
+  async function capture({beforeRemoval=false}={}){
     if(!enabled)return false;
     if(working)return working;
     working=(async()=>{
@@ -86,14 +89,13 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
       for(const row of rows){
         let snapshot=null;
         if(!row.hidden&&documents?.enabled){
-          try{snapshot=await documents.snapshotVerified(byId.get(row.id),registry);}catch{/* missing source remains unknown */}
+          try{snapshot=await documents.snapshotVerified(byId.get(row.id),registry,{lastKnown:beforeRemoval});}catch{/* missing source remains unknown */}
         }
         let doctor=snapshot?.view?.doctor??displayPhysician(byId.get(row.id).registryDoctor);
         if(!row.hidden&&!snapshot&&documents?.snapshotPhysician)try{doctor=await documents.snapshotPhysician(byId.get(row.id));}catch{/* roster value remains */}
-        batch.push({id:row.id,hidden:row.hidden===true,card:{...snapshotPatient(row),doctor},docs:snapshot?{view:snapshot.view,documents:snapshot.documents,syncedAt:snapshot.syncedAt}:null,totalKopecks:snapshot?.totalKopecks??null});
+        batch.push({id:row.id,hidden:row.hidden===true,card:{...snapshotPatient(row),doctor},docs:snapshot?{view:snapshot.view,documents:snapshot.documents,syncedAt:snapshot.syncedAt}:null,totalKopecks:snapshot?.fresh===false?null:snapshot?.totalKopecks??null,lastKnownTotalKopecks:snapshot?.totalKopecks??null});
       }
       if(rosterVersion()!==version)return false;
-      const point={day,observedAt:new Date(capturedAt).toISOString(),...dailyPlanPoint(batch)};
       await prepare();
       return sql.begin({isolation:'serializableReadWrite',idempotent:true},async tx=>{
         // Prevent old concurrent snapshots from restoring stale status or
@@ -124,15 +126,26 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
               catch{/* retain an older verified snapshot */}
             }
           }
-          const payload=seal(entry.id,{card:entry.card,hasDocs:Boolean(docPayload),docFingerprint});
-          await tx`INSERT INTO doctor_patient_history(scope,patient_id,captured_at,missing_count,suppressed,card_payload,document_payload)
-            VALUES(${scope},${entry.id},${capturedAt},0,false,${payload},${docPayload})
-            ON CONFLICT(scope,patient_id) DO UPDATE SET captured_at=EXCLUDED.captured_at,missing_count=0,suppressed=false,card_payload=EXCLUDED.card_payload,document_payload=EXCLUDED.document_payload`;
+          const totalKopecks=money(entry.lastKnownTotalKopecks)?entry.lastKnownTotalKopecks:sameIdentity&&money(prior?.totalKopecks)?prior.totalKopecks:null;
+          const payload=seal(entry.id,{card:entry.card,hasDocs:Boolean(docPayload),docFingerprint,totalKopecks});
+          await tx`INSERT INTO doctor_patient_history(scope,patient_id,captured_at,missing_count,suppressed,card_payload,document_payload,discharge_day_key)
+            VALUES(${scope},${entry.id},${capturedAt},0,false,${payload},${docPayload},${dayKey(entry.card.discharge)})
+            ON CONFLICT(scope,patient_id) DO UPDATE SET captured_at=EXCLUDED.captured_at,missing_count=0,suppressed=false,card_payload=EXCLUDED.card_payload,document_payload=EXCLUDED.document_payload,discharge_day_key=EXCLUDED.discharge_day_key`;
         }
         // A planned discharge date alone (or one temporary missing row) is
         // not an actual departure. Require two complete healthy observations.
         if(latest?.roster_version!==version)await tx`UPDATE doctor_patient_history SET missing_count=LEAST(2,missing_count+1)
           WHERE scope=${scope} AND NOT suppressed AND NOT(patient_id=ANY(${ids}::text[])) AND missing_count<2`;
+        // A confirmed same-day discharge belongs to today's financial overview.
+        // Never add a prior-day admission again, or count someone who is still in the roster twice.
+        const [departed]=await tx`SELECT h.patient_id,h.missing_count,h.suppressed,h.card_payload FROM doctor_patient_history h
+          WHERE h.scope=${scope} AND h.discharge_day_key=${dayKey(day)} AND h.missing_count>=2 AND NOT h.suppressed
+          AND NOT(h.patient_id=ANY(${ids}::text[])) AND NOT EXISTS(SELECT 1 FROM doctor_hidden_patients d WHERE d.patient_id=h.patient_id)`;
+        const dischargeRows=departed.flatMap(row=>{
+          const payload=open(row.patient_id,row.card_payload);
+          return payload?.card?.discharge===day&&archivedPatient({...payload,missingCount:row.missing_count,suppressed:row.suppressed},day)?[{totalKopecks:payload.totalKopecks??null}]:[];
+        });
+        const point={day,observedAt:new Date(capturedAt).toISOString(),...dailyPlanPoint([...batch,...dischargeRows]),dischargedToday:dischargeRows.length};
         const [[todayRow]]=await tx`SELECT payload FROM doctor_daily_plan_history WHERE scope=${scope} AND day=${day}::date`;
         const best=chooseDailyPlanPoint(open('day:'+day,todayRow?.payload),point);
         await tx`INSERT INTO doctor_daily_plan_history(scope,day,observed_at,roster_version,payload)
@@ -143,6 +156,10 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
       });
     })().finally(()=>{working=null;});
     return working;
+  }
+  async function captureBeforeRemoval(){
+    if(working)await working;
+    return capture({beforeRemoval:true});
   }
   async function rows(patientId=null){
     if(!enabled)return [];
@@ -191,5 +208,5 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
   async function cycle(){try{await capture();}catch{console.warn('MEDSI_PATIENT_HISTORY_SNAPSHOT_UNAVAILABLE');}finally{if(!stopped){timer=setTimeout(cycle,120000);timer.unref?.();}}}
   function start(){if(!enabled||!stopped)return;stopped=false;timer=setTimeout(cycle,30000);timer.unref?.();}
   function stop(){stopped=true;clearTimeout(timer);}
-  return {enabled,capture,start,stop,archive,inventory,document,analytics};
+  return {enabled,capture,captureBeforeRemoval,start,stop,archive,inventory,document,analytics};
 }

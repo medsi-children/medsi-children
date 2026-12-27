@@ -37,7 +37,7 @@
     const actualRole=window.MedsiStaffRole||'educator';
     const viewRole=()=>actualRole==='administrator'?(document.documentElement.dataset.staffView||actualRole):actualRole;
     const previewing=()=>actualRole==='administrator'&&viewRole()!==actualRole;
-    const chatCard=host.querySelector('#btnParentChats'),patientsCard=host.querySelector('#tutorPatientsOpen');
+    const chatCard=host.querySelector('#btnParentChats'),patientsCard=host.querySelector('#tutorPatientsOpen'),historyMenu=host.querySelector('#patientHistoryMenu');
     const reportsGrid=host.querySelector('.educator-report-grid'),secondaryGrid=host.querySelector('.educator-secondary-grid'),extraGrid=host.querySelector('.specialist-extra-grid');
     const therapyCard=host.querySelector('#btnPsychology'),phonesCard=host.querySelector('#btnParentPhones');
     const reportsCard=host.querySelector('#doctorReportsOpen'),directoryCard=host.querySelector('#doctorDirectoryOpen');
@@ -52,6 +52,8 @@
       const phoneDescription=phonesCard?.querySelector('.menu-card-text');
       if(phoneDescription)phoneDescription.textContent=['doctor','director','psychologist'].includes(role)?'Контакты родителей текущих детей в стационаре.':'Дать ребёнку позвонить родителю.';
       if(specialist)host.insertBefore(patientsCard,chatCard);else host.append(patientsCard);
+      // History shortcuts follow the patient list when role-specific layout moves it.
+      if(historyMenu)patientsCard.after(historyMenu);
       if(doctor){
         extraGrid.append(reportsCard,directoryCard,therapyCard,phonesCard);
         secondaryGrid.hidden=true;

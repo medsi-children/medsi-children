@@ -1070,13 +1070,13 @@
     if(!all.length){card.append(node('h3','','Здесь появится динамика'),node('p','patient-document-notice','Бот начинает сохранять данные с момента запуска раздела. История будет накапливаться по дням.'));return card;}
     const latest=all.at(-1),cutoff=new Date(Date.parse(latest.day+'T00:00:00Z')-(historyPeriod-1)*86400000).toISOString().slice(0,10);
     const points=all.filter(p=>p.day>=cutoff);
-    const current=node('div','patient-finance-day');current.append(node('strong','',dateText(latest.day)),node('span','','Учтено '+latest.plans+' из '+latest.patients+' пациентов'+(latest.observedAt?' · '+new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'}).format(new Date(latest.observedAt)):'')));
+    const current=node('div','patient-finance-day');current.append(node('strong','',new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(latest.day+'T00:00:00Z')).replace(/\s*г\.$/u,'')),node('span','','Учтено '+latest.plans+' из '+latest.patients+' пациентов'+(latest.observedAt?' · '+new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'}).format(new Date(latest.observedAt)):'')));
     const metrics=node('div','patient-finance-metrics');
-    for(const [label,key,kind] of [['Оборот дня','totalKopecks','turnover'],['Средний чек','averageKopecks','average']]){
+    for(const [label,key,kind] of [['Оборот по планам','totalKopecks','turnover'],['Средний чек','averageKopecks','average']]){
       const metric=node('section','patient-finance-metric patient-finance-'+kind);
       metric.append(node('span','',label),node('strong','',currency(latest[key])));metrics.append(metric);
     }
-    card.append(current,metrics,node('p','patient-finance-note','Суммы отражают итоговые планы, а не фактическую оплату. Неподтверждённые планы не учитываются.'));
+    card.append(current,metrics);
     const periods=node('div','patient-finance-periods');periods.setAttribute('aria-label','Период истории');
     for(const n of [7,30,90]){
       const button=node('button','patient-clinical-segment',n+' дней');button.type='button';button.setAttribute('aria-pressed',String(n===historyPeriod));

@@ -153,8 +153,10 @@ export function createDoctorsRouter(services, env) {
         const auth=worker||preview;
         if(!isSpecialist(auth?.role)||auth.preview)return fail(res,401,'Войдите в панель сотрудника.');
         req.staffRole=auth.role;req.staffPreview=Boolean(preview);
-        req.canReadPatientHistory=Boolean(worker&&!auth.preview&&['doctor','psychologist','administrator'].includes(auth.role));
-        req.canReadPlanHistory=Boolean(worker&&!auth.preview&&auth.teamProfile==='director'&&auth.role==='doctor');
+        // A server-verified administrator preview may read exactly its
+        // selected role's historical data, never authenticate a write.
+        req.canReadPatientHistory=['doctor','psychologist','administrator'].includes(auth.role);
+        req.canReadPlanHistory=auth.role==='doctor';
         // Legacy doctor cookies may use the historical shared educator login.
         // Consultation details require an explicitly verified specialist or administrator role.
         req.canReadPsychologyCounts=['doctor','psychologist','administrator'].includes(auth.role);

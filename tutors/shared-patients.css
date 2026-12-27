@@ -443,3 +443,10 @@ body[data-screen="screenChoose"] #screenChoose .educator-actions #patientHistory
 .mini-chart-line{fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}.mini-chart-dot{fill:var(--panel,#fff);stroke:currentColor;stroke-width:1.7}.mini-chart-fill{fill:currentColor;opacity:.22}.mini-chart-bars{fill:currentColor;opacity:.85}
 [data-staff-theme="night"] .patient-finance-chart{--patient-chart-point:#1d3440}
 @media(max-width:350px){.patient-header-actions{gap:4px}.patient-chart-picker button{width:55px;min-width:55px}}
+.patient-finance-split{display:grid;gap:4px;min-width:0}
+.patient-finance-split+.patient-finance-split{border-top:1px solid color-mix(in srgb,currentColor 12%,transparent);padding-top:8px}
+.patient-finance-turnover{gap:9px}
+.patient-finance-heading{font-size:13px!important;font-weight:780!important;opacity:1!important;letter-spacing:-.02em}
+.patient-finance-average{gap:9px}
+.patient-finance-series{background:color-mix(in srgb,#20a99c 9%,transparent)}
+.patient-finance-series button{flex:1}

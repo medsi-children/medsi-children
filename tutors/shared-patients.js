@@ -37,7 +37,9 @@
   const openPsychology=new Set();
   let quickTopic=null,historyMode='live',historyState=null,historyPeriod=30;
   const chartOptions={line:'patientChartLine',area:'patientChartArea',bars:'patientChartBars'},chartPreference='medsi.finance.chartStyle.v1';
-  let chartStyle='line';
+  let chartStyle='line',financeSeries='final',financeSeriesChosen=false;
+  const financeSeriesPreference='medsi.finance.series.v1';
+  try{const saved=window.localStorage?.getItem(financeSeriesPreference);if(['plan','final'].includes(saved)){financeSeries=saved;financeSeriesChosen=true;}}catch(_){/* preference only */}
   try{const saved=window.localStorage?.getItem(chartPreference);if(Object.hasOwn(chartOptions,saved))chartStyle=saved;}catch(_){/* preference only */}
   function closeChartPicker(){id('patientChartPicker').hidden=true;id('patientChartPalette').setAttribute('aria-expanded','false');}
   function syncChartPicker(){
@@ -1110,24 +1112,44 @@
     if(!all.length){card.append(node('h3','','Здесь появится динамика'),node('p','patient-document-notice','Бот начинает сохранять данные с момента запуска раздела. История будет накапливаться по дням.'));return card;}
     const latest=all.at(-1),cutoff=new Date(Date.parse(latest.day+'T00:00:00Z')-(historyPeriod-1)*86400000).toISOString().slice(0,10);
     const points=all.filter(p=>p.day>=cutoff);
-    const current=node('div','patient-finance-day');current.append(node('strong','',new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(latest.day+'T00:00:00Z')).replace(/\s*г\.$/u,'')),node('span','','Учтено '+latest.plans+' из '+latest.patients+' пациентов'+(latest.observedAt?' · '+new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'}).format(new Date(latest.observedAt)):'')));
+    // On a fresh device, show available estimates rather than an empty chart.
+    // A manually selected series always wins, even when it has no data.
+    if(!financeSeriesChosen)financeSeries=points.some(p=>Number.isSafeInteger(p.totalKopecks))?'final':points.some(p=>Number.isSafeInteger(p.preliminaryTotalKopecks))?'plan':'final';
+    const coverage=day=>Number.isInteger(day.preliminaryPlans)?'План '+day.preliminaryPlans+'/'+day.preliminaryPatients+' · Итого '+day.plans+'/'+day.patients:'Итого '+day.plans+'/'+day.patients;
+    const timeLabel=at=>at?new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'}).format(new Date(at)):'';
+    const current=node('div','patient-finance-day');
+    const currentTime=timeLabel(latest.observedAt),preliminaryTime=timeLabel(latest.preliminaryObservedAt);
+    current.append(node('strong','',new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(latest.day+'T00:00:00Z')).replace(/\s*г\.$/u,'')),node('span','',coverage(latest)+(currentTime&&(!preliminaryTime||preliminaryTime===currentTime)?' · '+currentTime:'')));
     const metrics=node('div','patient-finance-metrics');
-    for(const [label,key,kind] of [['Оборот по планам','totalKopecks','turnover'],['Средний чек','averageKopecks','average']]){
-      const metric=node('section','patient-finance-metric patient-finance-'+kind);
-      metric.append(node('span','',label),node('strong','',currency(latest[key])));metrics.append(metric);
-    }
+    const turnover=node('section','patient-finance-metric patient-finance-turnover');
+    const plan=node('div','patient-finance-split'),final=node('div','patient-finance-split');
+    plan.append(node('span','','План:'),node('strong','',currency(latest.preliminaryTotalKopecks)));
+    final.append(node('span','','Итого:'),node('strong','',currency(latest.totalKopecks)));
+    if(preliminaryTime&&preliminaryTime!==currentTime){plan.title='Снимок в '+preliminaryTime;final.title='Снимок в '+currentTime;}
+    turnover.append(node('span','patient-finance-heading','Оборот'),plan,final);
+    const average=node('section','patient-finance-metric patient-finance-average');
+    const planAverage=node('div','patient-finance-split'),finalAverage=node('div','patient-finance-split');
+    planAverage.append(node('span','','План:'),node('strong','',currency(latest.preliminaryAverageKopecks)));
+    finalAverage.append(node('span','','Итого:'),node('strong','',currency(latest.averageKopecks)));
+    average.append(node('span','patient-finance-heading','Средний чек'),planAverage,finalAverage);metrics.append(turnover,average);
     card.append(current,metrics);
+    const series=node('div','patient-finance-periods patient-finance-series');series.setAttribute('aria-label','Данные графиков');
+    for(const [key,label] of [['plan','План'],['final','Итого']]){
+      const button=node('button','patient-clinical-segment',label);button.type='button';button.setAttribute('aria-pressed',String(key===financeSeries));
+      button.onclick=()=>{financeSeries=key;financeSeriesChosen=true;try{window.localStorage?.setItem(financeSeriesPreference,key);}catch(_){}renderPatients();};series.append(button);
+    }
     const periods=node('div','patient-finance-periods');periods.setAttribute('aria-label','Период истории');
     for(const n of [7,30,90]){
       const button=node('button','patient-clinical-segment',n+' дней');button.type='button';button.setAttribute('aria-pressed',String(n===historyPeriod));
       button.onclick=()=>{historyPeriod=n;renderPatients();};periods.append(button);
     }
-    card.append(periods,chartLine(points,'totalKopecks','Оборот по дням','#20a99c'),chartLine(points,'averageKopecks','Средний чек по дням','#8370cc'));
+    const totalField=financeSeries==='plan'?'preliminaryTotalKopecks':'totalKopecks',averageField=financeSeries==='plan'?'preliminaryAverageKopecks':'averageKopecks';
+    card.append(series,periods,chartLine(points,totalField,'Оборот по дням','#20a99c'),chartLine(points,averageField,'Средний чек по дням','#8370cc'));
     const rows=node('div','patient-finance-days');
     for(const day of points.slice().reverse()){
       const line=node('div','patient-finance-day-row');
-      const detail=node('div');detail.append(node('strong','',dateText(day.day)),node('small','',day.plans+' из '+day.patients+' планов'));
-      const figures=node('div');figures.append(node('strong','',currency(day.totalKopecks)),node('small','','Средний: '+currency(day.averageKopecks)));
+      const detail=node('div');detail.append(node('strong','',dateText(day.day)),node('small','',coverage(day)));
+      const figures=node('div');figures.append(node('small','','План: '+currency(day.preliminaryTotalKopecks)),node('strong','','Итого: '+currency(day.totalKopecks)),node('small','', (financeSeries==='plan'?'Средний план: ':'Средний итог: ')+currency(day[averageField])));
       line.append(detail,figures);rows.append(line);
     }
     card.append(rows);return card;

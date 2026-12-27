@@ -287,7 +287,7 @@ export function verifyMedicalDocument({bytes,file,kind,patient,patients,matcher,
     if(!['plan','final'].includes(kind))return null;
     let summary;try{summary=readPlanClinicalSummary(bytes,{allowReversed:true});}catch{return null;}
     if(summary.admission!==admission||!owner(summary.patient,patient,patients,matcher,folder))return null;
-    return {blocks,date:summary.admission,doctor:treatingDoctor(blocks,kind),extension,dateKind:'admission',...(kind==='final'?{totalKopecks:readPlanTotalKopecks(bytes)}:{})};
+    return {blocks,date:summary.admission,doctor:treatingDoctor(blocks,kind),extension,dateKind:'admission',totalKopecks:readPlanTotalKopecks(bytes,{preliminary:kind==='plan'})};
   }
   if(['plan','final'].includes(kind))return null;
   const names=namesFrom(entries(blocks));
@@ -442,7 +442,7 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
       const results=[],failed=new Set();
       for(let i=0;i<files.length;i+=3){
         const group=await Promise.all(files.slice(i,i+3).map(async f=>{
-          const existing=old.find(x=>x.file.kind===f.kind&&sameFile(x.file,f)&&(f.kind!=='final'||Object.hasOwn(x.doc,'totalKopecks')));
+          const existing=old.find(x=>x.file.kind===f.kind&&sameFile(x.file,f)&&(!['plan','final'].includes(f.kind)||Object.hasOwn(x.doc,'totalKopecks')));
           if(existing)return existing;
           try{return await inspect(resolved,f);}catch{failed.add(f.path);return null;}
         }));
@@ -455,20 +455,23 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
         return {type,label,documents,status:documents.length?'available':files.some(f=>f.kind===type&&failed.has(f.path))?'unavailable':unverified?'unverified':'missing'};
       });
       const syncedAt=now(),view={status:'ready',types,doctor:null,syncedAt:new Date(syncedAt).toISOString()};
-      // A newer/unordered unverified final file may supersede a verified one.
-      // Do not turn a partial scan into an apparently complete financial total.
-      const verifiedFinals=results.filter(item=>item.metadata.type==='final');
-      const financialAmbiguous=files.some(file=>file.kind==='final'&&!verifiedFinals.some(item=>item.file.path===file.path)&&
-        !verifiedFinals.some(item=>{
-          for(const field of ['created','modified']){
-            const a=Date.parse(file[field]),b=Date.parse(item.file[field]);
-            if(!Number.isFinite(a)||!Number.isFinite(b))return false;
-            if(a!==b)return a<b;
-          }
-          return false;
-        }));
+      // Assess both plan kinds independently. A newer or unordered unverified
+      // workbook of the same kind may supersede an older verified amount.
+      const ambiguous=kind=>{
+        const verified=results.filter(item=>item.metadata.type===kind);
+        return files.some(file=>file.kind===kind&&!verified.some(item=>item.file.path===file.path)&&
+          !verified.some(item=>{
+            for(const field of ['created','modified']){
+              const a=Date.parse(file[field]),b=Date.parse(item.file[field]);
+              if(!Number.isFinite(a)||!Number.isFinite(b))return false;
+              if(a!==b)return a<b;
+            }
+            return false;
+          }));
+      };
+      const financialAmbiguous=ambiguous('final'),preliminaryAmbiguous=ambiguous('plan');
       // Never retain an oversized snapshot in the bounded process cache.
-      await publish(key,{view,results,financialAmbiguous,identity:ctx.identity,signature:ctx.signature,folder:resolved.folder.path,expires:syncedAt+maxAge,refreshAt:syncedAt+(failed.size?Math.min(interval,30000):interval),syncedAt});
+      await publish(key,{view,results,financialAmbiguous,preliminaryAmbiguous,identity:ctx.identity,signature:ctx.signature,folder:resolved.folder.path,expires:syncedAt+maxAge,refreshAt:syncedAt+(failed.size?Math.min(interval,30000):interval),syncedAt});
       return view;
     })().finally(()=>pending.delete(key));
     pending.set(key,{signature:ctx.signature,task});return task;
@@ -543,16 +546,19 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     const physician={doctor:displayPhysician(patient.registryDoctor),...await physicianStore?.read(patient)};
     const view={...roundView(saved,access),doctor:physician.doctor??null,doctorEditable:false};
     const documents=saved.results.map(x=>({...x.metadata,blocks:x.doc.blocks,doctor:x.doc.doctor,syncedAt:view.syncedAt}));
-    // Do not count duplicate versions or conflicting final plans. Use the
-    // latest verifiable creation and modification times, with exact consensus.
-    let finals=saved.results.filter(x=>x.metadata.type==='final');
-    for(const key of ['created','modified']){
-      const stamps=finals.map(x=>Date.parse(x.file[key]));
-      if(stamps.length&&stamps.every(Number.isFinite)){const latest=Math.max(...stamps);finals=finals.filter((_,i)=>stamps[i]===latest);}
-    }
-    const totals=finals.map(x=>x.doc.totalKopecks);
-    const totalKopecks=saved.financialAmbiguous===false&&totals.length&&Number.isSafeInteger(totals[0])&&totals.every(x=>x===totals[0])?totals[0]:null;
-    return {view,documents,totalKopecks,syncedAt:saved.syncedAt,fresh:saved.refreshAt>now()};
+    // Never use one plan kind as a substitute for the other. In each series,
+    // take only the latest unambiguous verified version for this stay.
+    const latestTotal=(kind,ambiguous)=>{
+      if(ambiguous!==false)return null;
+      let plans=saved.results.filter(x=>x.metadata.type===kind);
+      for(const key of ['created','modified']){
+        const stamps=plans.map(x=>Date.parse(x.file[key]));
+        if(stamps.length&&stamps.every(Number.isFinite)){const latest=Math.max(...stamps);plans=plans.filter((_,i)=>stamps[i]===latest);}
+      }
+      const totals=plans.map(x=>x.doc.totalKopecks);
+      return totals.length&&Number.isSafeInteger(totals[0])&&totals.every(x=>x===totals[0])?totals[0]:null;
+    };
+    return {view,documents,totalKopecks:latestTotal('final',saved.financialAmbiguous),preliminaryTotalKopecks:latestTotal('plan',saved.preliminaryAmbiguous),syncedAt:saved.syncedAt,fresh:saved.refreshAt>now()};
   }
   async function savePhysician(patientId,value,access){
     if(!physicianStore)return {ok:false,status:503,message:'Сохранение врача временно недоступно.'};

@@ -314,7 +314,7 @@ export function readPlanClinicalSummary(bytes,{allowReversed=false}={}){
 
 // Financial snapshots use only an explicitly labelled workbook grand total.
 // Cached Excel values are read, never evaluated or reconstructed from prices.
-export function readPlanTotalKopecks(bytes){
+export function readPlanTotalKopecks(bytes,{preliminary=false}={}){
   try{
     const plan=inspect(bytes,{allowReversed:true,allowPlaceholder:true});
     if(plan.sheetState&&plan.sheetState!=='visible')return null;
@@ -333,6 +333,7 @@ export function readPlanTotalKopecks(bytes){
     const bare=/^итого(?:\s*\(руб\.?\))?$/iu;
     const explicit=/^(?:итого|всего)(?:\s+(?:к оплате|по плану|за весь период|за период пребывания|стоимость услуг|сумма))?(?:\s*(?:\(руб\.?\)|руб\.?|₽))?$/iu;
     const overall=/^(?:общая|итоговая|полная)\s+(?:стоимость|сумма)(?:\s+(?:лечения|плана|услуг|к оплате|за весь период))?(?:\s*\(руб\.?\))?$/iu;
+    const preliminaryTotal=/^(?:предварительная|плановая|планируемая)\s+(?:стоимость|сумма)(?:\s+(?:лечения|плана|услуг|к оплате|за весь период))?(?:\s*\(руб\.?\))?$/iu;
     const headers=entries.filter(e=>/^(?:программы и услуги|наименование услуг|наименование программы и услуги)$/iu.test(e.text));
     const footer=[];
     for(const head of headers){
@@ -341,7 +342,7 @@ export function readPlanTotalKopecks(bytes){
       const total=totals[0],end=right(total);
       const nextHeader=headers.filter(e=>e.a.row>head.a.row).sort((a,b)=>a.a.row-b.a.row)[0]?.a.row??Infinity;
       for(const label of entries){
-        if(label.a.row<=head.a.row||label.a.row>=nextHeader||right(label)>=end||list(label.cell,'f').length||!(explicit.test(label.text)||overall.test(label.text)))continue;
+        if(label.a.row<=head.a.row||label.a.row>=nextHeader||right(label)>=end||list(label.cell,'f').length||!(explicit.test(label.text)||overall.test(label.text)||(preliminary&&preliminaryTotal.test(label.text))))continue;
         const amounts=entries.filter(e=>e.a.row===label.a.row&&e.a.column>=total.a.column&&e.a.column<=end&&e.a.column>right(label));
         // A missing/uncomputed total is not an amount of zero.
         const nonempty=amounts.filter(e=>value(e.cell).trim()||list(e.cell,'f').length);

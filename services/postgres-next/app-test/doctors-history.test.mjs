@@ -4,7 +4,7 @@ import {once} from 'node:events';
 import AdmZip from 'adm-zip';
 import express from 'express';
 import {readPlanTotalKopecks} from '../app/doctors-xlsx.mjs';
-import {archivedPatient,dailyPlanPoint,chooseDailyPlanPoint,historyDay,snapshotPatient,createDoctorsHistory} from '../app/doctors-history.mjs';
+import {archivedPatient,dailyPlanPoint,dailyPreliminaryPoint,chooseDailyPlanPoint,historyDay,snapshotPatient,createDoctorsHistory} from '../app/doctors-history.mjs';
 import {createDoctorsRouter} from '../app/doctors-router.mjs';
 
 const NS='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -101,4 +101,37 @@ test('financial snapshot is drawn from already verified document cache, not a se
  assert.equal(snapshot.documents.length,1);
  assert.equal(snapshot.documents[0].originalUrl,undefined);
  assert.equal((await docs.snapshotVerified(patient,[patient,{...patient,id:'b'.repeat(43)}])),null,'name collision blocks the snapshot');
+});
+
+
+test('preliminary and final plans are distinct financial series; missing amounts are not zero',()=>{
+ const rows=[{preliminaryTotalKopecks:12000,totalKopecks:null},{preliminaryTotalKopecks:24000,totalKopecks:28000},{preliminaryTotalKopecks:null,totalKopecks:30000},{hidden:true,preliminaryTotalKopecks:99999,totalKopecks:99999}];
+ assert.deepEqual(dailyPreliminaryPoint(rows),{preliminaryPatients:3,preliminaryPlans:2,preliminaryTotalKopecks:36000,preliminaryAverageKopecks:18000});
+ assert.deepEqual(dailyPlanPoint(rows),{patients:3,plans:2,totalKopecks:58000,averageKopecks:29000});
+ assert.deepEqual(dailyPreliminaryPoint([{preliminaryTotalKopecks:null}]),{preliminaryPatients:1,preliminaryPlans:0,preliminaryTotalKopecks:null,preliminaryAverageKopecks:null});
+ const prev={day:'2032-01-15',patients:2,plans:2,totalKopecks:90000,averageKopecks:45000,observedAt:'earlier'};
+ const next={...prev,patients:3,plans:1,totalKopecks:10000,observedAt:'later',preliminaryPatients:3,preliminaryPlans:3,preliminaryTotalKopecks:120000,preliminaryAverageKopecks:40000,preliminaryObservedAt:'later'};
+ const merged=chooseDailyPlanPoint(prev,next);
+ assert.equal(merged.totalKopecks,90000);assert.equal(merged.patients,2);assert.equal(merged.preliminaryTotalKopecks,120000);assert.equal(merged.preliminaryPatients,3);assert.equal(merged.preliminaryAverageKopecks,40000);
+ const partial={...next,preliminaryPlans:0,preliminaryTotalKopecks:null,preliminaryAverageKopecks:null,plans:3,totalKopecks:130000};
+ const final=chooseDailyPlanPoint(merged,partial);
+ assert.equal(final.totalKopecks,130000);assert.equal(final.preliminaryTotalKopecks,120000);
+});
+test('actual verified preliminary file gives plan amount even without a final file; equivalent latest totals never mix',async()=>{
+ const {createDoctorsDocuments}=await import('../app/doctors-documents.mjs');
+ const {createHash}=await import('node:crypto');
+ const id='a'.repeat(43),name='Тестов Пациент',folder='disk:/'+name,at=Date.parse('2032-01-15T12:00:00Z');
+ const patient={id,childName:name,episode:'2032-01-01',registry:true,registryDischarge:'2032-01-15'};
+ const planPath=folder+'/План обследования.xlsx',finalPath=folder+'/Итоговый план.xlsx';
+ const plan=book(footer('Предварительная стоимость','<c r="F10"><v>35000.50</v></c>'));
+ assert.equal(readPlanTotalKopecks(plan),null);assert.equal(readPlanTotalKopecks(plan,{preliminary:true}),3500050);
+ const final=book(footer('Итого','<c r="F10"><v>45000</v></c>'));
+ const files=new Map([[planPath,plan]]);let count=0,time=at;
+ const stat=p=>({path:p,name:p.split('/').at(-1),type:'file',sha256:createHash('sha256').update(files.get(p)).digest('hex'),created:'2032-01-14T12:00:00Z',modified:'2032-01-14T12:00:00Z'});
+ const disk={list:async p=>{count++;return p==='disk:/'?[{type:'dir',name,path:folder}]:[...files.keys()].map(stat);},stat:async p=>{count++;return stat(p);},download:async p=>{count++;return files.get(p);}};
+ const docs=createDoctorsDocuments({env:{DOCTORS_DISK_ROOT:'disk:/',NEXT_SESSION_SECRET:'synthetic'},disk,listPatients:async()=>[patient],now:()=>time});
+ await docs.refreshAll();let before=count,point=await docs.snapshotVerified(patient,[patient]);
+ assert.equal(count,before);assert.equal(point.preliminaryTotalKopecks,3500050);assert.equal(point.totalKopecks,null);
+ files.set(finalPath,final);time+=300001;await docs.refreshAll();before=count;point=await docs.snapshotVerified(patient,[patient]);
+ assert.equal(count,before);assert.equal(point.preliminaryTotalKopecks,3500050);assert.equal(point.totalKopecks,4500000);
 });

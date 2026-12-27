@@ -24,14 +24,29 @@ export function dailyPlanPoint(rows){
   return {patients:current.length,plans:known.length,totalKopecks:known.length||!current.length?sum:null,averageKopecks:known.length?Math.round(sum/known.length):null};
 }
 
-// Preserve a useful observed point when the next document refresh is incomplete.
-// A newer complete observation (including a genuinely empty ward) replaces it.
+// A preliminary plan is a separate observation, never substitute it for an
+// unavailable final total or add the two. Both can exist for one patient.
+export function dailyPreliminaryPoint(rows){
+  const current=rows.filter(row=>!row.hidden);
+  const known=current.filter(row=>money(row.preliminaryTotalKopecks));
+  const sum=known.reduce((n,row)=>n+row.preliminaryTotalKopecks,0);
+  return {preliminaryPatients:current.length,preliminaryPlans:known.length,preliminaryTotalKopecks:known.length||!current.length?sum:null,preliminaryAverageKopecks:known.length?Math.round(sum/known.length):null};
+}
+
+// Choose each series independently: a partial final-plan scan must not erase
+// a complete financial observation, nor block newly observed preliminary sums.
+function keepPrevious(previous,current,plans,patients){
+  if(current[plans]===current[patients])return false;
+  if(previous[plans]===previous[patients]&&Number.isInteger(previous[plans]))return true;
+  return previous[plans]>0&&current[plans]===0;
+}
 export function chooseDailyPlanPoint(previous,current){
   if(!previous||previous.day!==current.day)return current;
-  if(current.plans===current.patients)return current;
-  if(previous.plans===previous.patients)return previous;
-  if(previous.plans>0&&current.plans===0)return previous;
-  return current;
+  const final=keepPrevious(previous,current,'plans','patients')?previous:current;
+  if(!Object.hasOwn(previous,'preliminaryPlans')&&!Object.hasOwn(current,'preliminaryPlans'))return final;
+  const preliminary=!Object.hasOwn(current,'preliminaryPlans')||keepPrevious(previous,current,'preliminaryPlans','preliminaryPatients')?previous:current;
+  return {...final,preliminaryPatients:preliminary.preliminaryPatients,preliminaryPlans:preliminary.preliminaryPlans,
+    preliminaryTotalKopecks:preliminary.preliminaryTotalKopecks,preliminaryAverageKopecks:preliminary.preliminaryAverageKopecks,preliminaryObservedAt:preliminary.preliminaryObservedAt};
 }
 
 export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.now,rosterVersion=()=>String(now())}){
@@ -93,7 +108,7 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
         }
         let doctor=snapshot?.view?.doctor??displayPhysician(byId.get(row.id).registryDoctor);
         if(!row.hidden&&!snapshot&&documents?.snapshotPhysician)try{doctor=await documents.snapshotPhysician(byId.get(row.id));}catch{/* roster value remains */}
-        batch.push({id:row.id,hidden:row.hidden===true,card:{...snapshotPatient(row),doctor},docs:snapshot?{view:snapshot.view,documents:snapshot.documents,syncedAt:snapshot.syncedAt}:null,totalKopecks:snapshot?.fresh===false?null:snapshot?.totalKopecks??null,lastKnownTotalKopecks:snapshot?.totalKopecks??null});
+        batch.push({id:row.id,hidden:row.hidden===true,card:{...snapshotPatient(row),doctor},docs:snapshot?{view:snapshot.view,documents:snapshot.documents,syncedAt:snapshot.syncedAt}:null,totalKopecks:snapshot?.fresh===false?null:snapshot?.totalKopecks??null,lastKnownTotalKopecks:snapshot?.totalKopecks??null,preliminaryTotalKopecks:snapshot?.fresh===false?null:snapshot?.preliminaryTotalKopecks??null,lastKnownPreliminaryTotalKopecks:snapshot?.preliminaryTotalKopecks??null});
       }
       if(rosterVersion()!==version)return false;
       await prepare();
@@ -127,7 +142,8 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
             }
           }
           const totalKopecks=money(entry.lastKnownTotalKopecks)?entry.lastKnownTotalKopecks:sameIdentity&&money(prior?.totalKopecks)?prior.totalKopecks:null;
-          const payload=seal(entry.id,{card:entry.card,hasDocs:Boolean(docPayload),docFingerprint,totalKopecks});
+          const preliminaryTotalKopecks=money(entry.lastKnownPreliminaryTotalKopecks)?entry.lastKnownPreliminaryTotalKopecks:sameIdentity&&money(prior?.preliminaryTotalKopecks)?prior.preliminaryTotalKopecks:null;
+          const payload=seal(entry.id,{card:entry.card,hasDocs:Boolean(docPayload),docFingerprint,totalKopecks,preliminaryTotalKopecks});
           await tx`INSERT INTO doctor_patient_history(scope,patient_id,captured_at,missing_count,suppressed,card_payload,document_payload,discharge_day_key)
             VALUES(${scope},${entry.id},${capturedAt},0,false,${payload},${docPayload},${dayKey(entry.card.discharge)})
             ON CONFLICT(scope,patient_id) DO UPDATE SET captured_at=EXCLUDED.captured_at,missing_count=0,suppressed=false,card_payload=EXCLUDED.card_payload,document_payload=EXCLUDED.document_payload,discharge_day_key=EXCLUDED.discharge_day_key`;
@@ -143,9 +159,10 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
           AND NOT(h.patient_id=ANY(${ids}::text[])) AND NOT EXISTS(SELECT 1 FROM doctor_hidden_patients d WHERE d.patient_id=h.patient_id)`;
         const dischargeRows=departed.flatMap(row=>{
           const payload=open(row.patient_id,row.card_payload);
-          return payload?.card?.discharge===day&&archivedPatient({...payload,missingCount:row.missing_count,suppressed:row.suppressed},day)?[{totalKopecks:payload.totalKopecks??null}]:[];
+          return payload?.card?.discharge===day&&archivedPatient({...payload,missingCount:row.missing_count,suppressed:row.suppressed},day)?[{totalKopecks:payload.totalKopecks??null,preliminaryTotalKopecks:payload.preliminaryTotalKopecks??null}]:[];
         });
-        const point={day,observedAt:new Date(capturedAt).toISOString(),...dailyPlanPoint([...batch,...dischargeRows]),dischargedToday:dischargeRows.length};
+        const observedAt=new Date(capturedAt).toISOString(),allRows=[...batch,...dischargeRows];
+        const point={day,observedAt,...dailyPlanPoint(allRows),...dailyPreliminaryPoint(allRows),preliminaryObservedAt:observedAt,dischargedToday:dischargeRows.length};
         const [[todayRow]]=await tx`SELECT payload FROM doctor_daily_plan_history WHERE scope=${scope} AND day=${day}::date`;
         const best=chooseDailyPlanPoint(open('day:'+day,todayRow?.payload),point);
         await tx`INSERT INTO doctor_daily_plan_history(scope,day,observed_at,roster_version,payload)

@@ -63,7 +63,7 @@ export function decodeGreenwood(text, configuredColumn='') {
 
 export function createGreenwoodSource(env, request=fetch, now=Date.now) {
   const id=env.DOCTORS_GREENWOOD_SHEET_ID;
-  let latest=null,expires=0,reading,stale=false,lastComplete=null,lastSuccessAt=null;
+  let latest=null,expires=0,reading,stale=false,lastComplete=null,lastSuccessAt=null,beforeRemoval=null;
   const refresh=async()=>{
     if(!/^[\w-]+$/.test(id))throw new Error('Invalid Greenwood ID');
     const column=dischargeColumn(env.DOCTORS_GREENWOOD_DISCHARGE_COLUMN);
@@ -75,10 +75,16 @@ export function createGreenwoodSource(env, request=fetch, now=Date.now) {
     if(!response.ok)throw new Error('Greenwood unavailable');
     const body=await response.text();
     if(body.length>1024*1024)throw new Error('Oversized Greenwood response');
-    latest=decodeGreenwood(body,column);
+    const next=decodeGreenwood(body,column);
+    const nextKeys=new Set(next.map(row=>row.key));
+    // Capture the previous verified roster before replacing it and pruning its document cache.
+    if(latest&&!stale&&beforeRemoval&&latest.some(row=>!nextKeys.has(row.key))){
+      try{await beforeRemoval();}catch{console.warn('MEDSI_PATIENT_HISTORY_BEFORE_REMOVAL_UNAVAILABLE');}
+    }
+    latest=next;
     lastComplete=new Date().toISOString();lastSuccessAt=now();
   };
-  return {configured:Boolean(id),diagnostics:()=>({lastComplete,stale,counters:{patients:latest?.length||0,withAdmission:latest?.filter(r=>r.episode).length||0,withDischarge:latest?.filter(r=>r.discharge).length||0}}),async read({fresh=false,refresh:force=false,requireHealthy=false,cacheOnly=false}={}){
+  return {configured:Boolean(id),onBeforeRemoval(handler){beforeRemoval=typeof handler==='function'?handler:null;},diagnostics:()=>({lastComplete,stale,counters:{patients:latest?.length||0,withAdmission:latest?.filter(r=>r.episode).length||0,withDischarge:latest?.filter(r=>r.discharge).length||0}}),async read({fresh=false,refresh:force=false,requireHealthy=false,cacheOnly=false}={}){
     if(!id)return [];
     if(cacheOnly){
       if(!latest||stale||lastSuccessAt===null||now()-lastSuccessAt>900000)throw new Error('Greenwood unavailable');

@@ -537,9 +537,9 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     const manual=await physicianStore?.read(patient);
     return manual?.doctor??displayPhysician(patient.registryDoctor);
   }
-  async function snapshotVerified(patient,patients){
+  async function snapshotVerified(patient,patients,{lastKnown=false}={}){
     const access={patient,patients},saved=cache.get(patient.id);
-    if(!readable(saved,access)||saved.view.status!=='ready'||saved.refreshAt<=now())return null;
+    if(!readable(saved,access)||saved.view.status!=='ready'||(!lastKnown&&saved.refreshAt<=now()))return null;
     const physician={doctor:displayPhysician(patient.registryDoctor),...await physicianStore?.read(patient)};
     const view={...roundView(saved,access),doctor:physician.doctor??null,doctorEditable:false};
     const documents=saved.results.map(x=>({...x.metadata,blocks:x.doc.blocks,doctor:x.doc.doctor,syncedAt:view.syncedAt}));
@@ -552,7 +552,7 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     }
     const totals=finals.map(x=>x.doc.totalKopecks);
     const totalKopecks=saved.financialAmbiguous===false&&totals.length&&Number.isSafeInteger(totals[0])&&totals.every(x=>x===totals[0])?totals[0]:null;
-    return {view,documents,totalKopecks,syncedAt:saved.syncedAt};
+    return {view,documents,totalKopecks,syncedAt:saved.syncedAt,fresh:saved.refreshAt>now()};
   }
   async function savePhysician(patientId,value,access){
     if(!physicianStore)return {ok:false,status:503,message:'Сохранение врача временно недоступно.'};

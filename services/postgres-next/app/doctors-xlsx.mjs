@@ -312,6 +312,57 @@ export function readPlanClinicalSummary(bytes,{allowReversed=false}={}){
   return {admission,discharge,patient,eegPlanned,neuroPlanned,roundPlanned,...(dischargePlaceholder?{dischargePlaceholder:true}:{})};
 }
 
+// Financial snapshots use only an explicitly labelled workbook grand total.
+// Cached Excel values are read, never evaluated or reconstructed from prices.
+export function readPlanTotalKopecks(bytes){
+  try{
+    const plan=inspect(bytes,{allowReversed:true,allowPlaceholder:true});
+    if(plan.sheetState&&plan.sheetState!=='visible')return null;
+    const strings=plan.zip.getEntry('xl/sharedStrings.xml')?list(readXml(plan.zip,'xl/sharedStrings.xml'),'si').map(cellText):[];
+    const cells=list(plan.document,'c');
+    const value=cell=>{
+      const raw=list(cell,'v')[0]?.textContent||'';
+      return cell.getAttribute('t')==='inlineStr'?cellText(cell):cell.getAttribute('t')==='s'?strings[Number(raw)]||'':raw;
+    };
+    const hiddenRows=new Set(list(plan.document,'row').filter(r=>['1','true'].includes(r.getAttribute('hidden'))).map(r=>Number(r.getAttribute('r'))));
+    const hiddenCols=list(plan.document,'col').filter(c=>['1','true'].includes(c.getAttribute('hidden'))).map(c=>[+c.getAttribute('min'),+c.getAttribute('max')]);
+    const visible=a=>a&&!hiddenRows.has(a.row)&&!hiddenCols.some(([min,max])=>a.column>=min&&a.column<=max);
+    const entries=cells.map(cell=>({cell,a:cellAddress(cell.getAttribute('r')),text:labelText(value(cell))})).filter(e=>visible(e.a));
+    const merges=list(plan.document,'mergeCell').map(node=>node.getAttribute('ref').split(':').map(cellAddress)).filter(([a,b])=>a&&b);
+    const right=e=>merges.find(([a,b])=>a.row===e.a.row&&a.column===e.a.column&&b.row===a.row)?.[1].column??e.a.column;
+    const bare=/^итого(?:\s*\(руб\.?\))?$/iu;
+    const explicit=/^(?:итого|всего)(?:\s+(?:к оплате|по плану|за весь период|за период пребывания|стоимость услуг|сумма))?(?:\s*(?:\(руб\.?\)|руб\.?|₽))?$/iu;
+    const overall=/^(?:общая|итоговая|полная)\s+(?:стоимость|сумма)(?:\s+(?:лечения|плана|услуг|к оплате|за весь период))?(?:\s*\(руб\.?\))?$/iu;
+    const headers=entries.filter(e=>/^(?:программы и услуги|наименование услуг|наименование программы и услуги)$/iu.test(e.text));
+    const footer=[];
+    for(const head of headers){
+      const totals=entries.filter(e=>e.a.row===head.a.row&&e.a.column>head.a.column&&bare.test(e.text));
+      if(totals.length!==1)continue;
+      const total=totals[0],end=right(total);
+      const nextHeader=headers.filter(e=>e.a.row>head.a.row).sort((a,b)=>a.a.row-b.a.row)[0]?.a.row??Infinity;
+      for(const label of entries){
+        if(label.a.row<=head.a.row||label.a.row>=nextHeader||right(label)>=end||list(label.cell,'f').length||!(explicit.test(label.text)||overall.test(label.text)))continue;
+        const amounts=entries.filter(e=>e.a.row===label.a.row&&e.a.column>=total.a.column&&e.a.column<=end&&e.a.column>right(label));
+        // A missing/uncomputed total is not an amount of zero.
+        const nonempty=amounts.filter(e=>value(e.cell).trim()||list(e.cell,'f').length);
+        const candidate=nonempty.length===1?nonempty[0]:null;
+        let amount=null;
+        if(candidate&&!['e','b','d'].includes(candidate.cell.getAttribute('t'))){
+          const raw=value(candidate.cell).trim().replace(/\s*(?:₽|руб\.?|р\.?)$/iu,'').trim();
+          if(/^(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)(?:[.,]\d{1,2})?$/u.test(raw)){
+            const [rub,cents='']=raw.replace(/[ \u00a0\u202f]/gu,'').replace(',','.').split('.');
+            const kopecks=Number(rub)*100+Number(cents.padEnd(2,'0'));
+            if(Number.isSafeInteger(kopecks)&&kopecks>=0&&kopecks<=100_000_000_000)amount=kopecks;
+          }
+        }
+        footer.push({amount,priority:bare.test(label.text)||/^всего$/iu.test(label.text)?0:1});
+      }
+    }
+    const strong=footer.filter(x=>x.priority===1),eligible=strong.length?strong:footer;
+    return eligible.length===1?eligible[0].amount:null;
+  }catch{return null;}
+}
+
 // Only the identified physician field in the same verified plan sheet is
 // writable. Never infer a physician from service rows, signatures or notes.
 export function normalizePlanPhysician(value){

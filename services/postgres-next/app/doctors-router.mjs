@@ -153,6 +153,8 @@ export function createDoctorsRouter(services, env) {
         const auth=worker||preview;
         if(!isSpecialist(auth?.role)||auth.preview)return fail(res,401,'Войдите в панель сотрудника.');
         req.staffRole=auth.role;req.staffPreview=Boolean(preview);
+        req.canReadPatientHistory=Boolean(worker&&!auth.preview&&['doctor','psychologist','administrator'].includes(auth.role));
+        req.canReadPlanHistory=Boolean(worker&&!auth.preview&&auth.teamProfile==='director'&&auth.role==='doctor');
         // Legacy doctor cookies may use the historical shared educator login.
         // Consultation details require an explicitly verified specialist or administrator role.
         req.canReadPsychologyCounts=['doctor','psychologist','administrator'].includes(auth.role);
@@ -176,6 +178,8 @@ export function createDoctorsRouter(services, env) {
   router.post('/calendar/shift',(req,res)=>calendarRun(req.staffRole,'shift-save')(req,res));
   router.get('/diagnostics',run(()=>({ok:true,sync:services.doctorsPlans?.diagnostics()||null})));
   router.get('/patients',run(async(req)=>({ok:true,
+    archiveAvailable:req.canReadPatientHistory===true&&services.doctorsHistory?.enabled===true,
+    analyticsAvailable:req.canReadPlanHistory===true&&services.doctorsHistory?.enabled===true,
     patients:(await roster.list({refresh:req.query.refresh==='1',includeHidden:req.query.includeHidden==='1',includeSyncDiagnostics:req.staffRole==='administrator',includeWalkPermissions:req.canReadPsychologyCounts===true})).map(patient=>{
       const {eegPlanned,eegCompleted,neuroPlanned,neuroCompleted,walkAllowed,psychologySessions,psychologists,psychologyStatus,registryName,...base}=patient;
       const {syncIssue,diskWriteStatus,...visible}=base;
@@ -194,6 +198,27 @@ export function createDoctorsRouter(services, env) {
       return req.canReadPsychologyCounts===true&&Array.isArray(psychologySessions)?{...row,psychologySessions,...(psychologyStatus?{psychologyStatus}:{})}:row;
     })
   })));
+  router.get('/patient-history',run(async(req,res)=>{
+    if(!req.canReadPatientHistory)return fail(res,403,'Недостаточно прав.');
+    if(!services.doctorsHistory?.enabled)return fail(res,503,'Архив временно недоступен.');
+    return {ok:true,patients:await services.doctorsHistory.archive({clinical:req.canReadPatientDocuments===true})};
+  }));
+  router.get('/plan-history',run(async(req,res)=>{
+    if(!req.canReadPlanHistory)return fail(res,403,'Недостаточно прав.');
+    if(!services.doctorsHistory?.enabled)return fail(res,503,'Аналитика временно недоступна.');
+    return {ok:true,days:await services.doctorsHistory.analytics()};
+  }));
+  const historyDocument=async(req,res,read)=>{
+    if(!req.canReadPatientHistory||!req.canReadPatientDocuments)return fail(res,403,'Недостаточно прав.');
+    if(!services.doctorsHistory?.enabled)return fail(res,503,'Архив временно недоступен.');
+    const {patientId,documentId}=req.query;
+    if(typeof patientId!=='string'||! /^[A-Za-z0-9_-]{43}$/.test(patientId)||read&&(typeof documentId!=='string'||! /^[A-Za-z0-9_-]{43}$/.test(documentId)))return fail(res,400,'Некорректный архивный документ.');
+    const snapshot=read?await services.doctorsHistory.document(patientId,documentId):await services.doctorsHistory.inventory(patientId);
+    if(!snapshot)return fail(res,404,'Снимок документа недоступен.');
+    return read?{ok:true,document:snapshot}:{ok:true,...snapshot,doctorEditable:false};
+  };
+  router.get('/history-documents',run((req,res)=>historyDocument(req,res,false)));
+  router.get('/history-document',run((req,res)=>historyDocument(req,res,true)));
   const documentAccess=async(req,res,read)=>{
     // Never use the historical shared doctor cookie for clinical files.
     if(req.canReadPatientDocuments!==true)return fail(res,403,'Недостаточно прав.');

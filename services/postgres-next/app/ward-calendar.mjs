@@ -76,16 +76,23 @@ const EDUCATOR_WEEK=[
   [['Лиза','morning'],['Таня','midday'],['Инна','evening'],['Влада','evening']],
   [['Инна','morning'],['Лиза','midday'],['Таня','evening'],['Влада','evening']]
 ];
+// Effective-dated Monday schedule: previous dates retain the roster that was
+// in force then, and manually recorded per-date shifts continue to take precedence.
+const EDUCATOR_MONDAY_FROM='2026-12-28';
+const EDUCATOR_MONDAY=[['Денис','midday'],['Катя','double'],['Влада','evening']];
+const baselineEducatorShifts=day=>EDUCATOR_WEEK[new Date(day+'T00:00:00Z').getUTCDay()];
 export function defaultEducatorShifts(day){
   if(!calendarDate(day))throw Error('INVALID_SHIFT');
-  return EDUCATOR_WEEK[new Date(day+'T00:00:00Z').getUTCDay()].map(([name,shift])=>({name,shift}));
+  const weekday=new Date(day+'T00:00:00Z').getUTCDay();
+  const schedule=weekday===1&&day>=EDUCATOR_MONDAY_FROM?EDUCATOR_MONDAY:baselineEducatorShifts(day);
+  return schedule.map(([name,shift])=>({name,shift}));
 }
 function resolveShiftRow(day,row){
   const stored=row?JSON.parse(row.names_json):{};
   const names=Object.fromEntries(SHIFT_ROLES.map(role=>[role,Array.isArray(stored[role])?stored[role]:[]]));
   // Existing manually populated days retain their names. New untouched days use the weekly template.
   const override=row?.educator_shifts_json!=null?JSON.parse(row.educator_shifts_json):
-    names.educator.length?names.educator.map(name=>({name,shift:defaultEducatorShifts(day).find(e=>e.name===name)?.shift||''})):null;
+    names.educator.length?names.educator.map(name=>({name,shift:baselineEducatorShifts(day).find(([staff])=>staff===name)?.[1]||''})):null;
   const educatorShifts=override??defaultEducatorShifts(day);
   names.educator=educatorShifts.map(e=>e.name);
   const defaults=defaultStaffShifts(day);

@@ -1300,6 +1300,21 @@ test('educator weekly template uses exact weekdays and independent returned obje
   assert.deepEqual(validateWardShift(input).educatorShifts,input.educatorShifts);
   assert.throws(()=>validateWardShift({...input,educatorShifts:[{name:'Денис',shift:'unknown'}]}),/INVALID_SHIFT/);
 });
+test('Monday educator schedule changes only from 28 December 2026 and repeats without affecting other weekdays',()=>{
+  const past=[{name:'Денис',shift:'double'},{name:'Катя',shift:'double'},{name:'Влада',shift:'midday'}];
+  const revised=[{name:'Денис',shift:'midday'},{name:'Катя',shift:'double'},{name:'Влада',shift:'evening'}];
+  assert.deepEqual(defaultEducatorShifts('2026-12-21'),past);
+  for(const day of ['2026-12-28','2027-01-04','2027-12-27','2099-12-21']){
+    assert.deepEqual(defaultEducatorShifts(day),revised);
+  }
+  for(let offset=1;offset<7;offset++){
+    const old=new Date('2026-12-21T00:00:00Z'),now=new Date('2026-12-28T00:00:00Z');
+    old.setUTCDate(old.getUTCDate()+offset);now.setUTCDate(now.getUTCDate()+offset);
+    assert.deepEqual(defaultEducatorShifts(now.toISOString().slice(0,10)),defaultEducatorShifts(old.toISOString().slice(0,10)));
+  }
+  const roster=defaultEducatorShifts('2026-12-28');roster[0].shift='morning';
+  assert.deepEqual(defaultEducatorShifts('2027-01-04'),revised);
+});
 test('educator shift template stays live on unrelated saves and supports empty date overrides',{
   skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT
 },async t=>{
@@ -1308,6 +1323,7 @@ test('educator shift template stays live on unrelated saves and supports empty d
   const sql=createPostgresSql(pool),calendar=createWardCalendar(sql),day='2099-12-14';
   try{
     const initial=await calendar.getShift(day);
+    assert.deepEqual(initial.educatorShifts,[{name:'Денис',shift:'midday'},{name:'Катя',shift:'double'},{name:'Влада',shift:'evening'}]);
     assert.deepEqual(initial.educatorShifts,defaultEducatorShifts(day));
     const saved=await calendar.saveShift({...initial,names:{...initial.names,nurse:['Synthetic nurse']}},'educator');
     const [[row]]=await sql`SELECT educator_shifts_json FROM ward_staff_shifts WHERE shift_date=${day}`;

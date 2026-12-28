@@ -56,12 +56,24 @@ const PSYCHOLOGIST_OFF=[
   ['Живило Е.В.',[0,6]],
   ['Татаринова Е.А.',[0,1]]
 ];
+// Temporary exclusion is scoped only to shift scheduling. Leave historical
+// rosters, staff directory (also used for vacation events), and the underlying
+// personnel/consultation records intact. No bulk rewrite of stored dates.
+const SHIFT_EXCLUSION_FROM='2026-12-28';
+function excludedFromShift(day,name){
+  if(day<SHIFT_EXCLUSION_FROM)return false;
+  const text=String(name||'').normalize('NFC').toLocaleLowerCase('ru').replace(/ё/gu,'е');
+  const key=text.replace(/[.\s]+/gu,'');
+  const words=text.split(/[\s.,;]+/u).filter(Boolean);
+  return ['азнаурьянц','азнаурьянцнн','нназнаурьянц','азнаурьянцн','назнаурьянц'].includes(key)||
+    (words.includes('азнаурьянц')&&(words.includes('наталья')||words.includes('наталия')));
+}
 const NIGHT_ANCHOR=Date.parse('2026-12-01T00:00:00Z');
 export function defaultStaffShifts(day){
   if(!calendarDate(day))throw Error('INVALID_SHIFT');
   const date=new Date(day+'T00:00:00Z'),weekday=date.getUTCDay();
   const cycle=((Math.round((+date-NIGHT_ANCHOR)/86400000)%4)+4)%4;
-  const working=list=>list.filter(([,off])=>!off.includes(weekday)).map(([name])=>name);
+  const working=list=>list.filter(([name,off])=>!off.includes(weekday)&&!excludedFromShift(day,name)).map(([name])=>name);
   return {doctor:working(DOCTOR_OFF),psychologist:working(PSYCHOLOGIST_OFF),night:[cycle===1||cycle===2?'Аня':'Настя']};
 }
 const staffKey=value=>String(value||'').normalize('NFC').toLocaleLowerCase('ru').replace(/[.\s]+/gu,'');
@@ -93,7 +105,7 @@ function resolveShiftRow(day,row){
   // Existing manually populated days retain their names. New untouched days use the weekly template.
   const override=row?.educator_shifts_json!=null?JSON.parse(row.educator_shifts_json):
     names.educator.length?names.educator.map(name=>({name,shift:baselineEducatorShifts(day).find(([staff])=>staff===name)?.[1]||''})):null;
-  const educatorShifts=override??defaultEducatorShifts(day);
+  const educatorShifts=(override??defaultEducatorShifts(day)).filter(e=>!excludedFromShift(day,e.name));
   names.educator=educatorShifts.map(e=>e.name);
   const defaults=defaultStaffShifts(day);
   // Old rows contained empty placeholders for these roles. Preserve nonempty manual entries;
@@ -101,6 +113,9 @@ function resolveShiftRow(day,row){
   const staffOverrides=row?.staff_overrides_json!=null?JSON.parse(row.staff_overrides_json):
     Object.fromEntries(RECURRING_STAFF_ROLES.filter(role=>names[role].length).map(role=>[role,names[role]]));
   for(const role of RECURRING_STAFF_ROLES)names[role]=Object.hasOwn(staffOverrides,role)?staffOverrides[role]:defaults[role];
+  // Apply the effective exclusion to date overrides too, without mutating
+  // their stored source. Even an old manual roster cannot resurrect the shift.
+  for(const role of SHIFT_ROLES)names[role]=names[role].filter(name=>!excludedFromShift(day,name));
   return {names,educatorShifts,override,staffOverrides};
 }
 export function validateWardShift(input){
@@ -225,6 +240,8 @@ export function createWardCalendar(sql,{groupTherapy}={}){
   async function saveShift(input,actor){
     if(!['educator','doctor','psychologist','administrator'].includes(actor))throw Error('INVALID_SHIFT');
     const {day,names,revision,educatorShifts:provided}=validateWardShift(input);
+    // Stale clients may submit the old schedule while editing someone else.
+    for(const role of SHIFT_ROLES)if(names[role])names[role]=names[role].filter(name=>!excludedFromShift(day,name));
     await Promise.all([prepareShift(),prepare()]);
     return sql.begin({isolation:'serializableReadWrite',idempotent:true},async tx=>{
       const [[old]]=await tx`SELECT names_json,revision,educator_shifts_json,staff_overrides_json FROM ward_staff_shifts WHERE shift_date=${day} FOR UPDATE`;

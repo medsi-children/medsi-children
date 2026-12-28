@@ -490,10 +490,11 @@
         confirmEeg:educator,
         onSnapshot:rows=>wardCalendar?.setPatients(rows),
         onCapabilities:({archive,analytics})=>{
-          // Only the verified server response unlocks the menu entries.
+          // Only the matching specialist role and verified server response unlock the menu entries.
           const archiveButton=$('patientArchiveOpen'),financeButton=$('patientFinanceOpen'),menu=$('patientHistoryMenu');
           if(!archiveButton||!financeButton||!menu)return;
-          archiveButton.hidden=!archive;financeButton.hidden=!analytics;
+          archiveButton.hidden=!archive||!['doctor','psychologist'].includes(staffRole);
+          financeButton.hidden=!analytics||staffRole!=='doctor';
           menu.hidden=archiveButton.hidden&&financeButton.hidden;
         },
         request:async(path,{body}={})=>{

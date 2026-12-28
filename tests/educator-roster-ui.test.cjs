@@ -1777,20 +1777,21 @@ test('finance graph palette offers three icon-only styles and charts never conne
 });
 
 
-test('staff role preview keeps patient-history shortcuts governed solely by server capabilities',()=>{
+test('patient-history shortcuts require a matching specialist role and server capabilities',()=>{
  const source=read('tutors/full-web.js'),start=source.indexOf('onCapabilities:({archive,analytics})=>{'),end=source.indexOf('request:async(path,{body}={})=>{',start);
  const fragment=source.slice(start,end).trim().replace(/,$/,'');
- for(const staffPreview of [true,false])for(const [archive,analytics] of [[false,false],[true,false],[true,true]]){
+ for(const staffPreview of [true,false])for(const staffRole of ['educator','administrator','doctor','psychologist'])for(const [archive,analytics] of [[false,false],[true,false],[false,true],[true,true]]){
   const ids=['patientArchiveOpen','patientFinanceOpen','patientHistoryMenu'];
   const elements=Object.fromEntries(ids.map(id=>[id,{hidden:true}]));
-  const callback=new Function('$','staffPreview','return ({'+fragment+'}).onCapabilities')(id=>elements[id],staffPreview);
+  const callback=new Function('$','staffPreview','staffRole','return ({'+fragment+'}).onCapabilities')(id=>elements[id],staffPreview,staffRole);
   callback({archive,analytics});
-  assert.equal(elements.patientArchiveOpen.hidden,!archive);
-  assert.equal(elements.patientFinanceOpen.hidden,!analytics);
-  assert.equal(elements.patientHistoryMenu.hidden,!archive&&!analytics);
+  const archiveVisible=archive&&['doctor','psychologist'].includes(staffRole),financeVisible=analytics&&staffRole==='doctor';
+  assert.equal(elements.patientArchiveOpen.hidden,!archiveVisible);
+  assert.equal(elements.patientFinanceOpen.hidden,!financeVisible);
+  assert.equal(elements.patientHistoryMenu.hidden,!archiveVisible&&!financeVisible);
  }
  assert.match(source,/canEdit:!staffPreview&&window\.MedsiStaffPermissions\.can\(staffRole,'discharge'\)/);
- assert.match(read('tutors.html'),/full-web\.js\?v=patient-history-2-patient-navigation-1/);
+ assert.match(read('tutors.html'),/full-web\.js\?v=patient-history-3-specialist-only/);
 });
 
 test('finance summary compares plan and final, and the series switch updates both graphs without mixing them',()=>{

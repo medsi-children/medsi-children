@@ -1,5 +1,5 @@
 import {displayPhysician} from './doctors-local-physician.mjs';
-import {createHmac} from 'node:crypto';
+import {createHash,createHmac} from 'node:crypto';
 import {posix} from 'node:path';
 import AdmZip from 'adm-zip';
 import {DOMParser} from '@xmldom/xmldom';
@@ -201,9 +201,22 @@ function namesFrom(lines){
   }
   return [...new Set(found)];
 }
-const datesIn=text=>[...String(text).matchAll(/(?<!\d)(?:(\d{1,2})[./](\d{1,2})[./](\d{4})|(\d{4})-(\d{2})-(\d{2}))(?!\d)/gu)]
- .map(m=>m[4]?[m[4],m[5],m[6]].join('-'):[m[3],m[2].padStart(2,'0'),m[1].padStart(2,'0')].join('-')).filter(validIsoDate);
-function wordDates(blocks,kind){
+const rawDatesIn=text=>[...String(text).matchAll(/(?<!\d)(?:(\d{1,2})[./](\d{1,2})[./](\d{4})|(\d{4})-(\d{2})-(\d{2}))(?!\d)/gu)]
+ .map(m=>m[4]?[m[4],m[5],m[6]].join('-'):[m[3],m[2].padStart(2,'0'),m[1].padStart(2,'0')].join('-'));
+const datesIn=text=>rawDatesIn(text).filter(validIsoDate);
+// An order sheet is a source document in the uniquely matched patient folder,
+// not a statement that its prescriptions belong to the present admission.
+// The table header supplies its visible period; never use the birth date.
+function orderPeriod(blocks){
+  const found=[];let hasHeader=false;
+  for(const block of blocks.slice(0,45))if(block.kind==='table'){
+    for(const row of block.rows.slice(0,5))if(row.some(c=>/препарат\s*[/\\]?\s*дата/iu.test(c.text))){
+      hasHeader=true;found.push(...row.flatMap(c=>rawDatesIn(c.text)));
+    }
+  }
+  return {hasHeader,dates:[...new Set(found.filter(validIsoDate))].sort()};
+}
+function wordDates(blocks){
   const found=[];
   for(const [index,b] of blocks.slice(0,45).entries()){
     if(b.kind==='paragraph'){
@@ -215,8 +228,6 @@ function wordDates(blocks,kind){
         else if(/^(?:обход\s+профессора|первичный.*осмотр)/iu.test(line))found.push(...datesIn(line));
         else if(index<8&&/^\d{1,2}[./]\d{1,2}[./]\d{4}(?:\s+(?:в\s*)?\d{1,2}:\d{2})?\s*$/u.test(line))found.push(...datesIn(line));
       }
-    }else if(kind==='orders'){
-      for(const row of b.rows.slice(0,5))if(row.some(c=>/препарат\s*[/\\]?\s*дата/iu.test(c.text)))found.push(...row.flatMap(c=>datesIn(c.text)));
     }else{
       for(const row of b.rows.slice(0,7))if(row.some(c=>/^дата\s*(?:осмотра|обхода|обследования|:)/iu.test(c.text)))found.push(...row.filter(c=>!/(?:дата\s*рождения|г\.\s*р\.)/iu.test(c.text)).flatMap(c=>datesIn(c.text)));
     }
@@ -290,9 +301,21 @@ export function verifyMedicalDocument({bytes,file,kind,patient,patients,matcher,
     return {blocks,date:summary.admission,doctor:treatingDoctor(blocks,kind),extension,dateKind:'admission',totalKopecks:readPlanTotalKopecks(bytes,{preliminary:kind==='plan'})};
   }
   if(['plan','final'].includes(kind))return null;
-  const names=namesFrom(entries(blocks));
-  if(!names.length||!names.every(name=>owner(name,patient,patients,matcher,folder)))return null;
-  const dates=wordDates(blocks,kind),end=endDate(admission,discharge);
+  const lines=entries(blocks),names=namesFrom(lines);
+  if(names.some(name=>!owner(name,patient,patients,matcher,folder)))return null;
+  if(kind==='orders'){
+    // Unlabelled order sheets are accepted only in the independently and
+    // uniquely identified folder. Do not ignore a malformed identity label.
+    const folderOwners=patients.filter(p=>matcher.matchesOptions(folder,patientNameOptions(p)));
+    if(folderOwners.length!==1||folderOwners[0].id!==patient.id)return null;
+    if(!names.length&&lines.some(line=>/^(?:ф\s*\.?\s*и\s*\.?\s*о\s*\.?|фамилия,?\s*имя,?\s*отчество|пациент(?:ка)?)(?:\s|[:–—.\-]|$)/iu.test(line.trim())&&!/^(?:ф\s*\.?\s*и\s*\.?\s*о\s*\.?|фио)\s+(?:лечащего\s+врача|врача|родителя|представителя|специалиста)(?=$|[\s:：–—-])/iu.test(line.trim())))return null;
+    const period=orderPeriod(blocks);
+    if(!period.hasHeader)return null;
+    const fileDate=[file.modified,file.created].map(stamp=>String(stamp||'').slice(0,10)).find(validIsoDate)||'';
+    return {blocks,date:period.dates[0]||fileDate,doctor:null,extension,dateKind:period.dates.length?'period':'file'};
+  }
+  if(!names.length)return null;
+  const dates=wordDates(blocks),end=endDate(admission,discharge);
   // Some professor notes contain only the patient's birth date, not the
   // encounter date. Use two agreeing current-course file timestamps only
   // for those notes, clearly label the displayed date as the FILE date.
@@ -303,10 +326,53 @@ export function verifyMedicalDocument({bytes,file,kind,patient,patients,matcher,
     return null;
   }
   if(!dates.length||!dates.some(d=>within(d,admission,end)))return null;
-  // A weekly sheet can extend past discharge, but a sheet wholly from an old
-  // course is never exposed. Other clinical notes must have a current date.
-  if(kind!=='orders'&&dates.some(d=>!within(d,admission,end)))return null;
-  return {blocks,date:dates.find(d=>within(d,admission,end)),doctor:treatingDoctor(blocks,kind),extension,dateKind:kind==='orders'?'period':'document'};
+  if(dates.some(d=>!within(d,admission,end)))return null;
+  return {blocks,date:dates.find(d=>within(d,admission,end)),doctor:treatingDoctor(blocks,kind),extension,dateKind:'document'};
+}
+const orderFileTimes=item=>item.versionTimes||item.file;
+function orderFreshness(item){
+  const file=orderFileTimes(item),modified=Date.parse(file.modified),created=Date.parse(file.created);
+  return Number.isFinite(modified)?modified:created;
+}
+function compareOrderVersions(a,b){
+  const first=orderFreshness(a),second=orderFreshness(b);
+  if(Number.isFinite(first)&&Number.isFinite(second)&&first!==second)return second-first;
+  if(Number.isFinite(first)!==Number.isFinite(second))return Number.isFinite(second)?1:-1;
+  const ac=Date.parse(orderFileTimes(a).created),bc=Date.parse(orderFileTimes(b).created);
+  if(Number.isFinite(ac)&&Number.isFinite(bc)&&ac!==bc)return bc-ac;
+  return String(b.doc.date||'').localeCompare(String(a.doc.date||''));
+}
+// Sort the source documents newest first without discarding distinct clinical
+// records, even with identical dates. For byte-identical copies, retain the
+// newest copy only when its timestamps allow a reliable comparison.
+function latestOrderVersions(results){
+  const groups=new Map(),selected=new Set();
+  for(const result of results){
+    if(result.metadata.type!=='orders')continue;
+    const period=orderPeriod(result.doc.blocks);
+    if(!period.hasHeader)continue;
+    const key=result.contentHash||(/^[a-f0-9]{64}$/.test(result.version)?result.version:'');
+    if(!key){selected.add(result);continue;}
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(result);
+  }
+  for(let group of groups.values()){
+    const stamps=group.map(orderFreshness);
+    if(stamps.every(Number.isFinite)){
+      const max=Math.max(...stamps);
+      group=group.filter((_,i)=>stamps[i]===max);
+      const created=group.map(x=>Date.parse(orderFileTimes(x).created));
+      if(created.every(Number.isFinite)){
+        const latest=Math.max(...created);group=group.filter((_,i)=>created[i]===latest);
+      }
+    }
+    for(const item of group)selected.add(item);
+  }
+  return [...selected].sort(compareOrderVersions);
+}
+function visibleResults(saved){
+  const ids=new Set(saved.view.types.flatMap(type=>type.documents||[]).map(doc=>doc.id));
+  return saved.results.filter(x=>ids.has(x.metadata.id));
 }
 export function createDoctorsDocuments({env,listPatients,listActivePatients=listPatients,nameVariants,diskRead,getPatientDates,disk,persistence=null,physicianStore=null,now=Date.now}){
   const root=env.DOCTORS_DISK_ROOT,source=validDiskRoot(root)&&(disk||(env.DOCTORS_DISK_TOKEN?createDoctorsDisk(env.DOCTORS_DISK_TOKEN):null));
@@ -330,6 +396,13 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     // snapshots saved by an older parser; no Yandex Disk I/O is needed.
     if(entry.view.status==='ready'){
       for(const result of entry.results)result.doc.doctor=treatingDoctor(result.doc.blocks,result.metadata.type);
+      // Re-select weekly versions even for an entry hydrated from the old parser.
+      const orders=entry.view.types.find(type=>type.type==='orders');
+      if(orders){
+        orders.documents=latestOrderVersions(entry.results).map(x=>x.metadata);
+        if(orders.documents.length)orders.status='available';
+        else if(orders.status==='available')orders.status='unverified';
+      }
       // Old cached plan authors must never become the roster physician.
       entry.view.doctor=null;
     }
@@ -420,7 +493,7 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     const verifiedFile={...file,created:current.created||file.created,modified:current.modified||file.modified};
     const doc=verifyMedicalDocument({bytes,file:verifiedFile,kind:file.kind,...ctx,folder:ctx.folder.name});
     if(!doc)return null;
-    return {file,version,doc,metadata:{id:id(ctx.patient,file,version),type:file.kind,date:doc.date,extension:doc.extension,dateKind:doc.dateKind}};
+    return {file,version,doc,...(file.kind==='orders'?{ordersFolderVerified:true,contentHash:createHash('sha256').update(bytes).digest('hex'),versionTimes:{created:verifiedFile.created,modified:verifiedFile.modified}}:{}),metadata:{id:id(ctx.patient,file,version),type:file.kind,date:doc.date,extension:doc.extension,dateKind:doc.dateKind}};
   }
   const empty=status=>({status,documents:[],types:DOCUMENT_TYPES,doctor:null});
   async function refresh(ctx,folders){
@@ -442,16 +515,17 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
       const results=[],failed=new Set();
       for(let i=0;i<files.length;i+=3){
         const group=await Promise.all(files.slice(i,i+3).map(async f=>{
-          const existing=old.find(x=>x.file.kind===f.kind&&sameFile(x.file,f)&&(!['plan','final'].includes(f.kind)||Object.hasOwn(x.doc,'totalKopecks')));
+          const existing=old.find(x=>x.file.kind===f.kind&&sameFile(x.file,f)&&(f.kind!=='orders'||x.ordersFolderVerified===true)&&(!['plan','final'].includes(f.kind)||Object.hasOwn(x.doc,'totalKopecks')));
           if(existing)return existing;
           try{return await inspect(resolved,f);}catch{failed.add(f.path);return null;}
         }));
         results.push(...group.filter(Boolean));
       }
-      results.sort((a,b)=>b.doc.date.localeCompare(a.doc.date)||(Date.parse(b.file.modified)||0)-(Date.parse(a.file.modified)||0));
+      results.sort((a,b)=>String(b.doc.date||'').localeCompare(String(a.doc.date||''))||(Date.parse(b.file.modified)||0)-(Date.parse(a.file.modified)||0));
       const types=DOCUMENT_TYPES.map(([type,label])=>{
-        const documents=results.filter(x=>x.metadata.type===type).map(x=>x.metadata);
-        const unverified=files.filter(f=>f.kind===type).length>documents.length;
+        const stored=results.filter(x=>x.metadata.type===type);
+        const documents=(type==='orders'?latestOrderVersions(stored):stored).map(x=>x.metadata);
+        const unverified=files.filter(f=>f.kind===type).length>stored.length;
         return {type,label,documents,status:documents.length?'available':files.some(f=>f.kind===type&&failed.has(f.path))?'unavailable':unverified?'unverified':'missing'};
       });
       const syncedAt=now(),view={status:'ready',types,doctor:null,syncedAt:new Date(syncedAt).toISOString()};
@@ -545,7 +619,7 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     if(!readable(saved,access)||saved.view.status!=='ready'||(!lastKnown&&saved.refreshAt<=now()))return null;
     const physician={doctor:displayPhysician(patient.registryDoctor),...await physicianStore?.read(patient)};
     const view={...roundView(saved,access),doctor:physician.doctor??null,doctorEditable:false};
-    const documents=saved.results.map(x=>({...x.metadata,blocks:x.doc.blocks,doctor:x.doc.doctor,syncedAt:view.syncedAt}));
+    const documents=visibleResults(saved).map(x=>({...x.metadata,blocks:x.doc.blocks,doctor:x.doc.doctor,syncedAt:view.syncedAt}));
     // Never use one plan kind as a substitute for the other. In each series,
     // take only the latest unambiguous verified version for this stay.
     const latestTotal=(kind,ambiguous)=>{
@@ -573,7 +647,7 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
       forget(patientId);if(current)queue(patientId);return null;
     }
     if(saved.refreshAt<=now())queue(patientId);
-    const match=saved.results.find(f=>f.metadata.id===documentId);if(!match)return null;
+    const match=visibleResults(saved).find(f=>f.metadata.id===documentId);if(!match)return null;
     return {...match.metadata,blocks:match.doc.blocks,doctor:match.doc.doctor,syncedAt:new Date(saved.syncedAt).toISOString(),
       originalUrl:'https://disk.yandex.ru/client/disk/'+match.file.path.slice(6).split('/').slice(0,-1).map(encodeURIComponent).join('/')+'%7Cselect/disk/'+match.file.path.slice(6).split('/').map(encodeURIComponent).join('/')};
   }

@@ -155,7 +155,7 @@ export function createDoctorsRouter(services, env) {
         req.staffRole=auth.role;req.staffPreview=Boolean(preview);
         // A server-verified administrator preview may read exactly its
         // selected role's historical data, never authenticate a write.
-        req.canReadPatientHistory=['doctor','psychologist','administrator'].includes(auth.role);
+        req.canReadPatientHistory=['doctor','psychologist'].includes(auth.role);
         req.canReadPlanHistory=auth.role==='doctor';
         // Legacy doctor cookies may use the historical shared educator login.
         // Consultation details require an explicitly verified specialist or administrator role.

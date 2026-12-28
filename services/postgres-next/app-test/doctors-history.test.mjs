@@ -59,7 +59,7 @@ test('history and finance endpoints require independently verified roles',async 
   const app=express();app.use('/doctors/api',createDoctorsRouter(services,{NEXT_TUTOR_LOGIN:'synthetic',NEXT_TUTOR_PASSWORD:'synthetic',NEXT_SESSION_SECRET:'synthetic'}));
   const server=app.listen(0,'127.0.0.1');t.after(()=>new Promise(r=>server.close(r)));await once(server,'listening');
   const base='http://127.0.0.1:'+server.address().port+'/doctors/api';
-  for(const [role,history,finance,clinical] of [['doctor',200,200,200],['director',200,200,200],['psych',200,403,200],['admin',200,403,403],['ed',401,401,401],['preview',401,401,401],['eye-doctor',200,200,200],['eye-director',200,200,200],['eye-psychologist',200,403,200],['eye-educator',401,401,401],['forged-director',401,401,401]]){
+  for(const [role,history,finance,clinical] of [['doctor',200,200,200],['director',200,200,200],['psych',200,403,200],['admin',403,403,403],['ed',401,401,401],['preview',401,401,401],['eye-doctor',200,200,200],['eye-director',200,200,200],['eye-psychologist',200,403,200],['eye-educator',401,401,401],['forged-director',401,401,401]]){
     const headers={'X-Medsi-Chat-Session':role};
     for(const [route,status] of [['/patient-history',history],['/plan-history',finance],['/history-documents?patientId='+id,clinical],['/history-document?patientId='+id+'&documentId='+doc,clinical]]){
       const response=await fetch(base+route,{headers});assert.equal(response.status,status,role+': '+route);assert.equal(response.headers.get('cache-control'),'no-store');
@@ -67,7 +67,10 @@ test('history and finance endpoints require independently verified roles',async 
     const response=await fetch(base+'/patients',{headers});
     if(response.ok){const data=await response.json();assert.equal(data.archiveAvailable,history===200);assert.equal(data.analyticsAvailable,finance===200);}
   }
-  assert.deepEqual(calls,[true,true,true,false,true,true,true]);
+  assert.deepEqual(calls,[true,true,true,true,true,true]);
+  const educatorRoster=await fetch(base+'/educator-patients',{headers:{'X-Medsi-Chat-Session':'ed'}});
+  assert.equal(educatorRoster.status,200);
+  assert.equal((await educatorRoster.json()).archiveAvailable,undefined);
   for(const token of Object.keys(previews)){
     for(const route of ['/patient-history','/plan-history','/history-documents','/history-document','/patient-visibility']){
       const response=await fetch(base+route,{method:'POST',headers:{'X-Medsi-Chat-Session':token,'content-type':'application/json'},body:JSON.stringify({patientId:id,hidden:true})});

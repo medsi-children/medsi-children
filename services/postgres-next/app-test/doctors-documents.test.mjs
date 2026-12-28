@@ -33,6 +33,53 @@ test('read-only Word blocks preserve text, table merges, empty versus zero and e
  const orders=verifyMedicalDocument({...context,kind:'orders',file:{name:'лист назначений.docx'},bytes:doses});
  assert.equal(orders.date,'2035-02-14');assert.equal(orders.blocks[0].rows[3][3].text,'0');
 });
+
+function weeklyOrders(dates,{who=name,body='Синтетическая запись',birth='15.03.2020',label=null,heading='ПРЕПАРАТ/ДАТА'}={}){
+  return book('<w:tbl>'+
+    (who===null?'':tr(cell((label??'Ф.И.О. '+who)+', '+birth)))+
+    tr(cell(heading),...dates.map(d=>cell(d)))+
+    tr(cell(body),...dates.map(()=>cell('')))+
+    '</w:tbl>');
+}
+test('source orders remain readable from confirmed patient folder regardless of stay, without changing written dates',()=>{
+  const context={kind:'orders',patient,patients:[patient],matcher:createDoctorNameMatcher([]),folder:name,admission:patient.episode,discharge:patient.registryDischarge,file:{name:'лист назначений.docx',created:'2035-02-25',modified:'2035-02-27'}};
+  const old=verifyMedicalDocument({...context,bytes:weeklyOrders(['25.11.2034','26.11.2034','31.11.2034'])});
+  assert.equal(old.date,'2034-11-25');assert.equal(old.dateKind,'period');
+  assert.equal(old.blocks[0].rows[1][3].text,'31.11.2034','invalid date is neither normalized nor used as a date');
+  const current=verifyMedicalDocument({...context,bytes:weeklyOrders(['14.02.2035','15.02.2035'])});
+  assert.equal(current.date,'2035-02-14');
+  const withoutPeriod=verifyMedicalDocument({...context,bytes:weeklyOrders(['31.11.2034'])});
+  assert.equal(withoutPeriod.date,'2035-02-27');assert.equal(withoutPeriod.dateKind,'file','file metadata is clearly distinguished from clinical dates');
+  assert.ok(verifyMedicalDocument({...context,bytes:weeklyOrders(['21.01.2035'],{who:null})}),'unlabelled but genuine order sheet in uniquely confirmed folder');
+  assert.equal(verifyMedicalDocument({...context,bytes:weeklyOrders(['14.02.2035'],{who:'Другой Пациент'})}),null);
+  assert.equal(verifyMedicalDocument({...context,bytes:weeklyOrders(['14.02.2035'],{label:'Ф.И.О.: ?'})}),null);
+  assert.equal(verifyMedicalDocument({...context,bytes:weeklyOrders(['14.02.2035'],{heading:'Иная таблица'})}),null);
+  assert.equal(verifyMedicalDocument({...context,folder:'Другой Пациент',bytes:weeklyOrders(['14.02.2035'])}),null);
+  assert.equal(verifyMedicalDocument({...context,patients:[patient,{...patient,id:'b'.repeat(43)}],bytes:weeklyOrders(['14.02.2035'],{who:null})}),null);
+});
+test('newest order sheet opens first; distinct weeks and same-week clinical records remain accessible, exact copies do not repeat',async()=>{
+  const first=folder+'/Лист назначений 01.docx',copy=folder+'/Лист назначений 01 копия.docx',sameWeek=folder+'/Лист назначений 01 дополнение.docx',laterPeriod=folder+'/Лист назначений 02.docx',creationFallback=folder+'/Лист назначений 03.docx',foreign=folder+'/Лист назначений чужой.docx';
+  const original=weeklyOrders(['12.01.2035','13.01.2035']);
+  const records=new Map([[first,{bytes:original,created:'2035-02-18',modified:'2035-02-19'}]]);
+  const info=(path)=>{const {bytes,created,modified}=records.get(path);return {...file(path,bytes),created,modified};};
+  const disk={list:async path=>path===root?[{type:'dir',name,path:folder}]:[...records.keys()].map(info),stat:async p=>info(p),download:async p=>records.get(p).bytes};
+  const svc=createDoctorsDocuments({env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic-secret'},listPatients:async()=>[patient],disk});
+  await svc.refreshAll();const staleId=(await svc.list(id)).types.find(x=>x.type==='orders').documents[0].id;
+  records.set(copy,{bytes:original,created:'2035-02-20',modified:'2035-02-26'});
+  records.set(sameWeek,{bytes:weeklyOrders(['12.01.2035','13.01.2035'],{body:'Вторая синтетическая запись'}),created:'2035-02-21',modified:'2035-02-25'});
+  records.set(laterPeriod,{bytes:weeklyOrders(['15.02.2035','16.02.2035']),created:'2035-02-22',modified:'2035-02-23'});
+  records.set(creationFallback,{bytes:weeklyOrders(['01.01.2035','02.01.2035']),created:'2035-02-24'});
+  records.set(foreign,{bytes:weeklyOrders(['14.02.2035'],{who:'Другой Пациент'}),created:'2035-02-28',modified:'2035-02-28'});
+  await svc.refreshAll();
+  const order=(await svc.list(id)).types.find(x=>x.type==='orders');
+  assert.equal(order.status,'available');
+  assert.deepEqual(order.documents.map(x=>x.date),['2035-01-12','2035-01-12','2035-01-01','2035-02-15']);
+  assert.notEqual(order.documents[0].id,staleId);
+  assert.equal(await svc.read(id,staleId),null,'superseded exact copy is not exposed as a second document');
+  assert.equal((await svc.read(id,order.documents[1].id)).blocks[0].rows[2][0].text,'Вторая синтетическая запись');
+  assert.equal((await svc.snapshotVerified(patient,[patient])).documents.filter(x=>x.type==='orders').length,4);
+});
+
 test('Excel viewer retains visible values, merges, and cached formulas without evaluating anything',()=>{
  const zip=new AdmZip();
  const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main';

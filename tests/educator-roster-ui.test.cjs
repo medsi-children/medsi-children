@@ -1603,7 +1603,7 @@ test('professor rounds use the same section typography and preserve unfamiliar s
  assert.equal(nodes.find(n=>n.className==='patient-intake-title').textContent,'ЗАКЛЮЧЕНИЕ ПО КЛИНИЧЕСКОМУ ОБХОДУ ПРОФЕССОРА');
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-section-heading').map(n=>n.textContent),['ОСОБЕННОСТИ ДИНАМИКИ','ЗАКЛЮЧЕНИЕ']);
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-paragraph').map(n=>n.textContent),['Синтетический текст без изменений.',' Следующая исходная строка.']);
- for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-finance-clean-2026-1/);
+ for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-archive-clinical-2026-1/);
 });
 
 test('orders preamble shows weight and height only as numeric values, without placeholders',()=>{
@@ -1843,4 +1843,15 @@ test('archive import status remains concise, verifies role-authenticated endpoin
  assert.match(source,/Заполняется…/);
  assert.match(source,/request\('\/patient-history'\)/);
  assert.match(source,/String\(b\.discharge\|\|''\)\.localeCompare\(String\(a\.discharge\|\|''\)\)/);
+});
+
+test('archive neurology shows a green read-only check only for confirmed completed service and neutral unknown',()=>{
+ const source=read('tutors/shared-patients.js'),start=source.indexOf('  function neurologyStrip('),end=source.indexOf('  function walkCheck(',start);
+ const node=(tag,className,text='')=>({tag,className,textContent:text,children:[],append(...items){this.children.push(...items)},setAttribute(){}});
+ const neuroServices=[{key:'eeg',label:'ЭЭГ'},{key:'neuro',label:'Осмотр'}];
+ const render=new Function('node','neuroServices','eegCheck',source.slice(start,end)+';return neurologyStrip')(node,neuroServices,()=>null);
+ const result=render({archived:true,eegPlanned:true,eegCompleted:true,neuroPlanned:true,neuroCompleted:null});
+ const statuses=result.children.map(row=>row.children[1]);
+ assert.equal(statuses[0].textContent,'✓ Выполнено');assert.match(statuses[0].className,/patient-meter-yes/);
+ assert.equal(statuses[1].textContent,'Не подтверждено');assert.match(statuses[1].className,/patient-meter-unknown/);
 });

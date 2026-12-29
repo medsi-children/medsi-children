@@ -1130,9 +1130,10 @@
       if(annual.status==='loading'||annual.status==='unavailable'){
         year.append(node('p','patient-finance-note',annual.status==='loading'?'Сверяем планы на Диске…':'Годовая сводка недоступна'));
       }else if(annual.plan&&annual.final){
-        year.append(node('p','patient-finance-note','Найдено госпитализаций: '+annual.episodes+' · План '+annual.plan.count+'/'+annual.episodes+' · Итого '+annual.final.count+'/'+annual.episodes));
+        year.append(node('p','patient-finance-note','Госпитализаций с 1 января: '+annual.episodes+' · План '+annual.plan.count+'/'+annual.episodes+' · Итого '+annual.final.count+'/'+annual.episodes));
         year.append(metricsFor(annual.plan,annual.final,{totalLabel:'Оборот по планам'}));
-        if(annual.status==='partial')year.append(node('p','patient-finance-note','Не полностью сверено · '+(annual.reviewFiles+annual.ambiguous)+' на проверке'));
+        if(annual.stale)year.append(node('p','patient-finance-note','Последняя успешная сверка: '+dateText(annual.asOf)));
+        if(annual.status==='partial'||annual.stale&&(annual.reviewFiles+annual.ambiguous)>0)year.append(node('p','patient-finance-note','Не полностью сверено · '+(annual.reviewFiles+annual.ambiguous)+' на проверке'));
       }
       card.append(year);
     }

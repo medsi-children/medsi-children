@@ -178,7 +178,7 @@ export function createNextServices({sql,env=process.env,team=null}) {
   const doctorsRoster=createDoctorsRoster(sql,env,{greenwood,plans:doctorsPlans,consultations});
   const doctorsDocuments=createDoctorsDocuments({env,physicianStore:createDoctorsPhysicianStore({sql}),persistence:createDocumentCache({sql,env}),listPatients:source.current,listActivePatients:doctorsRoster.currentVisible,nameVariants,diskRead:doctorsDiskRead,getPatientDates:(p,display)=>doctorsPlans.dates(p.id,p,display)});
   const doctorsHistory=createDoctorsHistory({sql,env,roster:doctorsRoster,source,documents:doctorsDocuments,rosterVersion:()=>greenwood.diagnostics().lastComplete});
-  const doctorsAnnualFinance=createAnnualFinance({env,nameVariants});
+  const doctorsAnnualFinance=createAnnualFinance({env,nameVariants,sql});
   greenwood.onBeforeRemoval(doctorsHistory.captureBeforeRemoval);
   const parentDeletion=createParentDeletionService({sql,currentChildMode:true,doctorsRoster,
     enabled:env.MEDSI_NEXT_DELETION_ENABLED==='1',

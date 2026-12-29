@@ -1,3 +1,4 @@
+import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes} from 'node:crypto';
 import {createDoctorsDisk,validDiskRoot,directDiskChild,diskVersion,verifyDiskBytes,excludedPlanSegment,MAX_PLAN_SUBFOLDER_DEPTH} from './doctors-disk.mjs';
 import {readPlanDates,readPlanTotalKopecks,validIsoDate} from './doctors-xlsx.mjs';
 import {doctorNameOptions,createDoctorNameMatcher} from './doctors-names.mjs';
@@ -16,7 +17,7 @@ const parsedTime=value=>Number.isFinite(Date.parse(value))?Date.parse(value):nul
 export function latestAnnualAmount(items){
   if(!items.length)return null;
   let candidates=items;
-  for(const key of ['modified','created']){
+  for(const key of ['created','modified']){
     const stamps=candidates.map(x=>parsedTime(x[key]));
     if(stamps.every(x=>x!==null)){const newest=Math.max(...stamps);candidates=candidates.filter((_,i)=>stamps[i]===newest);}
   }
@@ -112,26 +113,91 @@ export async function scanAnnualFinance({source,root,matcher=createDoctorNameMat
   return aggregateAnnualPlans(records,{matcher,reviewFiles,asOf});
 }
 
-export function createAnnualFinance({env,disk,nameVariants,now=Date.now}){
+// Keep the most complete successful observation when the next scan cannot
+// verify part of the archive. A genuinely complete scan can correct old totals
+// downwards; no maximum-of-money heuristic and no addition of old snapshots.
+export function chooseAnnualSnapshot(previous,current){
+  if(!previous||current.status==='ready')return current;
+  if(previous.status!=='ready'&&current.episodes>=previous.episodes&&current.plan.count>=previous.plan.count&&current.final.count>=previous.final.count)return current;
+  return {...previous,stale:true,reviewFiles:current.reviewFiles,ambiguous:current.ambiguous};
+}
+
+export function createAnnualFinanceStore({sql,env}){
+  if(!sql?.begin||!env.NEXT_SESSION_SECRET||!validDiskRoot(env.DOCTORS_DISK_ROOT))return null;
+  const secret=env.NEXT_SESSION_SECRET;
+  const scope=createHmac('sha256',secret).update(JSON.stringify(['annual-finance-v1',env.DOCTORS_DISK_ROOT,env.DOCTORS_DISK_TOKEN||'',YEAR])).digest('hex');
+  const key=createHash('sha256').update('medsi-private-annual-finance-v1\0').update(secret).digest();
+  let prepared;
+  const prepare=()=>prepared||=(sql`CREATE TABLE IF NOT EXISTS doctor_annual_finance (
+    scope text PRIMARY KEY, observed_at bigint NOT NULL, payload text NOT NULL
+  )`.catch(error=>{prepared=null;throw error;}));
+  function seal(value){
+    const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);
+    cipher.setAAD(Buffer.from(scope));
+    const data=Buffer.concat([cipher.update(JSON.stringify(value),'utf8'),cipher.final()]);
+    if(data.length>10000)throw Error('Finance snapshot too large');
+    return Buffer.concat([iv,cipher.getAuthTag(),data]).toString('base64');
+  }
+  function open(payload){
+    if(typeof payload!=='string'||payload.length>14000)return null;
+    try{
+      const data=Buffer.from(payload,'base64'),decipher=createDecipheriv('aes-256-gcm',key,data.subarray(0,12));
+      decipher.setAAD(Buffer.from(scope));decipher.setAuthTag(data.subarray(12,28));
+      const value=JSON.parse(Buffer.concat([decipher.update(data.subarray(28)),decipher.final()]).toString('utf8'));
+      return value?.year===YEAR&&validIsoDate(value.asOf)&&['ready','partial'].includes(value.status)&&value.plan&&value.final?value:null;
+    }catch{return null;}
+  }
+  async function load(){
+    await prepare();
+    const [[row]]=await sql`SELECT payload FROM doctor_annual_finance WHERE scope=${scope}`;
+    return open(row?.payload);
+  }
+  async function save(current,observedAt){
+    await prepare();
+    return sql.begin({isolation:'serializableReadWrite',idempotent:true},async tx=>{
+      await tx`SELECT pg_advisory_xact_lock(hashtext(${scope}))`;
+      const [[row]]=await tx`SELECT observed_at,payload FROM doctor_annual_finance WHERE scope=${scope}`;
+      const prior=open(row?.payload);
+      if(prior&&Number(row.observed_at)>observedAt)return prior;
+      const chosen=chooseAnnualSnapshot(prior,current);
+      await tx`INSERT INTO doctor_annual_finance(scope,observed_at,payload) VALUES(${scope},${observedAt},${seal(chosen)})
+        ON CONFLICT(scope) DO UPDATE SET observed_at=EXCLUDED.observed_at,payload=EXCLUDED.payload`;
+      return chosen;
+    });
+  }
+  return {load,save};
+}
+
+export function createAnnualFinance({env,disk,nameVariants,sql,persistence=createAnnualFinanceStore({sql,env}),now=Date.now}){
   const root=env.DOCTORS_DISK_ROOT;
   const source=validDiskRoot(root)&&(disk||(env.DOCTORS_DISK_TOKEN?createDoctorsDisk(env.DOCTORS_DISK_TOKEN):null));
-  let cached=null,pending=null,retryAt=0;
-  // A bounded background sweep is shared by all viewers. Only aggregates
-  // survive the sweep; on restart we safely reconstruct from source.
+  let cached=null,pending=null,retryAt=0,hydrated=false;
+  // Only aggregated counts and figures survive a scan. Background reads are
+  // shared by all viewers and coordinated with the archive import.
   function summary(){
     const asOf=moscowDay(now());
     if(!source)return {year:YEAR,status:'unavailable'};
-    if((!cached||cached.asOf!==asOf||now()>=retryAt)&&!pending&&now()>=retryAt){
+    if(!pending&&now()>=retryAt){
       pending=(async()=>{
         try{
+          if(!hydrated){
+            hydrated=true;
+            if(persistence)try{cached=await persistence.load();}catch{}
+          }
           const variants=nameVariants?.list?await nameVariants.list():{items:[]};
-          cached=await withDoctorsHistoricalScan(()=>scanAnnualFinance({source,root,matcher:createDoctorNameMatcher(variants.items||[]),asOf}));
-          retryAt=now()+(cached.status==='partial'?900000:3600000);
-        }catch{retryAt=now()+300000;if(!cached)cached={year:YEAR,asOf,status:'unavailable'};}
-        finally{pending=null;}
+          const observedAt=now();
+          const result=await withDoctorsHistoricalScan(()=>scanAnnualFinance({source,root,matcher:createDoctorNameMatcher(variants.items||[]),asOf}));
+          const previous=cached?.plan&&cached?.final?cached:null;
+          cached=chooseAnnualSnapshot(previous,result);
+          if(persistence)try{cached=await persistence.save(result,observedAt);}catch{}
+          retryAt=now()+(result.status==='partial'?900000:3600000);
+        }catch{
+          retryAt=now()+300000;
+          cached=cached?.plan&&cached?.final?{...cached,stale:true}:{year:YEAR,asOf,status:'unavailable'};
+        }finally{pending=null;}
       })();
     }
-    return cached?{...cached,...(pending?{refreshing:true}:{})}:{year:YEAR,asOf,status:'loading'};
+    return cached?{...cached,...(cached.asOf!==asOf&&cached.plan?{stale:true}:{}),...(pending?{refreshing:true}:{})}:{year:YEAR,asOf,status:'loading'};
   }
   return {summary};
 }

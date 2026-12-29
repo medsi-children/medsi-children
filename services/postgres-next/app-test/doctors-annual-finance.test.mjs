@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import AdmZip from 'adm-zip';
-import {aggregateAnnualPlans,latestAnnualAmount,scanAnnualFinance,createAnnualFinance} from '../app/doctors-annual-finance.mjs';
+import {aggregateAnnualPlans,latestAnnualAmount,scanAnnualFinance,createAnnualFinance,chooseAnnualSnapshot,createAnnualFinanceStore} from '../app/doctors-annual-finance.mjs';
 
 const asOf='2026-12-29';
 const row=(patient,admission,kind,totalKopecks,extra={})=>({patient,folder:'disk:/'+patient,admission,kind,totalKopecks,created:'2026-01-02T00:00:00Z',modified:'2026-02-01T00:00:00Z',...extra});
@@ -28,6 +28,7 @@ test('latest missing and conflicting versions stay unknown, not older totals or 
   assert.equal(latestAnnualAmount([early,{...early,totalKopecks:null,modified:'2026-02-03T00:00:00Z'}]),null);
   assert.equal(latestAnnualAmount([early,{...early,totalKopecks:20000}]),null);
   assert.equal(latestAnnualAmount([early,{...early,totalKopecks:20000,modified:null}]),null);
+  assert.equal(latestAnnualAmount([{...early,modified:'2026-03-01T00:00:00Z'},{...early,totalKopecks:20000,created:'2026-01-03T00:00:00Z'}]),20000,'creation time identifies the latest version before modification breaks ties');
   assert.equal(latestAnnualAmount([{...early,totalKopecks:0}]),0);
   assert.equal(aggregateAnnualPlans([row('Тестов Пациент','2026-01-01','plan',null)],{asOf}).plan.totalKopecks,null);
 });
@@ -71,4 +72,40 @@ test('real XLSX extraction traverses archived and repeated appointment directori
   assert.equal(service.summary().status,'loading');
   for(let i=0;i<50&&service.summary().status==='loading';i++)await new Promise(r=>setTimeout(r,10));
   assert.equal(service.summary().final.totalKopecks,30000);
+});
+
+test('durable annual snapshot keeps complete coverage on partial scan and accepts a verified downward correction',async()=>{
+  const ready={year:2026,asOf,status:'ready',episodes:2,reviewFiles:0,ambiguous:0,plan:{count:2,totalKopecks:300,averageKopecks:150},final:{count:1,totalKopecks:100,averageKopecks:100}};
+  const partial={...ready,status:'partial',episodes:1,reviewFiles:1,plan:{count:1,totalKopecks:100,averageKopecks:100}};
+  assert.deepEqual(chooseAnnualSnapshot(ready,partial),{...ready,stale:true,reviewFiles:1});
+  const corrected={...ready,plan:{count:2,totalKopecks:200,averageKopecks:100}};
+  assert.deepEqual(chooseAnnualSnapshot(ready,corrected),corrected);
+  const rows=new Map();
+  const sql=async(q,...args)=>{
+    const query=q.join('?');
+    if(/SELECT (?:observed_at,)?payload FROM/u.test(query))return [[...(rows.has(args[0])?[rows.get(args[0])]:[])]];
+    if(/INSERT INTO doctor_annual_finance/u.test(query)){rows.set(args[0],{observed_at:args[1],payload:args[2]});return [[]];}
+    return [[]];
+  };
+  sql.begin=async(_opts,fn)=>fn(sql);
+  const env={DOCTORS_DISK_ROOT:'disk:/synthetic',DOCTORS_DISK_TOKEN:'synthetic-only',NEXT_SESSION_SECRET:'synthetic-secret'};
+  let store=createAnnualFinanceStore({sql,env});
+  assert.equal(await store.load(),null);
+  await store.save(ready,1);
+  assert.ok([...rows.values()].every(row=>!row.payload.includes('totalKopecks')));
+  store=createAnnualFinanceStore({sql,env});
+  assert.deepEqual(await store.load(),ready,'survives service restart');
+  const service=createAnnualFinance({env,disk:{list:async()=>{throw Error('offline');}},persistence:store,now:()=>Date.parse(asOf+'T12:00:00Z')});
+  assert.equal(service.summary().status,'loading');
+  for(let i=0;i<50&&(service.summary().status==='loading'||service.summary().refreshing);i++)await new Promise(r=>setTimeout(r,10));
+  assert.equal(service.summary().plan.totalKopecks,300);
+  assert.equal(service.summary().stale,true);
+
+  assert.equal((await store.save(partial,2)).plan.totalKopecks,300);
+  assert.equal((await store.load()).stale,true);
+  assert.deepEqual(await store.save(corrected,3),corrected);
+  assert.equal(await createAnnualFinanceStore({sql,env:{...env,DOCTORS_DISK_TOKEN:'other'}}).load(),null,'different Disk credentials cannot access snapshot');
+  const row=rows.values().next().value;
+  row.payload=Buffer.from('tampered').toString('base64');
+  assert.equal(await store.load(),null);
 });

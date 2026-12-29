@@ -193,7 +193,7 @@ function knownFinalSource(card,snapshot){
   return ['available','unavailable','unverified','loading','stale'].includes(type?.status);
 }
 export function archiveNeedsLatestPlan(card,snapshot){
-  return !knownFinalSource(card,snapshot)&&snapshot?.latestPlanIds===undefined&&coursePlanDocuments(card,snapshot,'plan').length>1&&!selectedOrdinaryPlans(card,snapshot).length;
+  return !knownFinalSource(card,snapshot)&&coursePlanDocuments(card,snapshot,'plan').length>1&&!selectedOrdinaryPlans(card,snapshot).length;
 }
 export function archiveFinalServices(card,snapshot){
   const finalDocs=coursePlanDocuments(card,snapshot,'final');

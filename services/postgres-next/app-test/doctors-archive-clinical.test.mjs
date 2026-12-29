@@ -151,6 +151,9 @@ test('archive fallback uses only selected latest ordinary plan, no completion wi
  const latest=plan('plan',[['Осмотр невролога','1800','1','1800'],['Обход профессора','3000','1','3000'],['КПТ-ИК','1000','3','3000']],{id:'n'.repeat(43)});
  const ambiguous=sheet(old,latest);
  assert.equal(archiveNeedsLatestPlan(card,ambiguous),true);
+ assert.equal(archiveNeedsLatestPlan(card,{...ambiguous,latestPlanIds:[]}),true);
+ assert.equal(archiveNeedsLatestPlan(card,{...ambiguous,latestPlanIds:null}),true);
+ assert.equal(archiveNeedsLatestPlan(card,{...ambiguous,latestPlanIds:['missing']}),true);
  assert.equal(archiveFinalServices(card,ambiguous).available,false,'never guess newest from opaque IDs');
  const selected={...ambiguous,latestPlanIds:[latest.id]};
  const result=enrichArchivedClinical(card,selected);

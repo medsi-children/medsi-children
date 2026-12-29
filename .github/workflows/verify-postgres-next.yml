@@ -98,7 +98,7 @@ jobs:
         run: |
           set -euo pipefail
           docker exec "$PG_CONTAINER" createdb -U medsi_ci medsi_doctors
-          PGDATABASE=medsi_doctors node --test services/postgres-next/app-test/doctors-panel.test.mjs
+          PGDATABASE=medsi_doctors node --test --test-concurrency=1 services/postgres-next/app-test/doctors-panel.test.mjs services/postgres-next/app-test/doctors-archive-backfill.test.mjs
 
       - name: Verify admission-free pipeline and SQL retirement on disposable PostgreSQL 18
         env:

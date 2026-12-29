@@ -40,6 +40,7 @@ import {createWardCalendar} from './ward-calendar.mjs';
 import {prepareDoctorWriteGeneration} from './doctors-write-generation.mjs';
 import {createDoctorsRouter} from './doctors-router.mjs';
 import {createDoctorsHistory} from './doctors-history.mjs';
+import {createAnnualFinance} from './doctors-annual-finance.mjs';
 import {createSessionService,configuredStaffRoles,isSpecialist} from './session-auth.mjs';
 import {prepareTeamAuth,wrapTeamSessions} from './team-auth.mjs';
 import {createCurrentParentReportReader} from './current-parent-report-reader.mjs';
@@ -177,6 +178,7 @@ export function createNextServices({sql,env=process.env,team=null}) {
   const doctorsRoster=createDoctorsRoster(sql,env,{greenwood,plans:doctorsPlans,consultations});
   const doctorsDocuments=createDoctorsDocuments({env,physicianStore:createDoctorsPhysicianStore({sql}),persistence:createDocumentCache({sql,env}),listPatients:source.current,listActivePatients:doctorsRoster.currentVisible,nameVariants,diskRead:doctorsDiskRead,getPatientDates:(p,display)=>doctorsPlans.dates(p.id,p,display)});
   const doctorsHistory=createDoctorsHistory({sql,env,roster:doctorsRoster,source,documents:doctorsDocuments,rosterVersion:()=>greenwood.diagnostics().lastComplete});
+  const doctorsAnnualFinance=createAnnualFinance({env,nameVariants});
   greenwood.onBeforeRemoval(doctorsHistory.captureBeforeRemoval);
   const parentDeletion=createParentDeletionService({sql,currentChildMode:true,doctorsRoster,
     enabled:env.MEDSI_NEXT_DELETION_ENABLED==='1',
@@ -195,7 +197,7 @@ export function createNextServices({sql,env=process.env,team=null}) {
   const dbHealth=async()=>{await sql`SELECT 1 AS connected`;};
   const dbSchemaHealth=()=>checkCurrentChildSchema(sql);
   return {sessions,reportReader,reports,chatOperations,chatStore,dashboard,roster,
-    nameVariants,reportEdits,reportHistoryReview,push,parentRegistration,parentAccess,parentDirectory,parentDeletion,passkeys,dbHealth,dbSchemaHealth,media,sql,storage,doctorsDiskRead,doctorsDocuments,doctorsHistory,doctorsPlans,doctorsRoster,groupTherapy,wardCalendar,consultations};
+    nameVariants,reportEdits,reportHistoryReview,push,parentRegistration,parentAccess,parentDirectory,parentDeletion,passkeys,dbHealth,dbSchemaHealth,media,sql,storage,doctorsDiskRead,doctorsDocuments,doctorsHistory,doctorsAnnualFinance,doctorsPlans,doctorsRoster,groupTherapy,wardCalendar,consultations};
 }
 
 // Fail closed. Deployments must never replay dormant push queues merely

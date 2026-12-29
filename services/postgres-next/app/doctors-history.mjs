@@ -2,7 +2,7 @@ import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes} from 
 import {validIsoDate} from './doctors-xlsx.mjs';
 import {fullName} from './doctors-roster.mjs';
 import {withDoctorsHistoricalScan} from './doctors-historical-scan-lock.mjs';
-import {enrichArchivedClinical,matchArchivedConsultations} from './doctors-archive-clinical.mjs';
+import {archiveFinalServices,enrichArchivedClinical,matchArchivedConsultations} from './doctors-archive-clinical.mjs';
 import {displayPhysician} from './doctors-local-physician.mjs';
 
 const ID=/^[A-Za-z0-9_-]{43}$/u;
@@ -250,15 +250,19 @@ export function createDoctorsHistory({sql,env,roster,source,documents,consultati
   }
   async function archive({clinical=false}={}){
     return (await rows()).map(({card,hasDocs,capturedAt})=>{
-      const {doctor,registryName,archiveClinicalEvidence,eegPlanned,eegCompleted,neuroPlanned,neuroCompleted,psychologySessions,psychologists,psychologyStatus,...visible}=card;
-      const details=clinical?{eegPlanned,eegCompleted,neuroPlanned,neuroCompleted,psychologySessions,psychologists,psychologyStatus}:{};
+      const {doctor,registryName,archiveClinicalEvidence,archiveFinalServices:finalServices,eegPlanned,eegCompleted,neuroPlanned,neuroCompleted,psychologySessions,psychologists,psychologyStatus,...visible}=card;
+      const details=clinical?{archiveFinalServices:finalServices,eegPlanned,eegCompleted,neuroPlanned,neuroCompleted,psychologySessions,psychologists,psychologyStatus}:{};
       return {...visible,...details,archivedAt:new Date(capturedAt).toISOString(),documentsAvailable:clinical&&(hasDocs===true||Boolean(doctor))};
     });
   }
   async function inventory(patientId){
     if(!ID.test(patientId||''))return null;
     const [entry]=await rows(patientId);
-    return entry?entry.docs?{...entry.docs.view,doctor:entry.card.doctor??entry.docs.view.doctor,doctorEditable:false}:{status:'missing',types:[],doctor:entry.card.doctor??null,doctorEditable:false}:null;
+    if(!entry)return null;
+    if(!entry.docs)return {status:'missing',types:[],doctor:entry.card.doctor??null,doctorEditable:false};
+    const final=archiveFinalServices(entry.card,entry.docs);
+    const types=(entry.docs.view.types||[]).map(type=>type.type==='round'?{...type,archiveFinal:final.round,planned:final.round}:type);
+    return {...entry.docs.view,types,doctor:entry.card.doctor??entry.docs.view.doctor,doctorEditable:false};
   }
   async function document(patientId,documentId){
     if(!ID.test(patientId||'')||!ID.test(documentId||''))return null;
@@ -295,7 +299,7 @@ export function createDoctorsHistory({sql,env,roster,source,documents,consultati
       // at a time; no clinical text enters the logs, current roster or HTTP.
       const [pending]=await sql`SELECT patient_id,card_payload,clinical_summary_version,clinical_psych_checked_at
         FROM doctor_patient_history WHERE scope=${scope} AND patient_id=ANY(${ids}::text[]) AND missing_count>=2 AND NOT suppressed
-        AND (clinical_summary_version<1 OR (${ready} AND clinical_psych_checked_at=0))
+        AND (clinical_summary_version<2 OR (${ready} AND clinical_psych_checked_at=0))
         ORDER BY captured_at DESC LIMIT 100`;
       for(const row of pending){
         const id=row.patient_id,prior=open(id,row.card_payload);
@@ -306,7 +310,7 @@ export function createDoctorsHistory({sql,env,roster,source,documents,consultati
         const docs=stored.document_payload?open(id+':documents',stored.document_payload):null;
         const card=enrichArchivedClinical(prior.card,docs,confirmed.get(id));
         const payload=seal(id,{...prior,card,...(stored.document_payload&&!docs?{docComplete:false,hasDocs:false}:{})});
-        await sql`UPDATE doctor_patient_history SET card_payload=${payload},clinical_summary_version=1,
+        await sql`UPDATE doctor_patient_history SET card_payload=${payload},clinical_summary_version=2,
           clinical_psych_checked_at=CASE WHEN ${ready} THEN ${now()} ELSE clinical_psych_checked_at END
           WHERE scope=${scope} AND patient_id=${id} AND missing_count>=2 AND NOT suppressed
           AND card_payload=${row.card_payload} AND document_payload IS NOT DISTINCT FROM ${stored.document_payload??null}::text

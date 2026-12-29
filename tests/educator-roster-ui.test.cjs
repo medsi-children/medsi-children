@@ -1603,7 +1603,7 @@ test('professor rounds use the same section typography and preserve unfamiliar s
  assert.equal(nodes.find(n=>n.className==='patient-intake-title').textContent,'ЗАКЛЮЧЕНИЕ ПО КЛИНИЧЕСКОМУ ОБХОДУ ПРОФЕССОРА');
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-section-heading').map(n=>n.textContent),['ОСОБЕННОСТИ ДИНАМИКИ','ЗАКЛЮЧЕНИЕ']);
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-paragraph').map(n=>n.textContent),['Синтетический текст без изменений.',' Следующая исходная строка.']);
- for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-archive-clinical-2026-1/);
+ for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-archive-final-2026-1/);
 });
 
 test('orders preamble shows weight and height only as numeric values, without placeholders',()=>{
@@ -1845,13 +1845,31 @@ test('archive import status remains concise, verifies role-authenticated endpoin
  assert.match(source,/String\(b\.discharge\|\|''\)\.localeCompare\(String\(a\.discharge\|\|''\)\)/);
 });
 
-test('archive neurology shows a green read-only check only for confirmed completed service and neutral unknown',()=>{
+test('archive neurology uses binary final statuses and one missing-plan label without changing live UI',()=>{
  const source=read('tutors/shared-patients.js'),start=source.indexOf('  function neurologyStrip('),end=source.indexOf('  function walkCheck(',start);
  const node=(tag,className,text='')=>({tag,className,textContent:text,children:[],append(...items){this.children.push(...items)},setAttribute(){}});
  const neuroServices=[{key:'eeg',label:'ЭЭГ'},{key:'neuro',label:'Осмотр'}];
  const render=new Function('node','neuroServices','eegCheck',source.slice(start,end)+';return neurologyStrip')(node,neuroServices,()=>null);
- const result=render({archived:true,eegPlanned:true,eegCompleted:true,neuroPlanned:true,neuroCompleted:null});
- const statuses=result.children.map(row=>row.children[1]);
- assert.equal(statuses[0].textContent,'✓ Выполнено');assert.match(statuses[0].className,/patient-meter-yes/);
- assert.equal(statuses[1].textContent,'Не подтверждено');assert.match(statuses[1].className,/patient-meter-unknown/);
+ const result=render({archived:true,archiveFinalServices:{available:true,present:true,eeg:true,neuro:false}});
+ assert.equal(result.children[0].children[1].textContent,'✓ Выполнено');
+ assert.match(result.children[0].children[1].className,/patient-meter-yes/);
+ assert.equal(result.children[1].children[0].textContent,'Осмотр: нет');
+ assert.equal(result.children[1].children[1].textContent,'—');
+ const absent=render({archived:true,archiveFinalServices:{available:false,present:false,eeg:null,neuro:null}});
+ assert.equal(absent.children.length,1);assert.equal(absent.children[0].textContent,'Нет итогового плана');
+ assert.equal(render({archived:true}).children[0].textContent,'—','migration pending is not falsely a missing finalized document');
+ const live=render({archived:false,eegPlanned:true,eegCompleted:null,neuroPlanned:null});
+ assert.equal(live.children[0].children[1].textContent,'Выполнено: нет');
+ assert.equal(live.children[1].children[0].textContent,'Осмотр: нет данных');
+});
+
+test('archive professor result labels share the existing document vocabulary and preserve original result buttons',()=>{
+ const source=read('tutors/shared-patients.js'),start=source.indexOf('  function roundPlanLabel('),end=source.indexOf('  function canEditTreatingDoctor(',start);
+ const label=new Function(source.slice(start,end)+';return documentUnavailableLabel')();
+ assert.equal(label({type:'round',archiveFinal:true,status:'missing'},true),'Запланирован · выполнен');
+ assert.equal(label({type:'round',archiveFinal:false,status:'missing'},true),'Не запланирован');
+ assert.equal(label({type:'round',archiveFinal:null,status:'missing'},true),'—');
+ assert.equal(label({type:'round',planned:true,status:'missing'},false),'Запланирован · результата пока нет');
+ assert.equal(label({type:'intake',status:'missing'},true),'Нет документа');
+ assert.match(source,/row.onclick=\(\)=>openPatientDocument\(patient,doc,resultLabel\)/);
 });

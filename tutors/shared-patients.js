@@ -324,6 +324,22 @@
   }
   function neurologyStrip(patient){
     const block=node('div','patient-neurology');
+    if(patient.archived){
+      const final=patient.archiveFinalServices;
+      const positive=neuroServices.some(service=>final?.[service.key]===true);
+      if(!final?.available&&!positive){
+        block.append(node('p','patient-document-notice',!final||final.present?'—':'Нет итогового плана'));
+        return block;
+      }
+      for(const service of neuroServices){
+        const completed=final?.[service.key]===true,known=completed||final?.available;
+        const row=node('div','patient-eeg patient-neuro-line');
+        row.append(node('span','patient-eeg-status patient-meter-'+(completed?'yes':known?'no':'unknown'),service.label+': '+(completed?'есть':known?'нет':'—')));
+        row.append(completed?node('span','patient-neuro-completion patient-meter-yes','✓ Выполнено'):node('span','patient-neuro-empty','—'));
+        block.append(row);
+      }
+      return block;
+    }
     for(const service of neuroServices){
       const planned=patient[service.key+'Planned'],completed=patient[service.key+'Completed'];
       const row=node('div','patient-eeg patient-neuro-line');
@@ -334,8 +350,8 @@
       }
       row.append(badge);
       if(planned===true){
-        const state=completed===true?'yes':patient.archived&&completed==null?'unknown':'no';
-        const label=patient.archived?(completed===true?'✓ Выполнено':completed===false?'Не выполнено':'Не подтверждено'):(completed===true?'Выполнено: да':'Выполнено: нет');
+        const state=completed===true?'yes':'no';
+        const label=completed===true?'Выполнено: да':'Выполнено: нет';
         row.append(node('span','patient-neuro-completion patient-meter-'+state,label));
         const check=eegCheck(patient,service);if(check)row.append(check);
       }else row.append(node('span','patient-neuro-empty','—'));
@@ -633,7 +649,12 @@
     if(type.planned===false)return 'Не запланирован';
     return 'План не подтверждён';
   }
-  function documentUnavailableLabel(type){
+  function documentUnavailableLabel(type,archived=false){
+    if(type.type==='round'&&archived){
+      if(type.archiveFinal===true)return 'Запланирован · выполнен';
+      if(type.archiveFinal===false)return 'Не запланирован';
+      return '—';
+    }
     if(type.type!=='round')return type.status==='unverified'?'Документ не подтверждён':type.status==='unavailable'?'Временно недоступен':'Нет документа';
     if(type.status==='unverified')return 'Результат не подтверждён';
     if(type.status==='unavailable')return 'Результат временно недоступен';
@@ -713,8 +734,8 @@
       const group=node('div','patient-document-group');
       if(!type.documents?.length){
         const row=node('div','patient-document-row patient-document-unavailable');const symbol=node('span','patient-document-icon');symbol.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+documentIcons.documents+'</svg>';
-        const text=node('div','patient-document-label');text.append(node('strong','',type.label),node('small','',documentUnavailableLabel(type)));
-        if(type.type==='round'&&type.status!=='missing')text.append(node('small','',roundPlanLabel(type)));row.append(symbol,text);group.append(row);
+        const text=node('div','patient-document-label');text.append(node('strong','',type.label),node('small','',documentUnavailableLabel(type,patient.archived)));
+        if(!patient.archived&&type.type==='round'&&type.status!=='missing')text.append(node('small','',roundPlanLabel(type)));row.append(symbol,text);group.append(row);
       }else for(let i=0;i<type.documents.length;i++){
         const doc=type.documents[i],row=node('button','patient-document-row');row.type='button';
         const symbol=node('span','patient-document-icon');symbol.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+documentIcons.documents+'</svg>';

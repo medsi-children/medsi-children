@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import pg from 'pg';
 import {createPostgresSql} from '../src/connection.mjs';
 import {createDoctorsHistory} from '../app/doctors-history.mjs';
-import {archivePlanObservations,enrichArchivedClinical,matchArchivedConsultations} from '../app/doctors-archive-clinical.mjs';
+import {archiveFinalServices,archivePlanObservations,enrichArchivedClinical,matchArchivedConsultations} from '../app/doctors-archive-clinical.mjs';
 
 const cell=(text,colSpan=1)=>({text:String(text??''),rowSpan:1,colSpan});
 const date='2032-01-01',end='2032-01-14';
@@ -108,6 +108,8 @@ test('PostgreSQL archive repairs verified snapshots only, leaves active data and
  assert.equal(loads,1);
  const [stored]=await history.archive({clinical:true});
  assert.equal(stored.id,id);assert.equal(stored.eegCompleted,false);assert.equal(stored.neuroCompleted,true);
+ assert.deepEqual(stored.archiveFinalServices,{available:true,present:true,eeg:true,neuro:true,round:false});
+ assert.equal((await history.archive({clinical:false}))[0].archiveFinalServices,undefined);
  assert.equal(stored.psychologySessions[0].items[0].done,3);
  assert.equal((await history.archive({clinical:false}))[0].psychologySessions,undefined);
  assert.equal(active.neuroCompleted,undefined,'never mutate the actual live roster');
@@ -116,4 +118,30 @@ test('PostgreSQL archive repairs verified snapshots only, leaves active data and
  assert.equal(await history.backfill(),true,'bounded retry uses current enriched card');
  assert.equal(loads,2);
  assert.equal((await history.archive({clinical:true}))[0].psychologySessions[0].items[0].done,3);
+});
+
+test('archive binary neurology and professor derive solely from positive verified final Total, not quantity/price',()=>{
+ const final=plan('final',[['ЭЭГ','1200','1200'],['Осмотр невролога','1800','0'],['Обход профессора','3000','3000']],{headers:['Программы и услуги','Цена','Итого']});
+ const result=archiveFinalServices(card,sheet(final));
+ assert.deepEqual(result,{available:true,present:true,eeg:true,neuro:false,round:true});
+ const preliminary=plan('plan',services);
+ assert.deepEqual(archiveFinalServices(card,sheet(preliminary)),{available:false,present:false,eeg:null,neuro:null,round:null});
+ const priceOnly=plan('final',[['ЭЭГ','1200','0'],['Осмотр невролога','1800','']],{headers:['Программы и услуги','Цена','Итого']});
+ assert.deepEqual(archiveFinalServices(card,sheet(priceOnly)),{available:true,present:true,eeg:false,neuro:false,round:false});
+ const merged={type:'final',date,blocks:[{kind:'table',title:'ДЕТСКИЙ СТАЦИОНАР',rows:[
+ [cell('Программы и услуги'),cell('Цена'),cell('Итого',2)],
+ [cell('Осмотр невролога'),cell('1800'),cell(''),cell('1800')]
+ ]}]};
+ assert.equal(archiveFinalServices(card,sheet(merged)).neuro,true,'positive cached Total under merged heading is an approved service');
+ const outside={...merged,blocks:[{...merged.blocks[0],rows:[
+ [cell('Программы и услуги'),cell('Цена'),cell('Итого',2),cell('Цена другая')],
+ [cell('Осмотр невролога'),cell('1800'),cell(''),cell(''),cell('1800')]
+ ]}]};
+ assert.equal(archiveFinalServices(card,sheet(outside)).neuro,false,'never substitute a numeric price outside the Total heading span');
+ const original={type:'round',date:'2032-01-03',blocks:[]};
+ assert.equal(archiveFinalServices(card,sheet(original)).round,true,'actual result is independently verified');
+ assert.equal(archiveFinalServices({...card,eegCompleted:true},sheet(preliminary)).eeg,true,'retain genuine manual evidence if final unavailable');
+ assert.equal(archiveFinalServices({...card,eegCompleted:true,archiveClinicalEvidence:{eeg:'archive-plan'}},sheet(preliminary)).eeg,null,'preliminary inference not independent manual evidence');
+ const other={...final,date:'2031-01-01'};
+ assert.equal(archiveFinalServices(card,sheet(other)).available,false);
 });

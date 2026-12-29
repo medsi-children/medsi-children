@@ -18,11 +18,13 @@ const actualHeader=/^(?:сделано|выполнено|оказано|фак�
 const amountHeader=/^итого(?:\s*\(руб\.?\))?$/u;
 const eeg=/^(?:\d+\s*[.)]\s*)?(?:электроэнцефалография(?:\s*\(ээг\))?|ээг)\s*[.]?$/u;
 const neuro=/^(?:\d+\s*[.)]\s*)?(?:(?:первичная |повторная )?консультация (?:врача[- ]?)?невролога|(?:первичный |повторный )?осмотр (?:врача[- ]?)?невролога)\s*[.]?$/u;
+const round=/^(?:\d+\s*[.)]\s*)?(?:(?:клинический\s+)?обход\s+(?:профессора|проф\.?)|еженедельный\s+контроль\s+терапии\s+профессором(?:(?:\s+|\s*[:–—-]\s*)макушкин(?:ым)?\s+е\s*\.?\s*в\s*\.?)?)\s*[.]?$/u;
 const psych=/^(?:психолог\p{L}*|психотерап\p{L}*|(?:индивидуальн\p{L}*|группов\p{L}*|семейн\p{L}*)\s+(?:психолог\p{L}*|психотерап\p{L}*|консультаци\p{L}*|заняти\p{L}*)|(?:консультаци\p{L}*|заняти\p{L}*|прием|осмотр)\s+(?:медицинского\s+|клинического\s+)?психолога|(?:арт[ -]?терапи\p{L}*|гипнотерапи\p{L}*|кпт(?:[ -](?:ик|сс))?|ик|пик|пс|сопр|птс|оср|пхи|рппи|ппи|пато|векслер|panss|пансс?))(?=$|[\s(.,-])/u;
 function service(value){
   const n=norm(value).replace(/^\d+\s*[.)]\s*/u,'');
   if(eeg.test(n))return {key:'eeg'};
   if(neuro.test(n))return {key:'neuro'};
+  if(round.test(n))return {key:'round'};
   if(!psych.test(n))return null;
   const parsed=consultationService(n);
   return parsed?{key:'psych:'+parsed.key,label:parsed.label==='Дополнительное занятие'?String(value).trim():parsed.label}:null;
@@ -30,12 +32,12 @@ function service(value){
 function expandTable(rows){
   const grid=[],occupied=new Map();
   for(let r=0;r<rows.length;r++){
-    const line=[];let column=0;
+    const line=[];line.widths={};let column=0;
     for(const cell of rows[r]||[]){
       while(occupied.has(r+':'+column)){line[column]='';column++;}
       const width=Number.isInteger(cell.colSpan)&&cell.colSpan>0&&cell.colSpan<=128?cell.colSpan:1;
       const height=Number.isInteger(cell.rowSpan)&&cell.rowSpan>0&&cell.rowSpan<=1500?cell.rowSpan:1;
-      line[column]=cell.text;
+      line[column]=cell.text;line.widths[column]=width;
       for(let y=r;y<Math.min(rows.length,r+height);y++)for(let x=column;x<column+width;x++){
         if(y!==r||x!==column)occupied.set(y+':'+x,true);
       }
@@ -49,10 +51,12 @@ function expandTable(rows){
 function header(row){
   const find=re=>row.flatMap((v,i)=>re.test(norm(v))?[i]:[]);
   const names=find(labelHeader),qty=find(quantityHeader),actual=find(actualHeader),totals=find(amountHeader);
-  if(names.length!==1||totals.length!==1||qty.length>1||actual.length>1)return null;
-  const [label]=names,[amount]=totals,[quantity]=qty,[done]=actual;
-  if(amount<=label||quantity!=null&&quantity<=label||done!=null&&done<=label)return null;
-  return {label,amount,quantity,done};
+  if(names.length!==1||totals.length!==1)return null;
+  const [label]=names,[amount]=totals;
+  if(amount<=label)return null;
+  const quantity=qty.length===1&&qty[0]>label?qty[0]:undefined;
+  const done=actual.length===1&&actual[0]>label?actual[0]:undefined;
+  return {label,amount,quantity,done,amountWidth:row.widths?.[amount]||1,quantityWidth:row.widths?.[quantity]||1,doneWidth:row.widths?.[done]||1};
 }
 const identityHeader=/^(?:ф\.?\s*и\.?\s*о\.?\s*(?:пациента|ребенка)?|фамилия,?\s*имя,?\s*отчество(?: пациента)?)(?:\s*[,;]\s*возраст)?$/u;
 const dateHeader=/^(?:период пребывания в стационаре|сроки госпитализации|дата\s*,\s*время|дата и время|дата\s*\/\s*время|дата и время госпитализации|период госпитализации|срок госпитализации|даты госпитализации|дата поступления(?: в стационар)?|дата госпитализации)$/u;
@@ -74,35 +78,45 @@ export function archivePlanObservations(document,card){
   // The workbook viewer includes all visible sheets, but ownership was
   // validated on exactly one clinical worksheet. Do not mix other sheets.
   if(selected.length!==1)return null;
-  let tables=0,mentions={eeg:false,neuro:false};
+  let tables=0,mentions={eeg:false,neuro:false,round:false};
   for(const block of selected){
     const rows=expandTable(block.rows);
-    for(const row of rows)for(const value of row){const n=norm(value);if(/ээг|электроэнцефалограф/u.test(n))mentions.eeg=true;if(/невролог/u.test(n))mentions.neuro=true;}
+    for(const row of rows)for(const value of row){const n=norm(value);if(/ээг|электроэнцефалограф/u.test(n))mentions.eeg=true;if(/невролог/u.test(n))mentions.neuro=true;if(/профессор|обход\s+проф|контроль\s+терапии/u.test(n))mentions.round=true;}
     let columns=null;
     for(const row of rows){
       const h=header(row);
       if(h){columns=h;tables++;continue;}
       if(!columns)continue;
       const s=service(row[columns.label]);if(!s)continue;
-      const amount=number(row[columns.amount]),quantity=count(row[columns.quantity]),actual=count(row[columns.done]);
+      const valueAt=(column,width,read)=>{
+        if(column==null)return null;
+        const values=row.slice(column,column+width).filter(v=>norm(v)!=='');
+        return values.length===1?read(values[0]):null;
+      };
+      const amount=valueAt(columns.amount,columns.amountWidth,number),quantity=valueAt(columns.quantity,columns.quantityWidth,count),actual=valueAt(columns.done,columns.doneWidth,count);
       // Positive actual count explicitly recorded is sufficient, including
       // a genuinely free service. In an explicitly final plan the ordinary
       // quantity column is accepted as actual only with a positive row Total.
       // User's archive-specific rule: recorded final quantities are done.
       const done=document.type==='final'?(actual!==null?actual:amount>0?quantity:amount===0&&quantity===0?0:null):actual;
       const planned=amount===null&&done===null?null:amount>0||done>0;
-      const observation={...s,planned,quantity:amount>0?quantity:null,done};
+      // Neurology and professor are binary archive statuses. The operator
+      // confirmed that a positive service row in the verified final Total
+      // is the approved result, even if quantity is blank or absent.
+      const approved=document.type==='final'?(actual===0?false:actual>0||amount>0?true:amount===0?false:null):null;
+      const observation={...s,planned,quantity:amount>0?quantity:null,done,approved};
       if(!observed.has(s.key))observed.set(s.key,[]);
       observed.get(s.key).push(observation);
     }
   }
   if(!tables)return null;
-  for(const key of ['eeg','neuro'])if(!observed.has(key)&&!mentions[key])observed.set(key,[{key,planned:false,quantity:null,done:null}]);
+  for(const key of ['eeg','neuro','round'])if(!observed.has(key)&&!mentions[key])observed.set(key,[{key,planned:false,quantity:null,done:null,approved:document.type==='final'?false:null}]);
   // A repeated service row could be a separate billing line or a duplicate
   // template. Never sum or choose one without independent confirmation.
   return new Map([...observed].map(([key,rows])=>{
-    const same=rows.every(r=>r.planned===rows[0].planned&&r.quantity===rows[0].quantity&&r.done===rows[0].done);
-    return [key,same?rows[0]:{key,label:rows[0].label,planned:null,quantity:null,done:null}];
+    const same=rows.every(r=>r.planned===rows[0].planned&&r.quantity===rows[0].quantity&&r.done===rows[0].done&&r.approved===rows[0].approved);
+    const approved=rows.some(r=>r.approved===true)?true:rows.every(r=>r.approved===false)?false:null;
+    return [key,same?rows[0]:{key,label:rows[0].label,planned:null,quantity:null,done:null,approved}];
   }));
 }
 function consensus(maps,key,field){
@@ -154,10 +168,25 @@ function mergePsychology(previous,confirmed,planItems){
   if(items.length)groups.push({psychologist:inferred,items});
   return groups;
 }
+export function archiveFinalServices(card,snapshot){
+  const finalDocs=(snapshot?.documents||[]).filter(d=>d.type==='final'&&d.date===card.admission&&validIsoDate(card.admission));
+  const final=finalDocs.map(doc=>archivePlanObservations(doc,card));
+  const available=final.length>0&&final.every(Boolean);
+  const resolved={available,present:finalDocs.length>0};
+  for(const key of ['eeg','neuro','round']){
+    const approved=consensus(final,key,'approved');
+    // Keep an explicit manual result intact when a final source is missing;
+    // earlier inferred roster statuses are not independent confirmations.
+    const manual=card[key+'Completed']===true&&card.archiveClinicalEvidence?.[key]!=='archive-plan';
+    const original=key==='round'&&(snapshot?.documents||[]).some(d=>d.type==='round');
+    resolved[key]=original?true:available?approved===true:manual?true:null;
+  }
+  return resolved;
+}
 export function enrichArchivedClinical(card,snapshot,confirmed){
   const docs=(snapshot?.documents||[]).filter(d=>d.date===card.admission&&validIsoDate(card.admission)&&['plan','final'].includes(d.type));
   const final=docs.filter(d=>d.type==='final').map(doc=>archivePlanObservations(doc,card)),plan=docs.filter(d=>d.type==='plan').map(doc=>archivePlanObservations(doc,card));
-  const best=final.length?final:plan,updated={...card};
+  const best=final.length?final:plan,updated={...card,archiveFinalServices:archiveFinalServices(card,snapshot)};
   const evidence={...(card.archiveClinicalEvidence||{})};
   for(const key of ['eeg','neuro']){
     const finalPlanned=consensus(final,key,'planned'),preliminaryPlanned=consensus(plan,key,'planned');

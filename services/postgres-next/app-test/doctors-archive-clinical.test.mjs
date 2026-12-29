@@ -89,16 +89,31 @@ test('PostgreSQL archive repairs verified snapshots only, leaves active data and
  const source={current:async()=>current},roster={list:async()=>current};
  const snapshot={status:'ready',records:[{parts:['тестовый','пациент'],admission:date,discharge:end,psychologist:'Психолог Тестовый',key:'кпт-ик',label:'КПТ-ИК',done:3,planned:4}]};
  const consultations={configured:true,snapshot:()=>snapshot};
- const documents={enabled:true,snapshotVerified:async p=>({...sheet(plan('final',services)),syncedAt:at}),historicalNameMatches:async patients=>c=>patients.some(p=>p.childName===c.childName)};
+ let history,loads=0;
+ const documents={enabled:true,snapshotVerified:async p=>({...sheet(plan('final',services)),syncedAt:at}),historicalNameMatches:async patients=>c=>patients.some(p=>p.childName===c.childName),
+  async *historicalFolders(){
+    yield {matches:p=>p.childName===departed.childName,async load(){
+      loads++;
+      // Simulate clinical repair committing while a historic Disk request is in flight.
+      await history.repairArchiveClinical();
+      return {patient:departed,admission:date,discharge:end,docs:sheet(plan('final',services))};
+    }};
+  }
+ };
  const env={NEXT_SESSION_SECRET:'synthetic-'+randomUUID(),DOCTORS_GREENWOOD_SHEET_ID:'synthetic-'+randomUUID()};
- const history=createDoctorsHistory({sql,env,roster,source,documents,consultations,now:()=>at,rosterVersion:()=>version});
- await history.capture();current=[active];at+=120000;version='two';await history.capture();at+=120000;version='three';await history.capture();
+ history=createDoctorsHistory({sql,env,roster,source,documents,consultations,now:()=>at,rosterVersion:()=>version});
+ await history.capture();await history.backfill();current=[active];at+=120000;version='two';await history.capture();at+=120000;version='three';await history.capture();
  assert.equal((await history.archive({clinical:true})).length,1);
- await history.repairArchiveClinical();
+ assert.equal(await history.backfill(),false,'concurrent clinical enrichment causes historic CAS miss rather than overwriting');
+ assert.equal(loads,1);
  const [stored]=await history.archive({clinical:true});
  assert.equal(stored.id,id);assert.equal(stored.eegCompleted,false);assert.equal(stored.neuroCompleted,true);
  assert.equal(stored.psychologySessions[0].items[0].done,3);
  assert.equal((await history.archive({clinical:false}))[0].psychologySessions,undefined);
  assert.equal(active.neuroCompleted,undefined,'never mutate the actual live roster');
  assert.ok(await history.document(id,'d'.repeat(43)));
+ at+=15*60*1000;
+ assert.equal(await history.backfill(),true,'bounded retry uses current enriched card');
+ assert.equal(loads,2);
+ assert.equal((await history.archive({clinical:true}))[0].psychologySessions[0].items[0].done,3);
 });

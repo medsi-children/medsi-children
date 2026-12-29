@@ -305,7 +305,7 @@ export function createDoctorsHistory({sql,env,roster,source,documents,consultati
         if(!stored)continue;
         const docs=stored.document_payload?open(id+':documents',stored.document_payload):null;
         const card=enrichArchivedClinical(prior.card,docs,confirmed.get(id));
-        const payload=seal(id,{...prior,card});
+        const payload=seal(id,{...prior,card,...(stored.document_payload&&!docs?{docComplete:false,hasDocs:false}:{})});
         await sql`UPDATE doctor_patient_history SET card_payload=${payload},clinical_summary_version=1,
           clinical_psych_checked_at=CASE WHEN ${ready} THEN ${now()} ELSE clinical_psych_checked_at END
           WHERE scope=${scope} AND patient_id=${id} AND missing_count>=2 AND NOT suppressed
@@ -372,8 +372,14 @@ export function createDoctorsHistory({sql,env,roster,source,documents,consultati
           await tx`SELECT pg_advisory_xact_lock(hashtext(${scope}))`;
           const [hidden]=await tx`SELECT patient_id FROM doctor_hidden_patients WHERE patient_id=ANY(${possibleIds}::text[])`;
           if(hidden.length)return;
-          if(existing)await tx`UPDATE doctor_patient_history SET card_payload=${payload},document_payload=${documentPayload},discharge_day_key=${dayKey(card.discharge)},clinical_summary_version=0
-            WHERE scope=${scope} AND patient_id=${id} AND missing_count>=2 AND NOT suppressed AND document_payload IS NOT DISTINCT FROM ${oldPayload}::text`;
+          if(existing){
+            // A clinical enrichment may finish while Disk is being read.
+            // Compare both encrypted snapshots, never overwrite a newer card.
+            const [updated]=await tx`UPDATE doctor_patient_history SET card_payload=${payload},document_payload=${documentPayload},discharge_day_key=${dayKey(card.discharge)},clinical_summary_version=0
+              WHERE scope=${scope} AND patient_id=${id} AND missing_count>=2 AND NOT suppressed AND document_payload IS NOT DISTINCT FROM ${oldPayload}::text
+              AND card_payload=${existing.card_payload} RETURNING patient_id`;
+            if(!updated.length)incomplete=true;
+          }
           else await tx`INSERT INTO doctor_patient_history(scope,patient_id,captured_at,missing_count,suppressed,card_payload,document_payload,discharge_day_key)
             VALUES(${scope},${id},${now()},2,false,${payload},${documentPayload},${dayKey(card.discharge)}) ON CONFLICT DO NOTHING`;
         });

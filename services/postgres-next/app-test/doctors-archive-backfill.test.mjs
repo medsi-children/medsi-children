@@ -60,3 +60,44 @@ test('historical archive backfill is one-time, excludes current names and retain
  current=[{...patient,id:'c'.repeat(43),admission:'2032-01-15'}];
  assert.equal((await history.archive()).length,0);assert.equal(await history.document(id,doc),null);
 });
+
+test('Disk-only folders exclude service names and require independent ownership before displaying anonymous orders',async()=>{
+ const {createDoctorsDocuments}=await import('../app/doctors-documents.mjs');
+ const {createHash}=await import('node:crypto');
+ const {default:AdmZip}=await import('adm-zip');
+ const root='disk:/',name='Примеров Тестовый 14 лет',folder=root+name;
+ const p=value=>'<w:p><w:r><w:t>'+value+'</w:t></w:r></w:p>';
+ const c=value=>'<w:tc>'+p(value)+'</w:tc>';
+ const tr=(...values)=>'<w:tr>'+values.map(c).join('')+'</w:tr>';
+ function word(body){const zip=new AdmZip();zip.addFile('word/document.xml',Buffer.from('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+body+'</w:body></w:document>'));return zip.toBuffer();}
+ const orders=folder+'/Лист назначений.docx',intake=folder+'/Первичный осмотр.docx';
+ const records=new Map([[orders,word('<w:tbl>'+tr('ПРЕПАРАТ/ДАТА','14.02.2035')+tr('Синтетическая запись','1')+'</w:tbl>')]]);
+ const dirs=[{type:'dir',name,path:folder},{type:'dir',name:'Истории болезни',path:root+'Истории болезни'},{type:'dir',name:'Check Up',path:root+'Check Up'}];
+ const stat=path=>({path,name:path.split('/').at(-1),type:'file',sha256:createHash('sha256').update(records.get(path)).digest('hex')});
+ const disk={list:async path=>path===root?dirs:[...records.keys()].map(stat),stat:async p=>stat(p),download:async p=>records.get(p)};
+ const docs=createDoctorsDocuments({env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic'},disk,listPatients:async()=>[]});
+ const folders=await Array.fromAsync(docs.historicalFolders());assert.equal(folders.length,1);
+ let snapshot=await folders[0].load();assert.equal(snapshot.patient.childName,'Примеров Тестовый');
+ assert.equal(snapshot.docs.documents.length,0,'self-derived name is not independent proof of an anonymous sheet');
+ assert.equal(snapshot.admission,null);assert.equal(snapshot.discharge,null);
+ records.set(intake,word(p('Первичный осмотр')+p('Пациент: Примеров Тестовый')+p('Дата осмотра: 14.02.2035')));
+ snapshot=await folders[0].load();assert.equal(snapshot.docs.documents.length,2,'named intake independently confirms the folder owner');
+ dirs.push({type:'dir',name:'Примеров Тестовый',path:root+'Примеров Тестовый'});
+ const ambiguous=await Array.fromAsync(docs.historicalFolders());assert.equal(ambiguous.length,2);assert.ok(ambiguous.every(x=>x.ambiguous===true));
+});
+
+test('historic partial document recovery keeps existing verified documents and adds new types without duplicate copies',async()=>{
+ const {mergeArchiveDocuments,archiveDocumentsComplete}=await import('../app/doctors-history.mjs');
+ const oldDoc={id:'a',type:'orders',blocks:[{kind:'paragraph',text:'Синтетическое назначение'}]};
+ const duplicate={...oldDoc,id:'b'},newDoc={id:'c',type:'intake',blocks:[{kind:'paragraph',text:'Синтетический осмотр'}]};
+ const old={view:{types:[{type:'orders',status:'available',documents:[{id:'a'}]},{type:'intake',status:'unavailable',documents:[]}]},documents:[oldDoc]};
+ const fresh={view:{types:[{type:'orders',status:'available',documents:[{id:'b'}]},{type:'intake',status:'available',documents:[{id:'c'}]}]},documents:[duplicate,newDoc]};
+ assert.equal(archiveDocumentsComplete(old),false);
+ const merged=mergeArchiveDocuments(old,fresh);
+ assert.deepEqual(merged.documents.map(d=>d.id),['b','c']);assert.equal(archiveDocumentsComplete(merged),true);
+ assert.equal(mergeArchiveDocuments(old,{view:{types:[]},documents:[]}),old);
+ const partial={view:{types:[{type:'orders',status:'unavailable',documents:[]},{type:'intake',status:'available',documents:[{id:'c'}]}]},documents:[newDoc]};
+ const supplemented=mergeArchiveDocuments(old,partial);
+ assert.equal(supplemented.view.types.find(t=>t.type==='orders').status,'available');
+ assert.ok(supplemented.documents.some(d=>d.id==='a'));
+});

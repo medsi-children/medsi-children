@@ -382,6 +382,29 @@ function latestOrderVersions(results){
   }
   return [...selected].sort(compareOrderVersions);
 }
+// Shared selector with financial plan totals: creation date first, then
+// modification date, only when every remaining candidate has that timestamp.
+function latestVerifiedPlanResults(results,kind,ambiguous){
+  if(ambiguous!==false)return null;
+  let plans=results.filter(x=>x.metadata.type===kind);
+  for(const key of ['created','modified']){
+    const stamps=plans.map(x=>Date.parse(x.file[key]));
+    if(stamps.length&&stamps.every(Number.isFinite)){const latest=Math.max(...stamps);plans=plans.filter((_,i)=>stamps[i]===latest);}
+  }
+  return plans;
+}
+function ambiguousPlanFiles(files,results,kind){
+  const verified=results.filter(item=>item.metadata.type===kind);
+  return files.some(file=>file.kind===kind&&!verified.some(item=>item.file.path===file.path)&&
+    !verified.some(item=>{
+      for(const field of ['created','modified']){
+        const a=Date.parse(file[field]),b=Date.parse(item.file[field]);
+        if(!Number.isFinite(a)||!Number.isFinite(b))return false;
+        if(a!==b)return a<b;
+      }
+      return false;
+    }));
+}
 function visibleResults(saved){
   const ids=new Set(saved.view.types.flatMap(type=>type.documents||[]).map(doc=>doc.id));
   return saved.results.filter(x=>ids.has(x.metadata.id));
@@ -547,19 +570,7 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
       const syncedAt=now(),view={status:'ready',types,doctor:null,syncedAt:new Date(syncedAt).toISOString()};
       // Assess both plan kinds independently. A newer or unordered unverified
       // workbook of the same kind may supersede an older verified amount.
-      const ambiguous=kind=>{
-        const verified=results.filter(item=>item.metadata.type===kind);
-        return files.some(file=>file.kind===kind&&!verified.some(item=>item.file.path===file.path)&&
-          !verified.some(item=>{
-            for(const field of ['created','modified']){
-              const a=Date.parse(file[field]),b=Date.parse(item.file[field]);
-              if(!Number.isFinite(a)||!Number.isFinite(b))return false;
-              if(a!==b)return a<b;
-            }
-            return false;
-          }));
-      };
-      const financialAmbiguous=ambiguous('final'),preliminaryAmbiguous=ambiguous('plan');
+      const financialAmbiguous=ambiguousPlanFiles(files,results,'final'),preliminaryAmbiguous=ambiguousPlanFiles(files,results,'plan');
       // Never retain an oversized snapshot in the bounded process cache.
       await publish(key,{view,results,financialAmbiguous,preliminaryAmbiguous,identity:ctx.identity,signature:ctx.signature,folder:resolved.folder.path,expires:syncedAt+maxAge,refreshAt:syncedAt+(failed.size?Math.min(interval,30000):interval),syncedAt});
       return view;
@@ -639,16 +650,13 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     // Never use one plan kind as a substitute for the other. In each series,
     // take only the latest unambiguous verified version for this stay.
     const latestTotal=(kind,ambiguous)=>{
-      if(ambiguous!==false)return null;
-      let plans=saved.results.filter(x=>x.metadata.type===kind);
-      for(const key of ['created','modified']){
-        const stamps=plans.map(x=>Date.parse(x.file[key]));
-        if(stamps.length&&stamps.every(Number.isFinite)){const latest=Math.max(...stamps);plans=plans.filter((_,i)=>stamps[i]===latest);}
-      }
+      const plans=latestVerifiedPlanResults(saved.results,kind,ambiguous);
+      if(!plans)return null;
       const totals=plans.map(x=>x.doc.totalKopecks);
       return totals.length&&Number.isSafeInteger(totals[0])&&totals.every(x=>x===totals[0])?totals[0]:null;
     };
-    return {view,documents,totalKopecks:latestTotal('final',saved.financialAmbiguous),preliminaryTotalKopecks:latestTotal('plan',saved.preliminaryAmbiguous),syncedAt:saved.syncedAt,fresh:saved.refreshAt>now()};
+    const latestPlanIds=latestVerifiedPlanResults(saved.results,'plan',saved.preliminaryAmbiguous)?.map(x=>x.metadata.id)??null;
+    return {view,documents,latestPlanIds,totalKopecks:latestTotal('final',saved.financialAmbiguous),preliminaryTotalKopecks:latestTotal('plan',saved.preliminaryAmbiguous),syncedAt:saved.syncedAt,fresh:saved.refreshAt>now()};
   }
 
   // One migration pass, exclusively in the background. Clinical bytes never
@@ -714,7 +722,11 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
         const syncedAt=now(),view={status:'ready',types,doctor:null,doctorEditable:false,syncedAt:new Date(syncedAt).toISOString()};
         const documents=visibleResults({view,results}).map(x=>({...x.metadata,blocks:x.doc.blocks,doctor:x.doc.doctor,syncedAt:view.syncedAt}));
         const doctor=results.find(x=>x.doc.doctor)?.doc.doctor??null;
-        return {patient,admission:ctx.admission,discharge:ctx.discharge,docs:{view:{...view,doctor},documents,syncedAt}};
+        const latestPlans=latestVerifiedPlanResults(results,'plan',ambiguousPlanFiles(stayFiles,results,'plan'));
+        const latestPlanIds=latestPlans?.map(x=>x.metadata.id)??null;
+        const totals=latestPlans?.map(x=>x.doc.totalKopecks)||[];
+        const preliminaryTotalKopecks=totals.length&&Number.isSafeInteger(totals[0])&&totals.every(x=>x===totals[0])?totals[0]:null;
+        return {patient,admission:ctx.admission,discharge:ctx.discharge,docs:{view:{...view,doctor},documents,latestPlanIds,syncedAt},preliminaryTotalKopecks};
       }};
     }
   }

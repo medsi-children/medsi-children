@@ -332,10 +332,13 @@
         return block;
       }
       for(const service of neuroServices){
-        const completed=final?.[service.key]===true,known=completed||final?.available;
+        const completed=final?.[service.key]===true;
+        const planned=final?.source==='plan'?final.plannedServices?.[service.key]:null;
+        const known=completed||(final?.source==='plan'?planned!=null:final?.available);
         const row=node('div','patient-eeg patient-neuro-line');
-        row.append(node('span','patient-eeg-status patient-meter-'+(completed?'yes':'unknown'),service.label+': '+(completed?'есть':known?'нет':'—')));
+        row.append(node('span','patient-eeg-status patient-meter-'+(completed?'yes':'unknown'),service.label+': '+(completed||planned===true?'есть':known?'нет':'—')));
         if(completed)row.append(node('span','patient-neuro-completion patient-meter-yes','✓ Выполнено'));
+        else if(planned===true)row.append(node('span','patient-neuro-completion patient-meter-unknown','Запланирован'));
         block.append(row);
       }
       return block;
@@ -652,7 +655,8 @@
   function documentUnavailableLabel(type,archived=false){
     if(type.type==='round'&&archived){
       if(type.archiveFinal===true)return 'Запланирован · выполнен';
-      if(type.archiveFinal===false)return 'Не запланирован';
+      if(type.archiveFinal===false||type.planned===false)return 'Не запланирован';
+      if(type.planned===true)return 'Запланирован';
       return '—';
     }
     if(type.type!=='round')return type.status==='unverified'?'Документ не подтверждён':type.status==='unavailable'?'Временно недоступен':'Нет документа';
@@ -829,11 +833,7 @@
     }
     dates.append(patientDate('Госпитализация',patient.admission),discharge);
     row.append(identity,dates);
-    if(patient.archived){
-      const archive=node('div','patient-archive-stamp');
-      archive.append(node('span','',patient.discharge?'Выписан':'В архиве'),node('small','','Снимок от '+dateText(String(patient.archivedAt||'').slice(0,10))));
-      row.append(archive);
-    }else row.append(patientDeadline(patient,day,scale));
+    if(!patient.archived)row.append(patientDeadline(patient,day,scale));
     if(!patient.hidden&&['doctor','psychologist'].includes(staffRole))row.append(patientClinicalTabs(patient));
     if(syncPanel)row.append(syncPanel);
     if(patient.hideable){

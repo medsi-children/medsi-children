@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import pg from 'pg';
 import {createPostgresSql} from '../src/connection.mjs';
 import {createDoctorsHistory} from '../app/doctors-history.mjs';
-import {archiveFinalServices,archivePlanObservations,enrichArchivedClinical,matchArchivedConsultations} from '../app/doctors-archive-clinical.mjs';
+import {archiveFinalServices,archiveNeedsLatestPlan,archivePlanObservations,enrichArchivedClinical,matchArchivedConsultations} from '../app/doctors-archive-clinical.mjs';
 
 const cell=(text,colSpan=1)=>({text:String(text??''),rowSpan:1,colSpan});
 const date='2032-01-01',end='2032-01-14';
@@ -125,7 +125,7 @@ test('archive binary neurology and professor derive solely from positive verifie
  const result=archiveFinalServices(card,sheet(final));
  assert.deepEqual(result,{available:true,present:true,eeg:true,neuro:false,round:true});
  const preliminary=plan('plan',services);
- assert.deepEqual(archiveFinalServices(card,sheet(preliminary)),{available:false,present:false,eeg:null,neuro:null,round:null});
+ assert.deepEqual(archiveFinalServices(card,sheet(preliminary)),{available:true,present:true,source:'plan',plannedServices:{eeg:true,neuro:true,round:false},eeg:null,neuro:null,round:null});
  const priceOnly=plan('final',[['ЭЭГ','1200','0'],['Осмотр невролога','1800','']],{headers:['Программы и услуги','Цена','Итого']});
  assert.deepEqual(archiveFinalServices(card,sheet(priceOnly)),{available:true,present:true,eeg:false,neuro:false,round:false});
  const merged={type:'final',date,blocks:[{kind:'table',title:'ДЕТСКИЙ СТАЦИОНАР',rows:[
@@ -144,4 +144,76 @@ test('archive binary neurology and professor derive solely from positive verifie
  assert.equal(archiveFinalServices({...card,eegCompleted:true,archiveClinicalEvidence:{eeg:'archive-plan'}},sheet(preliminary)).eeg,null,'preliminary inference not independent manual evidence');
  const other={...final,date:'2031-01-01'};
  assert.equal(archiveFinalServices(card,sheet(other)).available,false);
+});
+
+test('archive fallback uses only selected latest ordinary plan, no completion without explicit actual, and final always wins',()=>{
+ const old=plan('plan',[['ЭЭГ','1200','1','1200'],['КПТ-ИК','1000','8','8000']],{id:'o'.repeat(43)});
+ const latest=plan('plan',[['Осмотр невролога','1800','1','1800'],['Обход профессора','3000','1','3000'],['КПТ-ИК','1000','3','3000']],{id:'n'.repeat(43)});
+ const ambiguous=sheet(old,latest);
+ assert.equal(archiveNeedsLatestPlan(card,ambiguous),true);
+ assert.equal(archiveFinalServices(card,ambiguous).available,false,'never guess newest from opaque IDs');
+ const selected={...ambiguous,latestPlanIds:[latest.id]};
+ const result=enrichArchivedClinical(card,selected);
+ assert.equal(archiveNeedsLatestPlan(card,selected),false);
+ assert.deepEqual(result.archiveFinalServices.plannedServices,{eeg:false,neuro:true,round:true});
+ assert.equal(result.archiveFinalServices.neuro,null);
+ assert.equal(result.archiveFinalServices.round,null);
+ assert.equal(result.psychologySessions[0].items[0].planned,3);
+ assert.equal(result.psychologySessions[0].items[0].done,null);
+ const final=plan('final',[['ЭЭГ','1200','1','1200']],{id:'f'.repeat(43)});
+ const approved=archiveFinalServices(card,{...selected,documents:[old,latest,final]});
+ assert.equal(approved.source,undefined);assert.equal(approved.eeg,true);assert.equal(approved.neuro,false);assert.equal(approved.round,false);
+ const unavailable={...selected,view:{status:'ready',types:[{type:'final',status:'unavailable'}]}};
+ assert.equal(archiveFinalServices(card,unavailable).available,false);
+ const another={...latest,date:'2031-01-01'};
+ assert.equal(archiveFinalServices(card,{...sheet(another),latestPlanIds:[another.id]}).available,false);
+ const explicit=plan('plan',[['ЭЭГ','0','0','1','0']],{headers:['Программы и услуги','Цена','Количество','Сделано','Итого']});
+ assert.equal(archiveFinalServices(card,sheet(explicit)).eeg,true,'separate explicit actual result is not a planned assignment');
+});
+
+test('PostgreSQL v3 repair retains a saved final and resolves only an ambiguous legacy ordinary plan by verified selection',{
+ skip:!process.env.MEDSI_DOCTORS_TEST_PG_PORT
+},async t=>{
+ const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.MEDSI_DOCTORS_TEST_PG_PORT),database:process.env.PGDATABASE||'postgres',max:2});
+ t.after(()=>pool.end());const sql=createPostgresSql(pool);
+ const first={...card,id:randomUUID().replaceAll('-','')+'synthetic00',registry:true,episode:date,childName:'Тестовый Первый'};
+ const second={...card,id:randomUUID().replaceAll('-','')+'synthetic00',registry:true,episode:date,childName:'Тестовый Второй'};
+ const final=plan('final',[['ЭЭГ','1200','1','1200']],{id:'f'.repeat(43)});
+ const old=plan('plan',[['ЭЭГ','1200','1','1200']],{id:'o'.repeat(43)});
+ const latest=plan('plan',[['Осмотр невролога','1800','1','1800'],['Обход профессора','3000','1','3000']],{id:'n'.repeat(43)});
+ const snapshot=(documents,selected)=>({view:{status:'ready',types:['plan','final'].map(type=>({type,status:documents.some(d=>d.type===type)?'available':'missing',documents:documents.filter(d=>d.type===type).map(d=>({id:d.id}))}))},documents,...(selected?{latestPlanIds:selected}:{})});
+ let at=Date.parse('2032-01-15T12:00:00Z'),version='one',current=[first,second],missingFinal=false,loads=0;
+ const source={current:async()=>current},roster={list:async()=>current};
+ const documents={enabled:true,snapshotVerified:async p=>({...p.id===first.id?snapshot(missingFinal?[latest]:[final,latest],[latest.id]):snapshot([old,latest]),syncedAt:at}),
+  historicalNameMatches:async patients=>c=>patients.some(p=>p.childName===c.childName),
+  async *historicalFolders(){
+    yield {matches:p=>p.childName===second.childName,async load(){
+      loads++;
+      return {patient:second,admission:date,discharge:end,docs:snapshot([old,latest],[latest.id]),preliminaryTotalKopecks:480000};
+    }};
+  }
+ };
+ const env={NEXT_SESSION_SECRET:'synthetic-'+randomUUID(),DOCTORS_GREENWOOD_SHEET_ID:'synthetic-'+randomUUID()};
+ const history=createDoctorsHistory({sql,env,roster,source,documents,now:()=>at,rosterVersion:()=>version});
+ await history.capture();await history.backfill();
+ missingFinal=true;at+=120000;version='two';await history.capture();
+ current=[];at+=120000;version='three';await history.capture();at+=120000;version='four';await history.capture();
+ await history.repairArchiveClinical();
+ const before=new Map((await history.archive({clinical:true})).map(c=>[c.id,c]));
+ assert.equal(before.get(first.id).archiveFinalServices.eeg,true,'saved approved final survives a later ordinary-only snapshot');
+ assert.equal(before.get(first.id).archiveFinalServices.source,undefined);
+ assert.equal(before.get(second.id).archiveFinalServices.available,false,'legacy conflict is not guessed');
+ await history.backfill();
+ assert.equal(loads,1);
+ const after=new Map((await history.archive({clinical:true})).map(c=>[c.id,c]));
+ assert.equal(after.get(second.id).archiveFinalServices.source,'plan');
+ assert.equal(after.get(second.id).archiveFinalServices.plannedServices.neuro,true);
+ assert.equal(after.get(second.id).archiveFinalServices.neuro,null);
+ await sql`UPDATE doctor_patient_history SET clinical_summary_version=2 WHERE patient_id=${second.id}`;
+ await history.repairArchiveClinical();
+ const [[row]]=await sql`SELECT clinical_summary_version FROM doctor_patient_history WHERE patient_id=${second.id}`;
+ assert.equal(row.clinical_summary_version,3);
+ assert.ok(await history.document(first.id,final.id));
+ const inv=await history.inventory(second.id),ordinary=inv.types.find(t=>t.type==='plan');
+ assert.equal(ordinary.documents[0].id,latest.id,'latest plan document appears first');
 });

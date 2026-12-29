@@ -124,7 +124,7 @@ function consensus(maps,key,field){
   return values.length&&values[0]!==null&&values.every(v=>v===values[0])?values[0]:null;
 }
 const countKnown=value=>Number.isSafeInteger(value)&&value>=0;
-function mergePsychology(previous,confirmed,planItems){
+function mergePsychology(previous,confirmed,planItems,{replacePlan=false}={}){
   const groups=(Array.isArray(previous)?previous:[]).map(g=>({...g,items:g.items.map(i=>({...i}))}));
   // Actual verified worksheet entries are authoritative, but a missing
   // worksheet field cannot erase a retained known completion.
@@ -163,30 +163,63 @@ function mergePsychology(previous,confirmed,planItems){
   }
   // An incomplete refresh retains previously established aggregate data.
   for(const prior of aggregate?.items||[]){
-    if(!items.some(i=>norm(i.label)===norm(prior.label))&&!groups.some(g=>g.items.some(i=>norm(i.label)===norm(prior.label))))items.push(prior);
+    if((!replacePlan||countKnown(prior.done))&&!items.some(i=>norm(i.label)===norm(prior.label))&&!groups.some(g=>g.items.some(i=>norm(i.label)===norm(prior.label))))items.push(prior);
   }
   if(items.length)groups.push({psychologist:inferred,items});
   return groups;
 }
+function coursePlanDocuments(card,snapshot,kind){
+  return (snapshot?.documents||[]).filter(d=>d.type===kind&&d.date===card.admission&&validIsoDate(card.admission));
+}
+function selectedOrdinaryPlans(card,snapshot){
+  const plans=coursePlanDocuments(card,snapshot,'plan');
+  if(Array.isArray(snapshot?.latestPlanIds)&&snapshot.latestPlanIds.length){
+    const selected=new Set(snapshot.latestPlanIds);
+    return plans.filter(doc=>selected.has(doc.id));
+  }
+  // Old snapshots predate source version metadata. A single verified plan
+  // is usable immediately; conflicting multiple versions require repair,
+  // not a guessed most recent document.
+  if(plans.length===1)return plans;
+  if(plans.length>1){
+    const first=JSON.stringify(plans[0].blocks);
+    if(plans.every(p=>JSON.stringify(p.blocks)===first))return plans.slice(0,1);
+  }
+  return [];
+}
+function knownFinalSource(card,snapshot){
+  if(coursePlanDocuments(card,snapshot,'final').length)return true;
+  const type=snapshot?.view?.types?.find(t=>t.type==='final');
+  return ['available','unavailable','unverified','loading','stale'].includes(type?.status);
+}
+export function archiveNeedsLatestPlan(card,snapshot){
+  return !knownFinalSource(card,snapshot)&&snapshot?.latestPlanIds===undefined&&coursePlanDocuments(card,snapshot,'plan').length>1&&!selectedOrdinaryPlans(card,snapshot).length;
+}
 export function archiveFinalServices(card,snapshot){
-  const finalDocs=(snapshot?.documents||[]).filter(d=>d.type==='final'&&d.date===card.admission&&validIsoDate(card.admission));
+  const finalDocs=coursePlanDocuments(card,snapshot,'final');
   const final=finalDocs.map(doc=>archivePlanObservations(doc,card));
   const available=final.length>0&&final.every(Boolean);
-  const resolved={available,present:finalDocs.length>0};
+  const resolved={available,present:knownFinalSource(card,snapshot)};
+  const ordinary=!resolved.present?selectedOrdinaryPlans(card,snapshot).map(doc=>archivePlanObservations(doc,card)):[];
+  if(ordinary.length&&ordinary.every(Boolean)){
+    resolved.available=true;resolved.present=true;resolved.source='plan';
+    resolved.plannedServices={};
+    for(const key of ['eeg','neuro','round'])resolved.plannedServices[key]=consensus(ordinary,key,'planned');
+  }
   for(const key of ['eeg','neuro','round']){
     const approved=consensus(final,key,'approved');
     // Keep an explicit manual result intact when a final source is missing;
     // earlier inferred roster statuses are not independent confirmations.
     const manual=card[key+'Completed']===true&&card.archiveClinicalEvidence?.[key]!=='archive-plan';
     const original=key==='round'&&(snapshot?.documents||[]).some(d=>d.type==='round');
-    resolved[key]=original?true:available?approved===true:manual?true:null;
+    const actualOrdinary=resolved.source==='plan'&&consensus(ordinary,key,'done')>0;
+    resolved[key]=original?true:available?approved===true:manual||actualOrdinary?true:null;
   }
   return resolved;
 }
 export function enrichArchivedClinical(card,snapshot,confirmed){
-  const docs=(snapshot?.documents||[]).filter(d=>d.date===card.admission&&validIsoDate(card.admission)&&['plan','final'].includes(d.type));
-  const final=docs.filter(d=>d.type==='final').map(doc=>archivePlanObservations(doc,card)),plan=docs.filter(d=>d.type==='plan').map(doc=>archivePlanObservations(doc,card));
-  const best=final.length?final:plan,updated={...card,archiveFinalServices:archiveFinalServices(card,snapshot)};
+  const final=coursePlanDocuments(card,snapshot,'final').map(doc=>archivePlanObservations(doc,card)),plan=selectedOrdinaryPlans(card,snapshot).map(doc=>archivePlanObservations(doc,card));
+  const best=final.length?final:knownFinalSource(card,snapshot)?[]:plan,updated={...card,archiveFinalServices:archiveFinalServices(card,snapshot)};
   const evidence={...(card.archiveClinicalEvidence||{})};
   for(const key of ['eeg','neuro']){
     const finalPlanned=consensus(final,key,'planned'),preliminaryPlanned=consensus(plan,key,'planned');
@@ -205,7 +238,7 @@ export function enrichArchivedClinical(card,snapshot,confirmed){
     }
   }
   if(Object.keys(evidence).length)updated.archiveClinicalEvidence=evidence;
-  const keys=new Set([...final,...plan].flatMap(m=>m?[...m.keys()]:[])),items=[];
+  const keys=new Set([...final,...(best.length?plan:[])].flatMap(m=>m?[...m.keys()]:[])),items=[];
   for(const key of keys){
     if(!key.startsWith('psych:'))continue;
     // The preliminary planned denominator remains the denominator when
@@ -217,8 +250,8 @@ export function enrichArchivedClinical(card,snapshot,confirmed){
     const requested=planned??(countKnown(done)?done:null);
     items.push({label,planned:requested,done,remaining:requested!==null&&done!==null&&done<=requested?requested-done:null,needsReview:requested!==null&&done!==null&&done>requested});
   }
-  const sessions=mergePsychology(card.psychologySessions,confirmed,items);
-  if(sessions.length){updated.psychologySessions=sessions;updated.psychologyStatus='ready';updated.psychologists=sessions.filter(g=>g.psychologist!=='Психологические услуги').map(g=>g.psychologist);}
+  const sessions=mergePsychology(card.psychologySessions,confirmed,items,{replacePlan:updated.archiveFinalServices.source==='plan'});
+  if(sessions.length||updated.archiveFinalServices.source==='plan'&&Array.isArray(card.psychologySessions)){updated.psychologySessions=sessions;updated.psychologyStatus='ready';updated.psychologists=sessions.filter(g=>g.psychologist!=='Психологические услуги').map(g=>g.psychologist);}
   return updated;
 }
 // Historical consultations must match full name and exact admission; the

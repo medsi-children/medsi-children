@@ -2,7 +2,7 @@ import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes} from 
 import {validIsoDate} from './doctors-xlsx.mjs';
 import {fullName} from './doctors-roster.mjs';
 import {withDoctorsHistoricalScan} from './doctors-historical-scan-lock.mjs';
-import {archiveFinalServices,enrichArchivedClinical,matchArchivedConsultations} from './doctors-archive-clinical.mjs';
+import {archiveFinalServices,archiveNeedsLatestPlan,enrichArchivedClinical,matchArchivedConsultations} from './doctors-archive-clinical.mjs';
 import {displayPhysician} from './doctors-local-physician.mjs';
 
 const ID=/^[A-Za-z0-9_-]{43}$/u;
@@ -28,13 +28,13 @@ export function archiveDocumentsComplete(snapshot){
 export function mergeArchiveDocuments(previous,fresh){
   if(!previous)return fresh;
   if(!fresh?.documents?.length)return previous;
-  const docs=[],seen=new Set();
+  const docs=[],seen=new Map(),replacement=new Map();
   for(const doc of [...fresh.documents,...(previous.documents||[])]){
     // Identical verified copies need not appear twice merely because Disk
     // metadata changed. Never deduplicate distinct blocks or document types.
     const fingerprint=createHash('sha256').update(JSON.stringify([doc.type,doc.blocks])).digest('hex');
-    if(seen.has(fingerprint))continue;
-    seen.add(fingerprint);docs.push(doc);
+    if(seen.has(fingerprint)){replacement.set(doc.id,seen.get(fingerprint));continue;}
+    seen.set(fingerprint,doc.id);docs.push(doc);
   }
   const ids=new Set(docs.map(doc=>doc.id));
   const types=new Map();
@@ -43,7 +43,9 @@ export function mergeArchiveDocuments(previous,fresh){
     const documents=[...(row.documents||[]),...(old?.documents||[])].filter((doc,i,list)=>ids.has(doc.id)&&list.findIndex(x=>x.id===doc.id)===i);
     types.set(row.type,{...old,...row,documents,status:documents.length?'available':row.status});
   }
-  return {...fresh,view:{...previous.view,...fresh.view,types:[...types.values()],doctor:fresh.view?.doctor||previous.view?.doctor||null},documents:docs};
+  const selected=fresh.latestPlanIds?.length?fresh.latestPlanIds:previous.latestPlanIds??fresh.latestPlanIds;
+  const latestPlanIds=Array.isArray(selected)?[...new Set(selected.map(id=>replacement.get(id)||id).filter(id=>ids.has(id)))]:selected;
+  return {...fresh,view:{...previous.view,...fresh.view,types:[...types.values()],doctor:fresh.view?.doctor||previous.view?.doctor||null},documents:docs,latestPlanIds};
 }
 export function dailyPlanPoint(rows){
   const current=rows.filter(row=>!row.hidden);
@@ -139,7 +141,7 @@ export function createDoctorsHistory({sql,env,roster,source,documents,consultati
         }
         let doctor=snapshot?.view?.doctor??displayPhysician(byId.get(row.id).registryDoctor);
         if(!row.hidden&&!snapshot&&documents?.snapshotPhysician)try{doctor=await documents.snapshotPhysician(byId.get(row.id));}catch{/* roster value remains */}
-        batch.push({id:row.id,hidden:row.hidden===true,card:{...snapshotPatient(row),doctor},docs:snapshot?{view:snapshot.view,documents:snapshot.documents,syncedAt:snapshot.syncedAt}:null,totalKopecks:snapshot?.fresh===false?null:snapshot?.totalKopecks??null,lastKnownTotalKopecks:snapshot?.totalKopecks??null,preliminaryTotalKopecks:snapshot?.fresh===false?null:snapshot?.preliminaryTotalKopecks??null,lastKnownPreliminaryTotalKopecks:snapshot?.preliminaryTotalKopecks??null});
+        batch.push({id:row.id,hidden:row.hidden===true,card:{...snapshotPatient(row),doctor},docs:snapshot?{view:snapshot.view,documents:snapshot.documents,latestPlanIds:snapshot.latestPlanIds,syncedAt:snapshot.syncedAt}:null,totalKopecks:snapshot?.fresh===false?null:snapshot?.totalKopecks??null,lastKnownTotalKopecks:snapshot?.totalKopecks??null,preliminaryTotalKopecks:snapshot?.fresh===false?null:snapshot?.preliminaryTotalKopecks??null,lastKnownPreliminaryTotalKopecks:snapshot?.preliminaryTotalKopecks??null});
       }
       if(rosterVersion()!==version)return false;
       await prepare();
@@ -171,10 +173,11 @@ export function createDoctorsHistory({sql,env,roster,source,documents,consultati
           if(entry.docs){
             // Identical verified content is not re-encrypted and rewritten
             // every two minutes. IDs include the verified document version.
-            const fingerprint=createHash('sha256').update(JSON.stringify([entry.docs.view.doctor,entry.docs.view.types,entry.docs.documents.map(d=>d.id)])).digest('hex');
+            const fingerprint=createHash('sha256').update(JSON.stringify([entry.docs.view.doctor,entry.docs.view.types,entry.docs.documents.map(d=>d.id),entry.docs.latestPlanIds])).digest('hex');
             if(!docPayload||fingerprint!==docFingerprint){
               try{const priorDocs=docPayload?open(entry.id+':documents',docPayload):null;
-                const partial=!entry.docs.documents.length||entry.docs.view?.types?.some(type=>['unavailable','unverified','loading','stale'].includes(type.status));
+                const partial=!entry.docs.documents.length||entry.docs.view?.types?.some(type=>['unavailable','unverified','loading','stale'].includes(type.status))||
+                  priorDocs?.documents?.some(d=>d.type==='final')&&!entry.docs.documents.some(d=>d.type==='final');
                 const merged=partial?mergeArchiveDocuments(priorDocs,entry.docs):entry.docs;
                 docPayload=seal(entry.id+':documents',merged);docFingerprint=fingerprint;docComplete=archiveDocumentsComplete(merged);missingPlan=!['plan','final'].every(kind=>merged.view?.types?.some(type=>type.type===kind&&type.status==='available'));}
               catch{/* retain an older verified snapshot */}
@@ -261,7 +264,12 @@ export function createDoctorsHistory({sql,env,roster,source,documents,consultati
     if(!entry)return null;
     if(!entry.docs)return {status:'missing',types:[],doctor:entry.card.doctor??null,doctorEditable:false};
     const final=archiveFinalServices(entry.card,entry.docs);
-    const types=(entry.docs.view.types||[]).map(type=>type.type==='round'?{...type,archiveFinal:final.round,planned:final.round}:type);
+    const selected=new Set(entry.docs.latestPlanIds||[]);
+    const types=(entry.docs.view.types||[]).map(type=>{
+      if(type.type==='round')return {...type,archiveFinal:final.round,planned:final.source==='plan'?(final.round===true?true:final.plannedServices.round):final.round};
+      if(type.type==='plan'&&selected.size)return {...type,documents:[...(type.documents||[])].sort((a,b)=>Number(selected.has(b.id))-Number(selected.has(a.id)))};
+      return type;
+    });
     return {...entry.docs.view,types,doctor:entry.card.doctor??entry.docs.view.doctor,doctorEditable:false};
   }
   async function document(patientId,documentId){
@@ -299,7 +307,7 @@ export function createDoctorsHistory({sql,env,roster,source,documents,consultati
       // at a time; no clinical text enters the logs, current roster or HTTP.
       const [pending]=await sql`SELECT patient_id,card_payload,clinical_summary_version,clinical_psych_checked_at
         FROM doctor_patient_history WHERE scope=${scope} AND patient_id=ANY(${ids}::text[]) AND missing_count>=2 AND NOT suppressed
-        AND (clinical_summary_version<2 OR (${ready} AND clinical_psych_checked_at=0))
+        AND (clinical_summary_version<3 OR (${ready} AND clinical_psych_checked_at=0))
         ORDER BY captured_at DESC LIMIT 100`;
       for(const row of pending){
         const id=row.patient_id,prior=open(id,row.card_payload);
@@ -309,8 +317,10 @@ export function createDoctorsHistory({sql,env,roster,source,documents,consultati
         if(!stored)continue;
         const docs=stored.document_payload?open(id+':documents',stored.document_payload):null;
         const card=enrichArchivedClinical(prior.card,docs,confirmed.get(id));
-        const payload=seal(id,{...prior,card,...(stored.document_payload&&!docs?{docComplete:false,hasDocs:false}:{})});
-        await sql`UPDATE doctor_patient_history SET card_payload=${payload},clinical_summary_version=2,
+        const needsLatestPlan=archiveNeedsLatestPlan(card,docs);
+        if(needsLatestPlan&&!prior.needsLatestPlan)backfillRetryAt=0;
+        const payload=seal(id,{...prior,card,needsLatestPlan,...(stored.document_payload&&!docs?{docComplete:false,hasDocs:false}:{})});
+        await sql`UPDATE doctor_patient_history SET card_payload=${payload},clinical_summary_version=3,
           clinical_psych_checked_at=CASE WHEN ${ready} THEN ${now()} ELSE clinical_psych_checked_at END
           WHERE scope=${scope} AND patient_id=${id} AND missing_count>=2 AND NOT suppressed
           AND card_payload=${row.card_payload} AND document_payload IS NOT DISTINCT FROM ${stored.document_payload??null}::text
@@ -333,7 +343,7 @@ export function createDoctorsHistory({sql,env,roster,source,documents,consultati
       const [old]=await sql`SELECT patient_id,card_payload,missing_count,suppressed,captured_at FROM doctor_patient_history WHERE scope=${scope}`;
       const known=old.flatMap(row=>{const data=open(row.patient_id,row.card_payload);return data?.card?[{...row,...data}]:[];});
       let incomplete=false;
-      const needsRepair=row=>row.missing_count>=2&&!row.suppressed&&(!row.docComplete||
+      const needsRepair=row=>row.missing_count>=2&&!row.suppressed&&(!row.docComplete||row.needsLatestPlan===true||
         !row.historicalImport&&row.missingPlan!==false&&Number(row.captured_at)>=now()-7*DAY);
       if(repairing&&!known.some(needsRepair)){backfillRetryAt=now()+15*60*1000;return true;}
       for await(const folder of documents.historicalFolders()){
@@ -352,7 +362,7 @@ export function createDoctorsHistory({sql,env,roster,source,documents,consultati
           oldPayload=stored?.document_payload??null;priorDocs=oldPayload?open(existing.patient_id+':documents',oldPayload):null;
           // Even older snapshots may be complete, but during the one-time
           // import verify missing types against the historic folder.
-          if(priorDocs?.view?.types?.length&&priorDocs.view.types.every(x=>x.status==='available'))continue;
+          if(!existing.needsLatestPlan&&priorDocs?.view?.types?.length&&priorDocs.view.types.every(x=>x.status==='available'))continue;
         }
         let loaded;try{loaded=await folder.load({admission:existing?.card.admission,discharge:existing?.card.discharge,knownPatient:Boolean(existing)});}catch{incomplete=true;continue;}
         if(!loaded)continue;
@@ -370,7 +380,7 @@ export function createDoctorsHistory({sql,env,roster,source,documents,consultati
         const card=existing?{...existing.card,admission:existing.card.admission||admission,discharge:existing.card.discharge||discharge,doctor:existing.card.doctor||docs.view.doctor}
           :{...snapshotPatient({id,childName:patient.childName,registryName:patient.registryName,admission,discharge:discharge&&discharge<=today?discharge:null,dischargeSource:discharge&&discharge<=today?'disk':null}),doctor:docs.view.doctor};
         const clinicalCard=enrichArchivedClinical(card,docs,null);
-        const payload=seal(id,{card:clinicalCard,hasDocs:docs.documents.length>0,docComplete:archiveDocumentsComplete(docs),missingPlan:!['plan','final'].every(kind=>docs.view?.types?.some(type=>type.type===kind&&type.status==='available')),historicalImport:existing?existing.historicalImport===true:true,docFingerprint:null,totalKopecks:existing?.totalKopecks??null,preliminaryTotalKopecks:existing?.preliminaryTotalKopecks??null});
+        const payload=seal(id,{card:clinicalCard,needsLatestPlan:archiveNeedsLatestPlan(clinicalCard,docs),hasDocs:docs.documents.length>0,docComplete:archiveDocumentsComplete(docs),missingPlan:!['plan','final'].every(kind=>docs.view?.types?.some(type=>type.type===kind&&type.status==='available')),historicalImport:existing?existing.historicalImport===true:true,docFingerprint:null,totalKopecks:existing?.totalKopecks??null,preliminaryTotalKopecks:money(loaded.preliminaryTotalKopecks)?loaded.preliminaryTotalKopecks:existing?.preliminaryTotalKopecks??null});
         const documentPayload=docs.documents.length?seal(id+':documents',docs):null;
         await sql.begin({isolation:'serializableReadWrite',idempotent:true},async tx=>{
           await tx`SELECT pg_advisory_xact_lock(hashtext(${scope}))`;

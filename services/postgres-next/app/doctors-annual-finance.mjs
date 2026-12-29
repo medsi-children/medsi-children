@@ -117,7 +117,9 @@ export async function scanAnnualFinance({source,root,matcher=createDoctorNameMat
 // verify part of the archive. A genuinely complete scan can correct old totals
 // downwards; no maximum-of-money heuristic and no addition of old snapshots.
 export function chooseAnnualSnapshot(previous,current){
-  if(!previous||current.status==='ready')return current;
+  if(!previous)return current;
+  if(previous.episodes>0&&current.episodes===0)return {...previous,stale:true,reviewFiles:current.reviewFiles,ambiguous:current.ambiguous};
+  if(current.status==='ready')return current;
   if(previous.status!=='ready'&&current.episodes>=previous.episodes&&current.plan.count>=previous.plan.count&&current.final.count>=previous.final.count)return current;
   return {...previous,stale:true,reviewFiles:current.reviewFiles,ambiguous:current.ambiguous};
 }

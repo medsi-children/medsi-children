@@ -1132,7 +1132,7 @@
       }else if(annual.plan&&annual.final){
         year.append(node('p','patient-finance-note','Госпитализаций с 1 января: '+annual.episodes+' · План '+annual.plan.count+'/'+annual.episodes+' · Итого '+annual.final.count+'/'+annual.episodes));
         year.append(metricsFor(annual.plan,annual.final,{totalLabel:'Оборот по планам'}));
-        if(annual.stale)year.append(node('p','patient-finance-note','Последняя успешная сверка: '+dateText(annual.asOf)));
+        if(annual.stale)year.append(node('p','patient-finance-note','Сохранённая сводка · '+dateText(annual.asOf)));
         if(annual.status==='partial'||annual.stale&&(annual.reviewFiles+annual.ambiguous)>0)year.append(node('p','patient-finance-note','Не полностью сверено · '+(annual.reviewFiles+annual.ambiguous)+' на проверке'));
       }
       card.append(year);

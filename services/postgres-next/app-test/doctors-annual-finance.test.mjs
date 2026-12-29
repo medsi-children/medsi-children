@@ -78,6 +78,8 @@ test('durable annual snapshot keeps complete coverage on partial scan and accept
   const ready={year:2026,asOf,status:'ready',episodes:2,reviewFiles:0,ambiguous:0,plan:{count:2,totalKopecks:300,averageKopecks:150},final:{count:1,totalKopecks:100,averageKopecks:100}};
   const partial={...ready,status:'partial',episodes:1,reviewFiles:1,plan:{count:1,totalKopecks:100,averageKopecks:100}};
   assert.deepEqual(chooseAnnualSnapshot(ready,partial),{...ready,stale:true,reviewFiles:1});
+  const empty={...ready,episodes:0,plan:{count:0,totalKopecks:null,averageKopecks:null},final:{count:0,totalKopecks:null,averageKopecks:null}};
+  assert.deepEqual(chooseAnnualSnapshot(ready,empty),{...ready,stale:true},'an unexpectedly empty folder cannot erase a verified nonempty history');
   const corrected={...ready,plan:{count:2,totalKopecks:200,averageKopecks:100}};
   assert.deepEqual(chooseAnnualSnapshot(ready,corrected),corrected);
   const rows=new Map();

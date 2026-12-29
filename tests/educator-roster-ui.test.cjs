@@ -1603,7 +1603,7 @@ test('professor rounds use the same section typography and preserve unfamiliar s
  assert.equal(nodes.find(n=>n.className==='patient-intake-title').textContent,'ЗАКЛЮЧЕНИЕ ПО КЛИНИЧЕСКОМУ ОБХОДУ ПРОФЕССОРА');
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-section-heading').map(n=>n.textContent),['ОСОБЕННОСТИ ДИНАМИКИ','ЗАКЛЮЧЕНИЕ']);
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-paragraph').map(n=>n.textContent),['Синтетический текст без изменений.',' Следующая исходная строка.']);
- for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-finance-2026-1/);
+ for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-archive-2026-1/);
 });
 
 test('orders preamble shows weight and height only as numeric values, without placeholders',()=>{
@@ -1822,4 +1822,12 @@ test('finance summary compares plan and final, and the series switch updates bot
  assert.ok(all(render([],annual)).some(n=>n.textContent==='8000000'),'year does not depend on daily history');
  assert.ok(all(render([],{year:2026,status:'loading'})).some(n=>n.textContent==='Сверяем планы на Диске…'));
 
+});
+
+test('archive import status remains concise, verifies role-authenticated endpoint and puts unknown discharge dates last',()=>{
+ const source=read('tutors/shared-patients.js');
+ assert.match(source,/В архиве: /);
+ assert.match(source,/Заполняется…/);
+ assert.match(source,/request\('\/patient-history'\)/);
+ assert.match(source,/String\(b\.discharge\|\|''\)\.localeCompare\(String\(a\.discharge\|\|''\)\)/);
 });

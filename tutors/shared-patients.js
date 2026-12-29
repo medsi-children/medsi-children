@@ -808,7 +808,7 @@
     row.append(identity,dates);
     if(patient.archived){
       const archive=node('div','patient-archive-stamp');
-      archive.append(node('span','','Выписан'),node('small','','Снимок от '+dateText(String(patient.archivedAt||'').slice(0,10))));
+      archive.append(node('span','',patient.discharge?'Выписан':'В архиве'),node('small','','Снимок от '+dateText(String(patient.archivedAt||'').slice(0,10))));
       row.append(archive);
     }else row.append(patientDeadline(patient,day,scale));
     if(!patient.hidden&&['doctor','psychologist'].includes(staffRole))row.append(patientClinicalTabs(patient));
@@ -1182,7 +1182,7 @@
       id('patientCount').textContent='';list.replaceChildren(financePanel(historyState.data,historyState.annual));return;
     }
     const rows=historyState.data.filter(p=>normalize(p.childName).includes(normalize(id('patientSearch').value)));
-    id('patientCount').textContent='Выписано: '+rows.length;
+    id('patientCount').textContent='В архиве: '+rows.length+(historyState.importStatus==='loading'||historyState.importStatus==='partial'?' · Заполняется…':'');
     list.replaceChildren(...(rows.length?rows.map(p=>patientRow(p,today(),14)):[node('li','patient-finance-panel patient-document-notice',historyState.data.length?'Пациенты не найдены':'Выписанные пациенты начнут появляться здесь после сохранения первых снимков.')]));
   }
   async function loadHistory(){
@@ -1192,16 +1192,32 @@
       const data=await request(mode==='archive'?'/patient-history':'/plan-history');
       const values=mode==='archive'?data.patients:data.days;
       if(!Array.isArray(values))throw Error('Не удалось загрузить данные.');
-      state.annual=data.annual;
-      state.data=values.slice().sort((a,b)=>mode==='archive'?String(b.discharge).localeCompare(String(a.discharge)):String(a.day).localeCompare(String(b.day)));
+      state.annual=data.annual;state.importStatus=data.importStatus;
+      state.data=values.slice().sort((a,b)=>mode==='archive'?String(b.discharge||'').localeCompare(String(a.discharge||'')):String(a.day).localeCompare(String(b.day)));
     }catch(error){state.error=error.message||'Данные временно недоступны.';}
     finally{
       state.loading=false;
       if(historyMode===mode&&historyState===state){
         renderPatients();
         if(mode==='finance'&&(state.annual?.status==='loading'||state.annual?.refreshing))pollAnnualFinance(state);
+        if(mode==='archive'&&['loading','partial'].includes(state.importStatus))pollArchiveImport(state);
       }
     }
+  }
+  function pollArchiveImport(state){
+    setTimeout(async()=>{
+      if(historyMode!=='archive'||historyState!==state)return;
+      try{
+        const data=await request('/patient-history');
+        if(historyState!==state||historyMode!=='archive'||!Array.isArray(data.patients))return;
+        if(state.importStatus!==data.importStatus||state.data.length!==data.patients.length){
+          state.importStatus=data.importStatus;
+          state.data=data.patients.slice().sort((a,b)=>String(b.discharge||'').localeCompare(String(a.discharge||'')));
+          renderPatients();
+        }
+      }catch(_){}
+      if(['loading','partial'].includes(state.importStatus))pollArchiveImport(state);
+    },30000);
   }
   function pollAnnualFinance(state){
     setTimeout(async()=>{

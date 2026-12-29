@@ -1603,7 +1603,7 @@ test('professor rounds use the same section typography and preserve unfamiliar s
  assert.equal(nodes.find(n=>n.className==='patient-intake-title').textContent,'ЗАКЛЮЧЕНИЕ ПО КЛИНИЧЕСКОМУ ОБХОДУ ПРОФЕССОРА');
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-section-heading').map(n=>n.textContent),['ОСОБЕННОСТИ ДИНАМИКИ','ЗАКЛЮЧЕНИЕ']);
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-paragraph').map(n=>n.textContent),['Синтетический текст без изменений.',' Следующая исходная строка.']);
- for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-archive-final-2026-1/);
+ for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-archive-fallback-2026-1/);
 });
 
 test('orders preamble shows weight and height only as numeric values, without placeholders',()=>{
@@ -1858,6 +1858,12 @@ test('archive neurology uses binary final statuses and one missing-plan label wi
  const absent=render({archived:true,archiveFinalServices:{available:false,present:false,eeg:null,neuro:null}});
  assert.equal(absent.children.length,1);assert.equal(absent.children[0].textContent,'Нет итогового плана');
  assert.equal(render({archived:true}).children[0].textContent,'—','migration pending is not falsely a missing finalized document');
+ const fallback=render({archived:true,archiveFinalServices:{available:true,present:true,source:'plan',plannedServices:{eeg:true,neuro:false},eeg:null,neuro:null}});
+ assert.equal(fallback.children[0].children[0].textContent,'ЭЭГ: есть');
+ assert.equal(fallback.children[0].children[1].textContent,'Запланирован');
+ assert.match(fallback.children[0].children[1].className,/patient-meter-unknown/);
+ assert.equal(fallback.children[1].children[0].textContent,'Осмотр: нет');
+ assert.equal(fallback.children[1].children.length,1);
  const live=render({archived:false,eegPlanned:true,eegCompleted:null,neuroPlanned:null});
  assert.equal(live.children[0].children[1].textContent,'Выполнено: нет');
  assert.equal(live.children[1].children[0].textContent,'Осмотр: нет данных');
@@ -1869,7 +1875,15 @@ test('archive professor result labels share the existing document vocabulary and
  assert.equal(label({type:'round',archiveFinal:true,status:'missing'},true),'Запланирован · выполнен');
  assert.equal(label({type:'round',archiveFinal:false,status:'missing'},true),'Не запланирован');
  assert.equal(label({type:'round',archiveFinal:null,status:'missing'},true),'—');
+ assert.equal(label({type:'round',archiveFinal:null,planned:true,status:'missing'},true),'Запланирован');
  assert.equal(label({type:'round',planned:true,status:'missing'},false),'Запланирован · результата пока нет');
  assert.equal(label({type:'intake',status:'missing'},true),'Нет документа');
  assert.match(source,/row.onclick=\(\)=>openPatientDocument\(patient,doc,resultLabel\)/);
+});
+
+test('archive cards retain discharge and admission dates but omit obsolete archive snapshot stamp',()=>{
+ const source=read('tutors/shared-patients.js');
+ assert.doesNotMatch(source,/patient-archive-stamp/);
+ assert.match(source,/dates.append\(patientDate\('Госпитализация',patient.admission\),discharge\)/);
+ assert.match(source,/if\(!patient.archived\)row.append\(patientDeadline\(patient,day,scale\)\)/);
 });

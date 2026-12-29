@@ -159,3 +159,24 @@ test('historical Disk provider verifies folder-bound documents and skips ambiguo
  const match=await docs.historicalNameMatches([{childName:name,episode:'2032-02-01'}]);
  assert.equal(match({childName:name}),true,'returned patient with new episode stays out of archive');
 });
+
+test('ordinary plan selector uses newest creation then modification in live and historical verified snapshots',async()=>{
+ const {createDoctorsDocuments}=await import('../app/doctors-documents.mjs');
+ const {createHash}=await import('node:crypto');
+ const id='a'.repeat(43),name='Тестов Пациент',folder='disk:/'+name,at=Date.parse('2032-01-15T12:00:00Z');
+ const patient={id,childName:name,episode:'2032-01-01',registry:true,registryDischarge:'2032-01-15'};
+ const records=new Map();
+ for(const [suffix,created,modified,total] of [['1','2032-01-12','2032-01-15',11000],['2','2032-01-13','2032-01-13',22000],['3','2032-01-13','2032-01-14',33000]]){
+   const path=folder+'/План обследования '+suffix+'.xlsx';
+   records.set(path,{bytes:book(footer('Предварительная стоимость','<c r="F10"><v>'+total+'</v></c>')),created,modified});
+ }
+ const stat=p=>({path:p,name:p.split('/').at(-1),type:'file',sha256:createHash('sha256').update(records.get(p).bytes).digest('hex'),created:records.get(p).created,modified:records.get(p).modified});
+ const disk={list:async p=>p==='disk:/'?[{type:'dir',name,path:folder}]:[...records.keys()].map(stat),stat:async p=>stat(p),download:async p=>records.get(p).bytes};
+ const docs=createDoctorsDocuments({env:{DOCTORS_DISK_ROOT:'disk:/',NEXT_SESSION_SECRET:'synthetic'},disk,listPatients:async()=>[patient],now:()=>at});
+ await docs.refreshAll();
+ const snapshot=await docs.snapshotVerified(patient,[patient]);
+ assert.equal(snapshot.latestPlanIds.length,1);assert.equal(snapshot.preliminaryTotalKopecks,3300000);
+ const [entry]=await Array.fromAsync(docs.historicalFolders()),loaded=await entry.load();
+ assert.equal(loaded.docs.latestPlanIds.length,1);assert.equal(loaded.preliminaryTotalKopecks,3300000);
+ assert.ok(loaded.docs.documents.some(d=>d.id===loaded.docs.latestPlanIds[0]));
+});

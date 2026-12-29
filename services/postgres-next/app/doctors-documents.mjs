@@ -6,7 +6,7 @@ import {DOMParser} from '@xmldom/xmldom';
 import {createDoctorsDisk,validDiskRoot,directDiskChild,diskVersion,verifyDiskBytes,excludedPlanSegment} from './doctors-disk.mjs';
 import {readPlanClinicalSummary,readPlanTotalKopecks,validIsoDate} from './doctors-xlsx.mjs';
 import {hospitalizationFolderMonth} from './doctors-disk-read.mjs';
-import {createDoctorNameMatcher,patientNameOptions,folderSurnameOptions} from './doctors-names.mjs';
+import {createDoctorNameMatcher,patientNameOptions,folderSurnameOptions,doctorNameOptions} from './doctors-names.mjs';
 
 export const DOCUMENT_TYPES=Object.freeze([
   ['intake','Первичный осмотр'],['orders','Лист назначений'],['plan','План обследования и лечения'],
@@ -289,15 +289,15 @@ function endDate(admission,discharge){
   if(validIsoDate(discharge)&&discharge>=admission)return discharge;
   return new Date(Date.parse(admission)+90*86400000).toISOString().slice(0,10);
 }
-export function verifyMedicalDocument({bytes,file,kind,patient,patients,matcher,folder,admission,discharge}){
+export function verifyMedicalDocument({bytes,file,kind,patient,patients,matcher,folder,admission,discharge,historical=false}){
   const extension=file.name.split('.').at(-1).toLowerCase();
-  if(!['docx','xlsx'].includes(extension)||!validIsoDate(admission))return null;
+  if(!['docx','xlsx'].includes(extension)||(!historical&&!validIsoDate(admission)))return null;
   let blocks;
   try{blocks=readMedicalDocument(bytes,extension);}catch{return null;}
   if(extension==='xlsx'){
     if(!['plan','final'].includes(kind))return null;
     let summary;try{summary=readPlanClinicalSummary(bytes,{allowReversed:true});}catch{return null;}
-    if(summary.admission!==admission||!owner(summary.patient,patient,patients,matcher,folder))return null;
+    if((!historical||validIsoDate(admission))&&summary.admission!==admission||!owner(summary.patient,patient,patients,matcher,folder))return null;
     return {blocks,date:summary.admission,doctor:treatingDoctor(blocks,kind),extension,dateKind:'admission',totalKopecks:readPlanTotalKopecks(bytes,{preliminary:kind==='plan'})};
   }
   if(['plan','final'].includes(kind))return null;
@@ -315,7 +315,12 @@ export function verifyMedicalDocument({bytes,file,kind,patient,patients,matcher,
     return {blocks,date:period.dates[0]||fileDate,doctor:null,extension,dateKind:period.dates.length?'period':'file'};
   }
   if(!names.length)return null;
-  const dates=wordDates(blocks),end=endDate(admission,discharge);
+  const dates=wordDates(blocks);
+  if(historical&&!validIsoDate(admission)){
+    const date=dates.length===1?dates[0]:null;
+    return {blocks,date,doctor:treatingDoctor(blocks,kind),extension,dateKind:'document'};
+  }
+  const end=endDate(admission,discharge);
   // Some professor notes contain only the patient's birth date, not the
   // encounter date. Use two agreeing current-course file timestamps only
   // for those notes, clearly label the displayed date as the FILE date.
@@ -475,7 +480,7 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
       if(queue.length>36)throw docError();
       for(const f of await source.list(path)){
         if(!directDiskChild(path,f)||excludedPlanSegment(f.name)||f.name.startsWith('~$'))continue;
-        if(f.type==='dir'&&depth<3&&!/архив|старые/iu.test(f.name)){const month=hospitalizationFolderMonth(f.path+'/file');if(!month||month===ctx.admission.slice(0,7))queue.push({path:f.path,depth:depth+1});}
+        if(f.type==='dir'&&depth<3&&!/архив|старые/iu.test(f.name)){const month=hospitalizationFolderMonth(f.path+'/file');if(ctx.historical&&!ctx.admission||!month||month===ctx.admission.slice(0,7))queue.push({path:f.path,depth:depth+1});}
         else if(f.type==='file'&&kindOf(f.name))files.push({...f,kind:kindOf(f.name)});
       }
       if(files.length>MAX_FILES)throw docError();
@@ -634,6 +639,67 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
     };
     return {view,documents,totalKopecks:latestTotal('final',saved.financialAmbiguous),preliminaryTotalKopecks:latestTotal('plan',saved.preliminaryAmbiguous),syncedAt:saved.syncedAt,fresh:saved.refreshAt>now()};
   }
+
+  // One migration pass, exclusively in the background. Clinical bytes never
+  // leave the provider; yield only the same verified read-only snapshot shape.
+  async function* historicalFolders(){
+    if(!enabled)return;
+    const {items}=await nameVariants?.list()||{items:[]};
+    const matcher=createDoctorNameMatcher(items);
+    const folders=(await rootFolders(true)).filter(f=>f.type==='dir'&&directDiskChild(root,f)&&!excludedPlanSegment(f.name)&&doctorNameOptions(f.name).length);
+    for(const folder of folders){
+      const patient={childName:folder.name,registry:true};
+      // HMAC opaque ID uses the same base64url syntax as current roster IDs.
+      patient.id=createHmac('sha256',secret).update(JSON.stringify(['historical-folder-v1',folder.path])).digest('base64url');
+      if(folders.some(other=>other.path!==folder.path&&matcher.matchesOptions(other.name,patientNameOptions(patient))))continue;
+      yield {patient, matches:other=>matcher.matchesOptions(folder.name,patientNameOptions(other)), async load(){
+        const ctx={folder,patient,patients:[patient],matcher,historical:true,admission:null,discharge:null};
+        const files=await candidates(ctx);
+        const versions=[];
+        for(const file of files.filter(f=>['plan','final'].includes(f.kind)&&/\.xlsx$/iu.test(f.name))){
+          const version=diskVersion(file);if(!version)continue;
+          const bytes=await source.download(file.path),current=await source.stat(file.path);
+          if(current.path!==file.path||current.name!==file.name||!verifyDiskBytes(bytes,version)||!verifyDiskBytes(bytes,diskVersion(current)))throw docError();
+          try{
+            const plan=readPlanClinicalSummary(bytes,{allowReversed:true});
+            if(owner(plan.patient,patient,[patient],matcher,folder.name)&&validIsoDate(plan.admission))versions.push({...plan,kind:file.kind,created:current.created||file.created,modified:current.modified||file.modified});
+          }catch{/* malformed workbooks do not establish clinical dates */}
+        }
+        // A folder may span several admissions. Only the latest verified
+        // admission is eligible; don't guess a discharge date from timestamps.
+        ctx.admission=versions.map(p=>p.admission).sort().at(-1)||null;
+        let plans=versions.filter(p=>p.admission===ctx.admission);
+        if(plans.some(p=>p.kind==='final'))plans=plans.filter(p=>p.kind==='final');
+        for(const key of ['created','modified']){
+          const times=plans.map(p=>Date.parse(p[key]));
+          if(times.length&&times.every(Number.isFinite)){const latest=Math.max(...times);plans=plans.filter((_,i)=>times[i]===latest);}
+        }
+        const discharge=plans[0]?.discharge;
+        ctx.discharge=validIsoDate(discharge)&&discharge>=ctx.admission&&plans.every(p=>p.discharge===discharge)?discharge:null;
+        patient.episode=ctx.admission;
+        const results=[];
+        for(const f of files){
+          const item=await inspect(ctx,f);
+          if(item)results.push(item);
+        }
+        if(!results.length&&!files.length)return null;
+        const types=DOCUMENT_TYPES.map(([type,label])=>{
+          const stored=results.filter(x=>x.metadata.type===type);
+          const documents=(type==='orders'?latestOrderVersions(stored):stored).map(x=>x.metadata);
+          return {type,label,documents,status:documents.length?'available':files.some(f=>f.kind===type)?'unverified':'missing'};
+        });
+        const syncedAt=now(),view={status:'ready',types,doctor:null,doctorEditable:false,syncedAt:new Date(syncedAt).toISOString()};
+        const documents=visibleResults({view,results}).map(x=>({...x.metadata,blocks:x.doc.blocks,doctor:x.doc.doctor,syncedAt:view.syncedAt}));
+        const doctor=results.find(x=>x.doc.doctor)?.doc.doctor??null;
+        return {patient,admission:ctx.admission,discharge:ctx.discharge,docs:{view:{...view,doctor},documents,syncedAt}};
+      }};
+    }
+  }
+  async function historicalNameMatches(patients){
+    const {items}=await nameVariants?.list()||{items:[]};
+    const matcher=createDoctorNameMatcher(items);
+    return card=>patients.some(p=>[p.childName,p.registryName].some(name=>matcher.matchesOptions(name,patientNameOptions(card)))||matcher.matchesOptions(card.childName,patientNameOptions(p)));
+  }
   async function savePhysician(patientId,value,access){
     if(!physicianStore)return {ok:false,status:503,message:'Сохранение врача временно недоступно.'};
     const current=await accessFor(patientId,access);
@@ -680,5 +746,5 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
   }
   function start(){if(!enabled||!stopped)return;stopped=false;void hydrate();timer=setTimeout(cycle,100);timer.unref?.();}
   function stop(){stopped=true;if(timer)clearTimeout(timer);timer=null;}
-  return {enabled,physicianEditable:Boolean(physicianStore),savePhysician,list,read,snapshotPhysician,snapshotVerified,refreshAll,start,stop};
+  return {enabled,physicianEditable:Boolean(physicianStore),savePhysician,list,read,snapshotPhysician,snapshotVerified,historicalFolders,historicalNameMatches,refreshAll,start,stop};
 }

@@ -78,16 +78,16 @@ export function createGreenwoodSource(env, request=fetch, now=Date.now) {
     const next=decodeGreenwood(body,column);
     const nextKeys=new Set(next.map(row=>row.key));
     // Capture the previous verified roster before replacing it and pruning its document cache.
-    if(latest&&!stale&&beforeRemoval&&latest.some(row=>!nextKeys.has(row.key))){
+    if(latest&&beforeRemoval&&latest.some(row=>!nextKeys.has(row.key))){
       try{await beforeRemoval();}catch{console.warn('MEDSI_PATIENT_HISTORY_BEFORE_REMOVAL_UNAVAILABLE');}
     }
     latest=next;
     lastComplete=new Date().toISOString();lastSuccessAt=now();
   };
-  return {configured:Boolean(id),onBeforeRemoval(handler){beforeRemoval=typeof handler==='function'?handler:null;},diagnostics:()=>({lastComplete,stale,counters:{patients:latest?.length||0,withAdmission:latest?.filter(r=>r.episode).length||0,withDischarge:latest?.filter(r=>r.discharge).length||0}}),async read({fresh=false,refresh:force=false,requireHealthy=false,cacheOnly=false}={}){
+  return {configured:Boolean(id),onBeforeRemoval(handler){beforeRemoval=typeof handler==='function'?handler:null;},diagnostics:()=>({lastComplete,stale,counters:{patients:latest?.length||0,withAdmission:latest?.filter(r=>r.episode).length||0,withDischarge:latest?.filter(r=>r.discharge).length||0}}),async read({fresh=false,refresh:force=false,requireHealthy=false,cacheOnly=false,allowLastHealthy=false}={}){
     if(!id)return [];
     if(cacheOnly){
-      if(!latest||stale||lastSuccessAt===null||now()-lastSuccessAt>900000)throw new Error('Greenwood unavailable');
+      if(!latest||lastSuccessAt===null||(!allowLastHealthy&&(stale||now()-lastSuccessAt>900000)))throw new Error('Greenwood unavailable');
       return latest;
     }
     if(!reading && (fresh || force || now()>=expires)){

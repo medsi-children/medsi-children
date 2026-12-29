@@ -42,14 +42,15 @@ test('a later partial or failed document refresh cannot erase a complete daily o
  assert.equal(chooseDailyPlanPoint(partial,{...partial,plans:0,totalKopecks:null}),partial);
  assert.equal(chooseDailyPlanPoint(full,{...partial,day:'2032-01-16'}).day,'2032-01-16');
 });
-test('archive requires real absence and a dated discharge, never hides or grants edit rights',()=>{
+test('archive requires real absence, never guesses a discharge date or grants edit rights',()=>{
   const card=snapshotPatient({id:'a'.repeat(43),childName:'Тестов Пациент',admission:'2032-01-01',discharge:'2032-01-15',editable:true,parents:[{phone:'+79999999999'}],syncIssue:{},eegEditable:true});
   assert.deepEqual(card.parents,[]);assert.equal(card.eegEditable,false);assert.equal(card.editable,false);assert.equal(card.syncIssue,undefined);
   assert.equal(archivedPatient({card,missingCount:1},'2032-01-15'),false);
-  assert.equal(archivedPatient({card,missingCount:2},'2032-01-14'),false);
+  assert.equal(archivedPatient({card,missingCount:2},'2032-01-14'),true);
   assert.equal(archivedPatient({card,missingCount:2},'2032-01-15'),true);
   assert.equal(archivedPatient({card,missingCount:2,suppressed:true},'2032-01-15'),false);
-  assert.equal(archivedPatient({card:{...card,discharge:null},missingCount:2},'2032-01-15'),false);
+  assert.equal(archivedPatient({card:{...card,discharge:null},missingCount:2},'2032-01-15'),true);
+  assert.equal(archivedPatient({card:{...card,admission:null,discharge:null},missingCount:2},'2032-01-15'),true);
 });
 test('history and finance endpoints require independently verified roles',async t=>{
   const id='a'.repeat(43),doc='b'.repeat(43),roles={doctor:{role:'doctor',teamProfile:'doctor'},director:{role:'doctor',teamProfile:'director'},psych:{role:'psychologist',teamProfile:'psychologist'},admin:{role:'administrator',teamProfile:'administrator'},ed:{role:'educator'},preview:{role:'doctor',teamProfile:'director',preview:true}};
@@ -137,4 +138,24 @@ test('actual verified preliminary file gives plan amount even without a final fi
  assert.equal(count,before);assert.equal(point.preliminaryTotalKopecks,3500050);assert.equal(point.totalKopecks,null);
  files.set(finalPath,final);time+=300001;await docs.refreshAll();before=count;point=await docs.snapshotVerified(patient,[patient]);
  assert.equal(count,before);assert.equal(point.preliminaryTotalKopecks,3500050);assert.equal(point.totalKopecks,4500000);
+});
+
+test('historical Disk provider verifies folder-bound documents and skips ambiguous folders',async()=>{
+ const {createDoctorsDocuments}=await import('../app/doctors-documents.mjs');
+ const {createHash}=await import('node:crypto');
+ const name='Тестов Пациент',folder='disk:/'+name,at=Date.parse('2032-01-15T12:00:00Z');
+ const path=folder+'/Итоговый план.xlsx',bytes=book(footer('Итого','<c r="F10"><v>123.50</v></c>'));
+ const dir={type:'dir',name,path:folder};
+ const file={path,name:path.split('/').at(-1),type:'file',sha256:createHash('sha256').update(bytes).digest('hex'),created:'2032-01-14T12:00:00Z',modified:'2032-01-14T12:00:00Z'};
+ const disk={list:async p=>p==='disk:/'?[dir]:[file],stat:async p=>file,download:async()=>bytes};
+ const docs=createDoctorsDocuments({env:{DOCTORS_DISK_ROOT:'disk:/',NEXT_SESSION_SECRET:'synthetic'},disk,listPatients:async()=>[],now:()=>at});
+ const [entry]=await Array.fromAsync(docs.historicalFolders());
+ assert.equal(entry.matches({childName:name}),true);
+ assert.equal(entry.matches({childName:'Другой Пациент'}),false);
+ const loaded=await entry.load();
+ assert.equal(loaded.admission,'2032-01-01');assert.equal(loaded.discharge,'2032-01-15');
+ assert.equal(loaded.docs.documents.length,1);assert.equal(loaded.docs.view.types.find(t=>t.type==='final').status,'available');
+ assert.equal(loaded.docs.documents[0].originalUrl,undefined);
+ const match=await docs.historicalNameMatches([{childName:name,episode:'2032-02-01'}]);
+ assert.equal(match({childName:name}),true,'returned patient with new episode stays out of archive');
 });

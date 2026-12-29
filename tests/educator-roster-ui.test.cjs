@@ -1057,7 +1057,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=patient-plan-totals-1/);
+  assert.match(html,/shared-patients\.css\?v=patient-finance-2026-1/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1603,7 +1603,7 @@ test('professor rounds use the same section typography and preserve unfamiliar s
  assert.equal(nodes.find(n=>n.className==='patient-intake-title').textContent,'ЗАКЛЮЧЕНИЕ ПО КЛИНИЧЕСКОМУ ОБХОДУ ПРОФЕССОРА');
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-section-heading').map(n=>n.textContent),['ОСОБЕННОСТИ ДИНАМИКИ','ЗАКЛЮЧЕНИЕ']);
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-paragraph').map(n=>n.textContent),['Синтетический текст без изменений.',' Следующая исходная строка.']);
- for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-plan-totals-1/);
+ for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-archive-2026-1/);
 });
 
 test('orders preamble shows weight and height only as numeric values, without placeholders',()=>{
@@ -1810,4 +1810,24 @@ test('finance summary compares plan and final, and the series switch updates bot
  calls.length=0;view=render([day]);assert.deepEqual(calls,['preliminaryTotalKopecks','preliminaryAverageKopecks']);
  assert.equal(all(view).find(n=>n.tag==='button'&&n.textContent==='План').attrs['aria-pressed'],'true');
  all(view).find(n=>n.tag==='button'&&n.textContent==='Итого').onclick();calls.length=0;render([day]);assert.deepEqual(calls,['totalKopecks','averageKopecks']);
+ const annual={year:2026,status:'partial',episodes:100,reviewFiles:2,ambiguous:1,plan:{count:80,totalKopecks:8000000,averageKopecks:100000},final:{count:50,totalKopecks:6000000,averageKopecks:120000}};
+ calls.length=0;view=render([day],annual);
+ const annualTexts=all(view).map(n=>n.textContent).filter(Boolean);
+ assert.ok(annualTexts.includes('2026 · с 1 января'));
+ assert.ok(annualTexts.includes('Оборот по планам')&&annualTexts.includes('Срез пациентов'));
+ assert.ok(annualTexts.includes('8000000')&&annualTexts.includes('6000000')&&annualTexts.includes('125000'));
+ assert.ok(annualTexts.includes('По суммам: 80')&&annualTexts.includes('По суммам: 50'));
+ assert.ok(annualTexts.includes('Не полностью сверено · 3 на проверке'));
+ assert.deepEqual(calls,['totalKopecks','averageKopecks'],'annual cohort is not added to daily chart');
+ assert.ok(all(render([],annual)).some(n=>n.textContent==='8000000'),'year does not depend on daily history');
+ assert.ok(all(render([],{year:2026,status:'loading'})).some(n=>n.textContent==='Сверяем планы на Диске…'));
+
+});
+
+test('archive import status remains concise, verifies role-authenticated endpoint and puts unknown discharge dates last',()=>{
+ const source=read('tutors/shared-patients.js');
+ assert.match(source,/В архиве: /);
+ assert.match(source,/Заполняется…/);
+ assert.match(source,/request\('\/patient-history'\)/);
+ assert.match(source,/String\(b\.discharge\|\|''\)\.localeCompare\(String\(a\.discharge\|\|''\)\)/);
 });

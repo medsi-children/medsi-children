@@ -203,12 +203,12 @@ export function createDoctorsRouter(services, env) {
   router.get('/patient-history',run(async(req,res)=>{
     if(!req.canReadPatientHistory)return fail(res,403,'Недостаточно прав.');
     if(!services.doctorsHistory?.enabled)return fail(res,503,'Архив временно недоступен.');
-    return {ok:true,patients:await services.doctorsHistory.archive({clinical:req.canReadPatientDocuments===true})};
+    return {ok:true,patients:await services.doctorsHistory.archive({clinical:req.canReadPatientDocuments===true}),importStatus:await services.doctorsHistory.importStatus?.()};
   }));
   router.get('/plan-history',run(async(req,res)=>{
     if(!req.canReadPlanHistory)return fail(res,403,'Недостаточно прав.');
     if(!services.doctorsHistory?.enabled)return fail(res,503,'Аналитика временно недоступна.');
-    return {ok:true,days:await services.doctorsHistory.analytics()};
+    return {ok:true,days:await services.doctorsHistory.analytics(),annual:services.doctorsAnnualFinance?.summary()??null};
   }));
   const historyDocument=async(req,res,read)=>{
     if(!req.canReadPatientHistory||!req.canReadPatientDocuments)return fail(res,403,'Недостаточно прав.');

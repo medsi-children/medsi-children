@@ -83,7 +83,7 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
   // no raw source paths, medical text or names in SQL columns or logs.
   const scope=enabled?createHmac('sha256',secret).update(JSON.stringify(['patient-history-v1',env.DOCTORS_GREENWOOD_SHEET_ID,env.DOCTORS_DISK_ROOT||''])).digest('hex'):'';
   const key=enabled?createHash('sha256').update('medsi-private-patient-history-v1\0').update(secret).digest():null;
-  let prepared,working,timer,stopped=true,backfillWorking,firstBackfillVersion,backfillComplete=false,backfillRetryAt=0;
+  let prepared,working,timer,stopped=true,backfillWorking,firstBackfillVersion,backfillRetryAt=0;
   const prepare=()=>prepared||=(async()=>{
     await sql`CREATE TABLE IF NOT EXISTS doctor_patient_history (
       scope text NOT NULL, patient_id text NOT NULL, captured_at bigint NOT NULL, missing_count integer NOT NULL DEFAULT 0,
@@ -164,6 +164,7 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
           let docPayload=sameIdentity?oldRow?.document_payload||null:null;
           let docFingerprint=sameIdentity?prior?.docFingerprint||null:null;
           let docComplete=sameIdentity?prior?.docComplete===true:false;
+          let missingPlan=sameIdentity?prior?.missingPlan!==false:true;
           if(entry.docs){
             // Identical verified content is not re-encrypted and rewritten
             // every two minutes. IDs include the verified document version.
@@ -172,13 +173,13 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
               try{const priorDocs=docPayload?open(entry.id+':documents',docPayload):null;
                 const partial=!entry.docs.documents.length||entry.docs.view?.types?.some(type=>['unavailable','unverified','loading','stale'].includes(type.status));
                 const merged=partial?mergeArchiveDocuments(priorDocs,entry.docs):entry.docs;
-                docPayload=seal(entry.id+':documents',merged);docFingerprint=fingerprint;docComplete=archiveDocumentsComplete(merged);}
+                docPayload=seal(entry.id+':documents',merged);docFingerprint=fingerprint;docComplete=archiveDocumentsComplete(merged);missingPlan=!['plan','final'].every(kind=>merged.view?.types?.some(type=>type.type===kind&&type.status==='available'));}
               catch{/* retain an older verified snapshot */}
             }
           }
           const totalKopecks=money(entry.lastKnownTotalKopecks)?entry.lastKnownTotalKopecks:sameIdentity&&money(prior?.totalKopecks)?prior.totalKopecks:null;
           const preliminaryTotalKopecks=money(entry.lastKnownPreliminaryTotalKopecks)?entry.lastKnownPreliminaryTotalKopecks:sameIdentity&&money(prior?.preliminaryTotalKopecks)?prior.preliminaryTotalKopecks:null;
-          const payload=seal(entry.id,{card:entry.card,hasDocs:Boolean(docPayload),docComplete,docFingerprint,totalKopecks,preliminaryTotalKopecks});
+          const payload=seal(entry.id,{card:entry.card,hasDocs:Boolean(docPayload),docComplete,missingPlan,docFingerprint,totalKopecks,preliminaryTotalKopecks});
           await tx`INSERT INTO doctor_patient_history(scope,patient_id,captured_at,missing_count,suppressed,card_payload,document_payload,discharge_day_key)
             VALUES(${scope},${entry.id},${capturedAt},0,false,${payload},${docPayload},${dayKey(entry.card.discharge)})
             ON CONFLICT(scope,patient_id) DO UPDATE SET captured_at=EXCLUDED.captured_at,missing_count=0,suppressed=false,card_payload=EXCLUDED.card_payload,document_payload=EXCLUDED.document_payload,discharge_day_key=EXCLUDED.discharge_day_key`;
@@ -283,12 +284,13 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
     await prepare();
     const [done]=await sql`SELECT completed_at FROM doctor_history_backfill WHERE scope=${scope}`;
     const repairing=done.length>0;
-    if(repairing)backfillComplete=true;
     backfillWorking=withDoctorsHistoricalScan(async()=>{
-      const [old]=await sql`SELECT patient_id,card_payload,missing_count,suppressed FROM doctor_patient_history WHERE scope=${scope}`;
+      const [old]=await sql`SELECT patient_id,card_payload,missing_count,suppressed,captured_at FROM doctor_patient_history WHERE scope=${scope}`;
       const known=old.flatMap(row=>{const data=open(row.patient_id,row.card_payload);return data?.card?[{...row,...data}]:[];});
       let incomplete=false;
-      if(repairing&&!known.some(row=>row.missing_count>=2&&!row.suppressed&&!row.docComplete)){backfillRetryAt=now()+15*60*1000;return true;}
+      const needsRepair=row=>row.missing_count>=2&&!row.suppressed&&(!row.docComplete||
+        !row.historicalImport&&row.missingPlan!==false&&Number(row.captured_at)>=now()-7*DAY);
+      if(repairing&&!known.some(needsRepair)){backfillRetryAt=now()+15*60*1000;return true;}
       for await(const folder of documents.historicalFolders()){
         if(folder.ambiguous){incomplete=true;continue;}
         let registry=await source.current({cacheOnly:true,requireHealthy:true});
@@ -298,7 +300,7 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
         if(matching.some(row=>row.suppressed||row.missing_count<2))continue;
         if(matching.length>1){incomplete=true;continue;}
         const existing=matching[0];
-        if(repairing&&(!existing||existing.docComplete))continue;
+        if(repairing&&(!existing||!needsRepair(existing)))continue;
         let oldPayload=null,priorDocs=null;
         if(existing){
           const [[stored]]=await sql`SELECT document_payload FROM doctor_patient_history WHERE scope=${scope} AND patient_id=${existing.patient_id}`;
@@ -322,7 +324,7 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
           createHmac('sha256',secret).update('doctor-patient:greenwood:'+fullName(name)+'|'+(admission||'undated')).digest('base64url')))];
         const card=existing?{...existing.card,admission:existing.card.admission||admission,discharge:existing.card.discharge||discharge,doctor:existing.card.doctor||docs.view.doctor}
           :{...snapshotPatient({id,childName:patient.childName,registryName:patient.registryName,admission,discharge:discharge&&discharge<=today?discharge:null,dischargeSource:discharge&&discharge<=today?'disk':null}),doctor:docs.view.doctor};
-        const payload=seal(id,{card,hasDocs:docs.documents.length>0,docComplete:archiveDocumentsComplete(docs),docFingerprint:null,totalKopecks:existing?.totalKopecks??null,preliminaryTotalKopecks:existing?.preliminaryTotalKopecks??null});
+        const payload=seal(id,{card,hasDocs:docs.documents.length>0,docComplete:archiveDocumentsComplete(docs),missingPlan:!['plan','final'].every(kind=>docs.view?.types?.some(type=>type.type===kind&&type.status==='available')),historicalImport:existing?existing.historicalImport===true:true,docFingerprint:null,totalKopecks:existing?.totalKopecks??null,preliminaryTotalKopecks:existing?.preliminaryTotalKopecks??null});
         const documentPayload=docs.documents.length?seal(id+':documents',docs):null;
         await sql.begin({isolation:'serializableReadWrite',idempotent:true},async tx=>{
           await tx`SELECT pg_advisory_xact_lock(hashtext(${scope}))`;
@@ -337,11 +339,11 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
       if(incomplete)throw Error('Historical document scan incomplete');
       if(repairing){backfillRetryAt=now()+15*60*1000;return true;}
       await sql`INSERT INTO doctor_history_backfill(scope,completed_at) VALUES(${scope},${now()}) ON CONFLICT DO NOTHING`;
-      backfillComplete=true;backfillRetryAt=now()+15*60*1000;console.info('MEDSI_PATIENT_HISTORY_BACKFILL_COMPLETE');return true;
+      backfillRetryAt=now()+15*60*1000;console.info('MEDSI_PATIENT_HISTORY_BACKFILL_COMPLETE');return true;
     }).catch(()=>{backfillRetryAt=now()+15*60*1000;console.warn('MEDSI_PATIENT_HISTORY_BACKFILL_UNAVAILABLE');return false;}).finally(()=>{backfillWorking=null;});
     return backfillWorking;
   }
-  async function cycle(){try{if(await capture())void backfill().catch(()=>console.warn('MEDSI_PATIENT_HISTORY_BACKFILL_UNAVAILABLE'));}catch{console.warn('MEDSI_PATIENT_HISTORY_SNAPSHOT_UNAVAILABLE');}finally{if(!stopped){timer=setTimeout(cycle,120000);timer.unref?.();}}}
+  async function cycle(){try{await source.current({requireHealthy:true,refresh:true});if(await capture())void backfill().catch(()=>console.warn('MEDSI_PATIENT_HISTORY_BACKFILL_UNAVAILABLE'));}catch{console.warn('MEDSI_PATIENT_HISTORY_SNAPSHOT_UNAVAILABLE');}finally{if(!stopped){timer=setTimeout(cycle,120000);timer.unref?.();}}}
   function start(){if(!enabled||!stopped)return;stopped=false;timer=setTimeout(cycle,30000);timer.unref?.();}
   function stop(){stopped=true;clearTimeout(timer);}
   return {enabled,capture,captureBeforeRemoval,backfill,importStatus,start,stop,archive,inventory,document,analytics};

@@ -334,8 +334,8 @@
       for(const service of neuroServices){
         const completed=final?.[service.key]===true,known=completed||final?.available;
         const row=node('div','patient-eeg patient-neuro-line');
-        row.append(node('span','patient-eeg-status patient-meter-'+(completed?'yes':known?'no':'unknown'),service.label+': '+(completed?'есть':known?'нет':'—')));
-        row.append(completed?node('span','patient-neuro-completion patient-meter-yes','✓ Выполнено'):node('span','patient-neuro-empty','—'));
+        row.append(node('span','patient-eeg-status patient-meter-'+(completed?'yes':'unknown'),service.label+': '+(completed?'есть':known?'нет':'—')));
+        if(completed)row.append(node('span','patient-neuro-completion patient-meter-yes','✓ Выполнено'));
         block.append(row);
       }
       return block;

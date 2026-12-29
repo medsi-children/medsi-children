@@ -1854,7 +1854,7 @@ test('archive neurology uses binary final statuses and one missing-plan label wi
  assert.equal(result.children[0].children[1].textContent,'✓ Выполнено');
  assert.match(result.children[0].children[1].className,/patient-meter-yes/);
  assert.equal(result.children[1].children[0].textContent,'Осмотр: нет');
- assert.equal(result.children[1].children[1].textContent,'—');
+ assert.equal(result.children[1].children.length,1);assert.match(result.children[1].children[0].className,/patient-meter-unknown/);
  const absent=render({archived:true,archiveFinalServices:{available:false,present:false,eeg:null,neuro:null}});
  assert.equal(absent.children.length,1);assert.equal(absent.children[0].textContent,'Нет итогового плана');
  assert.equal(render({archived:true}).children[0].textContent,'—','migration pending is not falsely a missing finalized document');

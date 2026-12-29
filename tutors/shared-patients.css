@@ -450,3 +450,6 @@ body[data-screen="screenChoose"] #screenChoose .educator-actions #patientHistory
 .patient-finance-average{gap:9px}
 .patient-finance-series{background:color-mix(in srgb,#20a99c 9%,transparent)}
 .patient-finance-series button{flex:1}
+
+.patient-finance-year{display:grid;gap:10px;padding-bottom:16px;border-bottom:1px solid color-mix(in srgb,currentColor 14%,transparent)}
+.patient-finance-count{font-size:11px;opacity:.72}

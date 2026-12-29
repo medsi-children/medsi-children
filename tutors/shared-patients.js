@@ -1107,32 +1107,48 @@
     for(const point of labels)mk('text',{x:x(point),y:H-7,'text-anchor':'middle',fill:'currentColor','font-size':labels.length>5?9:10,opacity:'.75'},dateText(point.day).slice(0,5));
     figure.append(svg);return figure;
   }
-  function financePanel(all){
+  function financePanel(all,annual=null){
     const card=node('li','patient-finance-panel');
-    if(!all.length){card.append(node('h3','','Здесь появится динамика'),node('p','patient-document-notice','Бот начинает сохранять данные с момента запуска раздела. История будет накапливаться по дням.'));return card;}
+    const metricsFor=(planData,finalData,{totalLabel='Сумма планов',averageLabel='Средний чек'}={})=>{
+      const metrics=node('div','patient-finance-metrics');
+      for(const [field,label,style] of [['totalKopecks',totalLabel,'turnover'],['averageKopecks',averageLabel,'average']]){
+        const section=node('section','patient-finance-metric patient-finance-'+style);
+        section.append(node('span','patient-finance-heading',label));
+        for(const [name,data] of [['План:',planData],['Итого:',finalData]]){
+          const line=node('div','patient-finance-split');
+          line.append(node('span','',name),node('strong','',currency(data[field])));
+          if(field==='averageKopecks'&&Number.isInteger(data.count))line.append(node('small','patient-finance-count','По суммам: '+data.count));
+          section.append(line);
+        }
+        metrics.append(section);
+      }
+      return metrics;
+    };
+    if(annual){
+      const year=node('section','patient-finance-year');
+      year.append(node('h3','','2026 · с 1 января'));
+      if(annual.status==='loading'||annual.status==='unavailable'){
+        year.append(node('p','patient-finance-note',annual.status==='loading'?'Сверяем планы на Диске…':'Годовая сводка недоступна'));
+      }else if(annual.plan&&annual.final){
+        year.append(node('p','patient-finance-note','Госпитализаций с 1 января: '+annual.episodes+' · План '+annual.plan.count+'/'+annual.episodes+' · Итого '+annual.final.count+'/'+annual.episodes));
+        year.append(metricsFor(annual.plan,annual.final,{totalLabel:'Оборот по планам'}));
+        if(annual.stale)year.append(node('p','patient-finance-note','Сохранённая сводка · '+dateText(annual.asOf)));
+        if(annual.status==='partial'||annual.stale&&(annual.reviewFiles+annual.ambiguous)>0)year.append(node('p','patient-finance-note','Не полностью сверено · '+(annual.reviewFiles+annual.ambiguous)+' на проверке'));
+      }
+      card.append(year);
+    }
+    if(!all.length){card.append(node('h3','','Динамика по дням'),node('p','patient-finance-note','Пока нет дневных снимков.'));return card;}
     const latest=all.at(-1),cutoff=new Date(Date.parse(latest.day+'T00:00:00Z')-(historyPeriod-1)*86400000).toISOString().slice(0,10);
     const points=all.filter(p=>p.day>=cutoff);
-    // On a fresh device, show available estimates rather than an empty chart.
-    // A manually selected series always wins, even when it has no data.
     if(!financeSeriesChosen)financeSeries=points.some(p=>Number.isSafeInteger(p.totalKopecks))?'final':points.some(p=>Number.isSafeInteger(p.preliminaryTotalKopecks))?'plan':'final';
     const coverage=day=>Number.isInteger(day.preliminaryPlans)?'План '+day.preliminaryPlans+'/'+day.preliminaryPatients+' · Итого '+day.plans+'/'+day.patients:'Итого '+day.plans+'/'+day.patients;
     const timeLabel=at=>at?new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'}).format(new Date(at)):'';
     const current=node('div','patient-finance-day');
     const currentTime=timeLabel(latest.observedAt),preliminaryTime=timeLabel(latest.preliminaryObservedAt);
-    current.append(node('strong','',new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(latest.day+'T00:00:00Z')).replace(/\s*г\.$/u,'')),node('span','',coverage(latest)+(currentTime&&(!preliminaryTime||preliminaryTime===currentTime)?' · '+currentTime:'')));
-    const metrics=node('div','patient-finance-metrics');
-    const turnover=node('section','patient-finance-metric patient-finance-turnover');
-    const plan=node('div','patient-finance-split'),final=node('div','patient-finance-split');
-    plan.append(node('span','','План:'),node('strong','',currency(latest.preliminaryTotalKopecks)));
-    final.append(node('span','','Итого:'),node('strong','',currency(latest.totalKopecks)));
-    if(preliminaryTime&&preliminaryTime!==currentTime){plan.title='Снимок в '+preliminaryTime;final.title='Снимок в '+currentTime;}
-    turnover.append(node('span','patient-finance-heading','Оборот'),plan,final);
-    const average=node('section','patient-finance-metric patient-finance-average');
-    const planAverage=node('div','patient-finance-split'),finalAverage=node('div','patient-finance-split');
-    planAverage.append(node('span','','План:'),node('strong','',currency(latest.preliminaryAverageKopecks)));
-    finalAverage.append(node('span','','Итого:'),node('strong','',currency(latest.averageKopecks)));
-    average.append(node('span','patient-finance-heading','Средний чек'),planAverage,finalAverage);metrics.append(turnover,average);
-    card.append(current,metrics);
+    current.append(node('h3','','Срез пациентов'),node('strong','',new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(latest.day+'T00:00:00Z')).replace(/\s*г\.$/u,'')),node('span','',coverage(latest)+(currentTime&&(!preliminaryTime||preliminaryTime===currentTime)?' · '+currentTime:'')));
+    if(preliminaryTime&&preliminaryTime!==currentTime)current.append(node('span','','План '+preliminaryTime+' · Итого '+currentTime));
+    card.append(current,metricsFor({totalKopecks:latest.preliminaryTotalKopecks,averageKopecks:latest.preliminaryAverageKopecks,count:latest.preliminaryPlans},{totalKopecks:latest.totalKopecks,averageKopecks:latest.averageKopecks,count:latest.plans}));
+    card.append(node('h3','','Динамика срезов'));
     const series=node('div','patient-finance-periods patient-finance-series');series.setAttribute('aria-label','Данные графиков');
     for(const [key,label] of [['plan','План'],['final','Итого']]){
       const button=node('button','patient-clinical-segment',label);button.type='button';button.setAttribute('aria-pressed',String(key===financeSeries));
@@ -1144,7 +1160,7 @@
       button.onclick=()=>{historyPeriod=n;renderPatients();};periods.append(button);
     }
     const totalField=financeSeries==='plan'?'preliminaryTotalKopecks':'totalKopecks',averageField=financeSeries==='plan'?'preliminaryAverageKopecks':'averageKopecks';
-    card.append(series,periods,chartLine(points,totalField,'Оборот по дням','#20a99c'),chartLine(points,averageField,'Средний чек по дням','#8370cc'));
+    card.append(series,periods,chartLine(points,totalField,'Суммы планов по дням','#20a99c'),chartLine(points,averageField,'Средний чек по срезам','#8370cc'));
     const rows=node('div','patient-finance-days');
     for(const day of points.slice().reverse()){
       const line=node('div','patient-finance-day-row');
@@ -1163,7 +1179,7 @@
     }
     if(historyState.error){id('patientCount').textContent='';list.replaceChildren(node('li','patient-finance-panel patient-document-notice',historyState.error));return;}
     if(historyMode==='finance'){
-      id('patientCount').textContent='';list.replaceChildren(financePanel(historyState.data));return;
+      id('patientCount').textContent='';list.replaceChildren(financePanel(historyState.data,historyState.annual));return;
     }
     const rows=historyState.data.filter(p=>normalize(p.childName).includes(normalize(id('patientSearch').value)));
     id('patientCount').textContent='Выписано: '+rows.length;
@@ -1176,9 +1192,28 @@
       const data=await request(mode==='archive'?'/patient-history':'/plan-history');
       const values=mode==='archive'?data.patients:data.days;
       if(!Array.isArray(values))throw Error('Не удалось загрузить данные.');
+      state.annual=data.annual;
       state.data=values.slice().sort((a,b)=>mode==='archive'?String(b.discharge).localeCompare(String(a.discharge)):String(a.day).localeCompare(String(b.day)));
     }catch(error){state.error=error.message||'Данные временно недоступны.';}
-    finally{state.loading=false;if(historyMode===mode&&historyState===state)renderPatients();}
+    finally{
+      state.loading=false;
+      if(historyMode===mode&&historyState===state){
+        renderPatients();
+        if(mode==='finance'&&(state.annual?.status==='loading'||state.annual?.refreshing))pollAnnualFinance(state);
+      }
+    }
+  }
+  function pollAnnualFinance(state){
+    setTimeout(async()=>{
+      if(historyMode!=='finance'||historyState!==state)return;
+      try{
+        const data=await request('/plan-history');
+        if(historyState!==state||historyMode!=='finance')return;
+        state.annual=data.annual;
+        renderPatients();
+        if(state.annual?.status==='loading'||state.annual?.refreshing)pollAnnualFinance(state);
+      }catch(_){}
+    },10000);
   }
   function renderPatients(){
     const search=id('patientSearch').closest?.('.patient-search');

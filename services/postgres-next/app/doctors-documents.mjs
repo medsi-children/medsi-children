@@ -652,7 +652,7 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
       // HMAC opaque ID uses the same base64url syntax as current roster IDs.
       patient.id=createHmac('sha256',secret).update(JSON.stringify(['historical-folder-v1',folder.path])).digest('base64url');
       if(folders.some(other=>other.path!==folder.path&&matcher.matchesOptions(other.name,patientNameOptions(patient))))continue;
-      yield {patient, matches:other=>matcher.matchesOptions(folder.name,patientNameOptions(other)), async load(){
+      yield {patient, matches:other=>matcher.matchesOptions(folder.name,patientNameOptions(other)), async load({admission:expectedAdmission,discharge:expectedDischarge}={}){
         const ctx={folder,patient,patients:[patient],matcher,historical:true,admission:null,discharge:null};
         const files=await candidates(ctx);
         const versions=[];
@@ -667,7 +667,7 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
         }
         // A folder may span several admissions. Only the latest verified
         // admission is eligible; don't guess a discharge date from timestamps.
-        ctx.admission=versions.map(p=>p.admission).sort().at(-1)||null;
+        ctx.admission=validIsoDate(expectedAdmission)?expectedAdmission:versions.map(p=>p.admission).sort().at(-1)||null;
         let plans=versions.filter(p=>p.admission===ctx.admission);
         if(plans.some(p=>p.kind==='final'))plans=plans.filter(p=>p.kind==='final');
         for(const key of ['created','modified']){
@@ -675,7 +675,7 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
           if(times.length&&times.every(Number.isFinite)){const latest=Math.max(...times);plans=plans.filter((_,i)=>times[i]===latest);}
         }
         const discharge=plans[0]?.discharge;
-        ctx.discharge=validIsoDate(discharge)&&discharge>=ctx.admission&&plans.every(p=>p.discharge===discharge)?discharge:null;
+        ctx.discharge=validIsoDate(expectedDischarge)&&expectedDischarge>=ctx.admission?expectedDischarge:validIsoDate(discharge)&&discharge>=ctx.admission&&plans.every(p=>p.discharge===discharge)?discharge:null;
         patient.episode=ctx.admission;
         const results=[];
         for(const f of files){

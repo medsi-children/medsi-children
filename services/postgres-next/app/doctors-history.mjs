@@ -131,7 +131,7 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
             const payload=seal(entry.id,{card:entry.card,hasDocs:false});
             await tx`INSERT INTO doctor_patient_history(scope,patient_id,captured_at,missing_count,suppressed,card_payload)
               VALUES(${scope},${entry.id},${capturedAt},0,true,${payload})
-              ON CONFLICT(scope,patient_id) DO UPDATE SET suppressed=true,missing_count=0,card_payload=${payload},document_payload=NULL`;
+              ON CONFLICT(scope,patient_id) DO UPDATE SET suppressed=true,missing_count=0`;
             continue;
           }
           const oldRow=previous.get(entry.id);
@@ -210,11 +210,11 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
     for(const result of candidates){
       // A returning patient may have a new episode-scoped roster ID.
       if(matchesCurrent?.(result.card))continue;
-      if(validIsoDate(result.card.discharge)&&result.card.discharge>today)
+      if(result.card.discharge&&(!validIsoDate(result.card.discharge)||result.card.discharge>today||validIsoDate(result.card.admission)&&result.card.discharge<result.card.admission))
         result.card={...result.card,discharge:null,dischargeSource:null};
       filtered.push(result);
     }
-    return filtered;
+    return filtered.sort((a,b)=>String(b.card.discharge||'').localeCompare(String(a.card.discharge||''))||String(a.card.childName).localeCompare(String(b.card.childName),'ru'));
   }
   async function archive({clinical=false}={}){
     return (await rows()).map(({card,hasDocs,capturedAt})=>{
@@ -250,7 +250,7 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
     const [done]=await sql`SELECT completed_at FROM doctor_history_backfill WHERE scope=${scope}`;
     if(done.length){backfillComplete=true;return;}
     backfillWorking=withDoctorsHistoricalScan(async()=>{
-      const [old]=await sql`SELECT patient_id,card_payload,document_payload,missing_count,suppressed FROM doctor_patient_history WHERE scope=${scope}`;
+      const [old]=await sql`SELECT patient_id,card_payload,missing_count,suppressed FROM doctor_patient_history WHERE scope=${scope}`;
       const known=old.flatMap(row=>{const data=open(row.patient_id,row.card_payload);return data?.card?[{...row,...data}]:[];});
       let incomplete=false;
       for await(const folder of documents.historicalFolders()){
@@ -261,7 +261,7 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
         if(matching.some(row=>row.suppressed||row.missing_count<2)||matching.length>1)continue;
         const existing=matching[0];
         if(existing?.hasDocs)continue;
-        let loaded;try{loaded=await folder.load();}catch{incomplete=true;continue;}
+        let loaded;try{loaded=await folder.load({admission:existing?.card.admission,discharge:existing?.card.discharge});}catch{incomplete=true;continue;}
         if(!loaded)continue;
         const {patient,admission,discharge,docs}=loaded,today=historyDay(now());
         if(admission&&admission>today)continue;
@@ -289,7 +289,7 @@ export function createDoctorsHistory({sql,env,roster,source,documents,now=Date.n
       }
       if(incomplete)throw Error('Historical document scan incomplete');
       await sql`INSERT INTO doctor_history_backfill(scope,completed_at) VALUES(${scope},${now()}) ON CONFLICT DO NOTHING`;
-      backfillComplete=true;return true;
+      backfillComplete=true;console.info('MEDSI_PATIENT_HISTORY_BACKFILL_COMPLETE');return true;
     }).catch(()=>{console.warn('MEDSI_PATIENT_HISTORY_BACKFILL_UNAVAILABLE');return false;}).finally(()=>{backfillWorking=null;});
     return backfillWorking;
   }

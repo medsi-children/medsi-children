@@ -1109,6 +1109,7 @@
   }
   function financePanel(all,annual=null){
     const card=node('li','patient-finance-panel');
+    const childPlural=new Intl.PluralRules('ru');
     const metricsFor=(planData,finalData,{totalLabel='Сумма планов',averageLabel='Средний чек'}={})=>{
       const metrics=node('div','patient-finance-metrics');
       for(const [field,label,style] of [['totalKopecks',totalLabel,'turnover'],['averageKopecks',averageLabel,'average']]){
@@ -1117,7 +1118,7 @@
         for(const [name,data] of [['План:',planData],['Итого:',finalData]]){
           const line=node('div','patient-finance-split');
           line.append(node('span','',name),node('strong','',currency(data[field])));
-          if(field==='averageKopecks'&&Number.isInteger(data.count))line.append(node('small','patient-finance-count','Детей: '+data.count));
+          if(Number.isInteger(data.count))line.append(node('small','patient-finance-count',data.count+' '+({one:'ребёнок',few:'ребёнка',many:'детей'}[childPlural.select(data.count)]||'детей')));
           section.append(line);
         }
         metrics.append(section);

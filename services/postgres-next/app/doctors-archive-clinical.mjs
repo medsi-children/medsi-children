@@ -136,7 +136,12 @@ function mergePsychology(previous,confirmed,planItems){
     // Avoid assigning a general billed service to an individual therapist.
     // If a uniquely matched therapist has explicit actual data, keep it.
     const named=groups.flatMap(g=>g.items).filter(i=>norm(i.label)===norm(item.label));
-    if(named.length===1&&countKnown(named[0].done)&&countKnown(named[0].planned))continue;
+    if(named.length){
+      // A similarly labelled provider-specific record already represents
+      // this service. Do not duplicate its completed count under a generic
+      // invoice group or assign the invoice to a guessed provider.
+      continue;
+    }
     const prior=aggregate?.items?.find(i=>norm(i.label)===norm(item.label));
     const done=countKnown(item.done)?item.done:prior?.done??null;
     const planned=countKnown(item.planned)?item.planned:prior?.planned??null;
@@ -174,7 +179,10 @@ export function enrichArchivedClinical(card,snapshot,confirmed){
   const keys=new Set([...final,...plan].flatMap(m=>m?[...m.keys()]:[])),items=[];
   for(const key of keys){
     if(!key.startsWith('psych:'))continue;
-    const planned=consensus(best,key,'quantity')??consensus(plan,key,'quantity'),done=consensus(best,key,'done');
+    // The preliminary planned denominator remains the denominator when
+    // independently verified. Final quantity is actual; it is a fallback
+    // planned denominator only if there was no known original count.
+    const planned=consensus(plan,key,'quantity')??consensus(final,key,'quantity'),done=consensus(best,key,'done');
     const label=[...best,...plan].find(m=>m?.get(key))?.get(key)?.label;
     if(!label||planned===null&&done===null)continue;
     const requested=planned??(countKnown(done)?done:null);

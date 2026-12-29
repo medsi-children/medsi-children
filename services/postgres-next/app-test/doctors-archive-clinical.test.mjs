@@ -23,6 +23,9 @@ test('only final positive quantities or explicit actual counts verify completion
  const final=enrichArchivedClinical(card,sheet(plan('final',services)));
  assert.equal(final.eegCompleted,true);assert.equal(final.neuroCompleted,true);
  assert.deepEqual(final.psychologySessions[0].items[0],{label:'КПТ-ИК',planned:4,done:4,remaining:0,needsReview:false});
+ const original=plan('plan',[['КПТ-ИК','1000','8','8000']]);
+ const reconciled=enrichArchivedClinical(card,sheet(original,plan('final',services)));
+ assert.deepEqual(reconciled.psychologySessions[0].items[0],{label:'КПТ-ИК',planned:8,done:4,remaining:4,needsReview:false});
  const priceOnly=enrichArchivedClinical(card,sheet(plan('final',[['ЭЭГ','1200','1','0'],['Осмотр невролога','1800','','1800']])));
  assert.equal(priceOnly.eegCompleted,undefined);assert.equal(priceOnly.neuroCompleted,undefined);
  assert.equal(priceOnly.neuroPlanned,true);
@@ -65,6 +68,11 @@ test('psychologist worksheet exact course is used without recent-cohort guessing
  const result=enrichArchivedClinical(card,sheet(plan('final',services)),matches.get(card.id));
  assert.equal(result.psychologySessions.length,1);
  assert.equal(result.psychologySessions[0].items[0].done,2,'do not replace actual worksheet evidence with billed counts');
+ const unknownPlan=matchArchivedConsultations([card],[{...record,planned:null}]);
+ const noDuplicate=enrichArchivedClinical(card,sheet(plan('final',services)),unknownPlan.get(card.id));
+ assert.equal(noDuplicate.psychologySessions.length,1);
+ assert.equal(noDuplicate.psychologySessions[0].items[0].done,2);
+ assert.equal(noDuplicate.psychologySessions[0].items[0].planned,null);
  assert.equal(matchArchivedConsultations([card],[record],[{...card,id:'b'.repeat(43),episode:date}]).size,0);
  assert.equal(matchArchivedConsultations([{...card,admission:null}],[record]).size,0);
 });

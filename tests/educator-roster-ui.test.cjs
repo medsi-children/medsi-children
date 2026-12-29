@@ -1603,7 +1603,7 @@ test('professor rounds use the same section typography and preserve unfamiliar s
  assert.equal(nodes.find(n=>n.className==='patient-intake-title').textContent,'ЗАКЛЮЧЕНИЕ ПО КЛИНИЧЕСКОМУ ОБХОДУ ПРОФЕССОРА');
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-section-heading').map(n=>n.textContent),['ОСОБЕННОСТИ ДИНАМИКИ','ЗАКЛЮЧЕНИЕ']);
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-paragraph').map(n=>n.textContent),['Синтетический текст без изменений.',' Следующая исходная строка.']);
- for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-archive-2026-1/);
+ for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-finance-clean-2026-1/);
 });
 
 test('orders preamble shows weight and height only as numeric values, without placeholders',()=>{
@@ -1816,7 +1816,11 @@ test('finance summary compares plan and final, and the series switch updates bot
  assert.ok(annualTexts.includes('2026 · с 1 января'));
  assert.ok(annualTexts.includes('Оборот по планам')&&annualTexts.includes('Срез пациентов'));
  assert.ok(annualTexts.includes('8000000')&&annualTexts.includes('6000000')&&annualTexts.includes('125000'));
- assert.ok(annualTexts.includes('По суммам: 80')&&annualTexts.includes('По суммам: 50'));
+ assert.ok(!annualTexts.some(text=>text.startsWith('По суммам:')));
+ assert.ok(annualTexts.includes('Детей: 80')&&annualTexts.includes('Детей: 50'));
+ assert.ok(annualTexts.includes('Детей: 5')&&annualTexts.includes('Детей: 0'),'daily count follows each series, including zero even when the average is unknown');
+ assert.ok(annualTexts.some(text=>text.includes('План 80/100 · Итого 50/100')));
+ assert.ok(annualTexts.includes('100000')&&annualTexts.includes('120000'),'average checks remain intact');
  assert.ok(annualTexts.includes('Не полностью сверено · 3 на проверке'));
  assert.deepEqual(calls,['totalKopecks','averageKopecks'],'annual cohort is not added to daily chart');
  assert.ok(all(render([],annual)).some(n=>n.textContent==='8000000'),'year does not depend on daily history');

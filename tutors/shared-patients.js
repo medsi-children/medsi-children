@@ -1117,7 +1117,7 @@
         for(const [name,data] of [['План:',planData],['Итого:',finalData]]){
           const line=node('div','patient-finance-split');
           line.append(node('span','',name),node('strong','',currency(data[field])));
-          if(field==='averageKopecks'&&Number.isInteger(data.count))line.append(node('small','patient-finance-count','По суммам: '+data.count));
+          if(field==='averageKopecks'&&Number.isInteger(data.count))line.append(node('small','patient-finance-count','Детей: '+data.count));
           section.append(line);
         }
         metrics.append(section);

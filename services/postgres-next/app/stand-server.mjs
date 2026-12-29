@@ -541,6 +541,7 @@ export async function startIsolatedStand(env=process.env,{
       void Promise.resolve().then(()=>doctorsDocuments?.start()).catch(()=>console.warn('MEDSI_DOCUMENT_SYNC_START_FAILED'));
       doctorsHistory=services.doctorsHistory;
       void Promise.resolve().then(()=>doctorsHistory?.start()).catch(()=>console.warn('MEDSI_PATIENT_HISTORY_START_FAILED'));
+      setTimeout(()=>{if(!stopped)void Promise.resolve().then(()=>services.doctorsAnnualFinance?.summary()).catch(()=>console.warn('MEDSI_ANNUAL_FINANCE_START_FAILED'));},180000).unref?.();
       groupTherapy=services.groupTherapy;
       void Promise.resolve().then(()=>groupTherapy?.start()).catch(()=>console.warn('MEDSI_THERAPY_SYNC_START_FAILED'));
       void Promise.resolve().then(()=>services.consultations?.refresh()).catch(()=>console.warn('MEDSI_PSYCHOLOGY_CONSULTATIONS_UNAVAILABLE'));

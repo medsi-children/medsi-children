@@ -334,7 +334,9 @@
       }
       row.append(badge);
       if(planned===true){
-        row.append(node('span','patient-neuro-completion patient-meter-'+(completed===true?'yes':'no'),completed===true?'Выполнено: да':'Выполнено: нет'));
+        const state=completed===true?'yes':patient.archived&&completed==null?'unknown':'no';
+        const label=patient.archived?(completed===true?'✓ Выполнено':completed===false?'Не выполнено':'Не подтверждено'):(completed===true?'Выполнено: да':'Выполнено: нет');
+        row.append(node('span','patient-neuro-completion patient-meter-'+state,label));
         const check=eegCheck(patient,service);if(check)row.append(check);
       }else row.append(node('span','patient-neuro-empty','—'));
       block.append(row);

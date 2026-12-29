@@ -1336,7 +1336,7 @@ test('educator shift template stays live on unrelated saves and supports empty d
   }finally{await sql`DELETE FROM ward_staff_shifts WHERE shift_date=${day}`;}
 });
 
-test('specialist weekly defaults and continuous night rotation match the roster',()=>{
+test('specialist weekly defaults and confirmed December night rotation match the roster',()=>{
  const doctors=[
   ['Рещикова А.М.','Антропова Е.А.'],
   ['Сушкевич А.Г.','Рещикова А.М.','Антропова Е.А.'],
@@ -1360,14 +1360,54 @@ test('specialist weekly defaults and continuous night rotation match the roster'
   const roster=defaultStaffShifts(date.toISOString().slice(0,10));
   assert.deepEqual(roster.doctor,doctors[i]);assert.deepEqual(roster.psychologist,psychologists[i]);
  }
- for(let i=0;i<31;i++){
-  const day='2026-12-'+String(i+1).padStart(2,'0');
-  assert.deepEqual(defaultStaffShifts(day).night,[i%4===1||i%4===2?'Аня':'Настя']);
+ // The confirmed December sheet has two date-specific deviations from 2/2.
+ const decemberAnna=new Set([2,3,6,7,10,11,14,15,18,19,22,23,26,27,29,30]);
+ const decemberNastya=new Set([1,4,5,8,9,12,13,16,17,20,21,24,25,28]);
+ for(let date=1;date<=31;date++){
+  const day='2026-12-'+String(date).padStart(2,'0');
+  const expected=decemberAnna.has(date)?['Аня']:decemberNastya.has(date)?['Настя']:[];
+  assert.deepEqual(defaultStaffShifts(day).night,expected,day);
  }
  assert.deepEqual(defaultStaffShifts('2027-01-01').night,['Настя']);
  assert.deepEqual(defaultStaffShifts('2027-01-02').night,['Настя']);
  assert.deepEqual(defaultStaffShifts('2027-01-03').night,['Аня']);
  assert.deepEqual(defaultStaffShifts('2026-11-30').night,['Настя']);
+});
+test('night shift corrections follow Moscow calendar dates and preserve explicit overrides',async()=>{
+ const client=readFileSync(new URL('../../../tutors/ward-calendar.js',import.meta.url),'utf8').replace('Object.freeze({mount});','Object.freeze({today});');
+ for(const [instant,date,expected] of [
+  ['2026-12-28T17:00:00Z','2026-12-28',['Настя']],
+  ['2026-12-29T17:00:00Z','2026-12-29',['Аня']],
+  ['2026-12-29T20:59:59Z','2026-12-29',['Аня']],
+  ['2026-12-29T21:00:00Z','2026-12-30',['Аня']],
+  ['2026-12-30T17:00:00Z','2026-12-30',['Аня']]
+ ]){
+  const window={};
+  class FixedDate extends Date{constructor(...args){super(...(args.length?args:[instant]))}}
+  runInNewContext(client,{window,Date:FixedDate,Intl});
+  const day=window.MedsiWardCalendar.today();
+  assert.equal(day,date,instant);
+  assert.deepEqual(defaultStaffShifts(day).night,expected);
+ }
+ let row=null;
+ const calendar=createWardCalendar(async(strings)=>{
+  const query=strings.join('?');
+  if(query.includes('SELECT names_json,revision,educator_shifts_json,staff_overrides_json'))return [[row]];
+  if(query.includes('SELECT staff_role,staff_name FROM ward_calendar_events'))return [[]];
+  if(query.includes('CREATE TABLE')||query.includes('ALTER TABLE'))return [[]];
+  throw Error('Unexpected SQL: '+query);
+ });
+ assert.deepEqual((await calendar.getShift('2026-12-29')).names.night,['Аня']);
+ assert.deepEqual((await calendar.getShift('2026-12-31')).names.night,[]);
+ row={names_json:JSON.stringify({night:['Настя']}),revision:'synthetic',educator_shifts_json:null,staff_overrides_json:'{}'};
+ assert.deepEqual((await calendar.getShift('2026-12-29')).names.night,['Аня'],'old default is not an explicit override');
+ row.staff_overrides_json=JSON.stringify({night:['Настя']});
+ assert.deepEqual((await calendar.getShift('2026-12-29')).names.night,['Настя'],'explicit replacement still wins');
+ assert.deepEqual((await calendar.getShift('2026-12-31')).names.night,['Настя'],'no invented default does not erase a replacement');
+ row.staff_overrides_json=JSON.stringify({night:[]});
+ assert.deepEqual((await calendar.getShift('2026-12-29')).names.night,[],'explicit empty remains authoritative');
+ row.staff_overrides_json=null;
+ assert.deepEqual((await calendar.getShift('2026-12-29')).names.night,['Настя'],'legacy nonempty override is preserved');
 });
 test('the temporary shift exclusion applies from 28 December to all upcoming weekdays, not to the past',()=>{
   for(let offset=0;offset<7;offset++){

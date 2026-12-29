@@ -69,12 +69,16 @@ function excludedFromShift(day,name){
     (words.includes('азнаурьянц')&&(words.includes('наталья')||words.includes('наталия')));
 }
 const NIGHT_ANCHOR=Date.parse('2026-12-01T00:00:00Z');
+// Confirmed December roster exceptions; do not shift the underlying 2/2 cycle
+// or override manually recorded night assignments for these dates.
+const NIGHT_EXCEPTIONS=new Map([['2026-12-29',['Аня']],['2026-12-31',[]]]);
 export function defaultStaffShifts(day){
   if(!calendarDate(day))throw Error('INVALID_SHIFT');
   const date=new Date(day+'T00:00:00Z'),weekday=date.getUTCDay();
   const cycle=((Math.round((+date-NIGHT_ANCHOR)/86400000)%4)+4)%4;
   const working=list=>list.filter(([name,off])=>!off.includes(weekday)&&!excludedFromShift(day,name)).map(([name])=>name);
-  return {doctor:working(DOCTOR_OFF),psychologist:working(PSYCHOLOGIST_OFF),night:[cycle===1||cycle===2?'Аня':'Настя']};
+  const night=NIGHT_EXCEPTIONS.get(day)??[cycle===1||cycle===2?'Аня':'Настя'];
+  return {doctor:working(DOCTOR_OFF),psychologist:working(PSYCHOLOGIST_OFF),night:[...night]};
 }
 const staffKey=value=>String(value||'').normalize('NFC').toLocaleLowerCase('ru').replace(/[.\s]+/gu,'');
 const EDUCATOR_SHIFT_TYPES=new Set(['morning','midday','evening','double','']);

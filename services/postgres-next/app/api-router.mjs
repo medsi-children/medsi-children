@@ -194,9 +194,9 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
     return reportHistoryReview.assign(req.body||{});
   }));
   router.get('/admin/roster',run(async(req,res)=>{
-    if(!await allowed(req,res,'manage'))return;
+    const auth=await allowed(req,res,'manage');if(!auth)return;
     if(typeof roster?.list!=='function')throw new Error('Roster unavailable.');
-    return roster.list();
+    return roster.list({includeWard:['administrator','educator'].includes(auth.role)});
   }));
   router.post('/admin/roster/edit',run(async(req,res)=>{
     if(!await educator(req,res))return;

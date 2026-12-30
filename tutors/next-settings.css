@@ -299,6 +299,10 @@ body.medsi-report-library-open {overflow:hidden}
 }
 .medsi-name-dialog input:focus-visible,.medsi-name-dialog textarea:focus-visible,.medsi-roster-form input:focus-visible{outline:2px solid #77c2cb;outline-offset:1px}
 
+/* Compact room group heading; the cards retain their existing spacing. */
+.medsi-roster-room {margin:9px 3px 0;font-size:12px;font-weight:780;line-height:1.35;color:#5e818c}
+.medsi-roster-room:first-child {margin-top:0}
+
 /* One row per child and linked parent; icon buttons are status/actions. */
 .medsi-roster-line {
   display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;

@@ -68,14 +68,14 @@ export function assembleCurrentEducatorRoster({children=[],profiles=[],current=[
       activeParentProfiles:cards.reduce((n,c)=>n+c.parents.length,0),
       unlinkedProfiles:unlinked.length,reviewProfiles:review.length}};
 }
-export function createCurrentEducatorRosterStore(sql,{now=()=>Date.now()}={}){
+export function createCurrentEducatorRosterStore(sql,{now=()=>Date.now(),roomAssignments=null}={}){
   if(!sql?.begin)throw Error('PostgreSQL required.');
   const linking=createCurrentChildLinkStore(sql,{now});
   const backfill=createCurrentReportBackfill(sql,{now});
-  async function list(){
+  async function list({includeWard=false}={}){
     try{await linking.reconcile()}catch(_){}
     try{await backfill.recover()}catch(_){}
-    return sql.begin({isolation:'snapshotReadOnly',idempotent:true},async tx=>{
+    const {data,children}=await sql.begin({isolation:'snapshotReadOnly',idempotent:true},async tx=>{
       const [[children],[profiles],[current],[auth],[heads],[nameVariants]]=await Promise.all([
         tx`SELECT child_id,registered_first_name,surname FROM children`,
         tx`SELECT phone10,parent_name,relationship,child_name,child_id,created_at FROM parent_profiles`,
@@ -84,8 +84,15 @@ export function createCurrentEducatorRosterStore(sql,{now=()=>Date.now()}={}){
         tx`SELECT kind,publication_id FROM report_publication_head`,
         tx`SELECT preferred_name,variants_json FROM name_variants ORDER BY base_key`
       ]);
-      return assembleCurrentEducatorRoster({children,profiles,current,authenticated:auth,heads,nameVariants});
+      return {children,data:assembleCurrentEducatorRoster({children,profiles,current,authenticated:auth,heads,nameVariants})};
     });
+    if(includeWard&&roomAssignments&&data.children.length){
+      try{
+        const rooms=await roomAssignments(children);
+        for(const child of data.children)if(rooms.has(child.childId))child.roomNumber=rooms.get(child.childId);
+      }catch{/* The registered parent directory survives a stale registry. */}
+    }
+    return data;
   }
   async function update(payload={}){
     const kind=String(payload.kind||'');

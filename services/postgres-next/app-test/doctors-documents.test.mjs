@@ -5,7 +5,7 @@ import {once} from 'node:events';
 import AdmZip from 'adm-zip';
 import express from 'express';
 import {createDoctorNameMatcher} from '../app/doctors-names.mjs';
-import {createDoctorsDocuments,readMedicalDocument,verifyMedicalDocument} from '../app/doctors-documents.mjs';
+import {createDoctorsDocuments,readMedicalDocument,verifyMedicalDocument,orderRoomNumber} from '../app/doctors-documents.mjs';
 import {createDoctorsRouter} from '../app/doctors-router.mjs';
 const id='a'.repeat(43),name='Примеров Тестовый',root='disk:/',folder=root+name;
 const patient={id,childName:name,registry:true,episode:'2035-02-14',registryDischarge:'2035-02-28'};
@@ -501,4 +501,39 @@ test('Greenwood physician labels are expanded individually, unknown entries and 
  assert.equal(displayPhysician('Примеров А. Б.'),'Примеров А. Б.');
  assert.equal(normalizeLocalPhysician('Екатерина Андреевна, Кристина Федоровна'),'Екатерина Андреевна, Кристина Федоровна');
  assert.equal(normalizeLocalPhysician('САГ/АМ'),'САГ/АМ');
+});
+
+test('educator ward comes only from the latest verified order period, not timestamps or older admissions',async()=>{
+ const first=folder+'/Лист назначений 1.docx',second=folder+'/Лист назначений 2.docx',third=folder+'/Лист назначений 3.docx';
+ const order=(dates,heading)=>book('<w:tbl>'+tr(cell('Ф.И.О. '+name))+(heading||'')+tr(cell('ПРЕПАРАТ/ДАТА'),...dates.map(x=>cell(x)))+tr(cell('Палата 999'),cell('1'))+'</w:tbl>');
+ const old=order(['14.02.2035','15.02.2035'],tr(cell('Палата № 501')));
+ const latest=order(['16.02.2035','17.02.2035'],tr(cell('Палата'),cell('503')));
+ const records=new Map([[first,old],[second,latest]]);
+ let time=Date.parse('2035-02-20T08:00:00Z'),downloads=0;
+ const info=path=>({...file(path,records.get(path)),modified:path===first?'2035-02-28':'2035-02-17'});
+ const disk={list:async path=>path===root?[{type:'dir',name,path:folder}]:[...records.keys()].map(info),stat:async p=>info(p),download:async p=>{downloads++;return records.get(p)}};
+ const svc=createDoctorsDocuments({env:{DOCTORS_DISK_ROOT:root,NEXT_SESSION_SECRET:'synthetic-secret'},listPatients:async()=>[patient],disk,now:()=>time});
+ await svc.refreshAll();
+ assert.equal(svc.roomNumberFor(patient,[patient]),'503');
+ assert.equal(downloads,2,'reading the ward did not fetch documents');
+ assert.equal(svc.roomNumberFor(patient,[patient,{...patient,id:'b'.repeat(43)}]),null);
+ records.set(third,order(['16.02.2035','17.02.2035'],tr(cell('Палата № 504'))));await svc.refreshAll();
+ assert.equal(svc.roomNumberFor(patient,[patient]),null,'conflicting latest sheets');
+ records.set(third,order(['18.02.2035','19.02.2035'],''));await svc.refreshAll();
+ assert.equal(svc.roomNumberFor(patient,[patient]),null,'no stale fallback to older room');
+ records.set(third,order(['25.02.2035','26.02.2035'],tr(cell('Палата № 505'))));await svc.refreshAll();
+ assert.equal(svc.roomNumberFor(patient,[patient]),'503','future-only sheet cannot supersede actual period');
+ records.set(third,order(['31.02.2035'],tr(cell('Палата № 505'))));await svc.refreshAll();
+ assert.equal(svc.roomNumberFor(patient,[patient]),null,'unknown actual date');
+ records.set(third,Buffer.from('corrupt'));await svc.refreshAll();
+ assert.equal(svc.roomNumberFor(patient,[patient]),null,'unverified order may be newest');
+ records.delete(third);await svc.refreshAll();assert.equal(svc.roomNumberFor(patient,[patient]),'503');
+ time+=300001; assert.equal(svc.roomNumberFor(patient,[patient]),null,'stale snapshot is not reused');
+});
+
+test('ward form field refuses ambiguous values even on the same line',()=>{
+ for(const value of ['503/504','503, 504','503 или 504','503 504','15.02.2035','503а','Палата № 504']){
+  const blocks=readMedicalDocument(book(p('Палата № '+value)+ '<w:tbl>'+tr(cell('ПРЕПАРАТ/ДАТА'),cell('14.02.2035'))+'</w:tbl>'),'docx');
+  assert.equal(orderRoomNumber(blocks),null,value);
+ }
 });

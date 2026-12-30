@@ -29,8 +29,8 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.doesNotMatch(css,/dark layered Settings tiles/);
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
-  assert.match(html,/next-settings\.css\?v=20261209-group-pending-1/);
-  assert.match(html,/next-settings\.js\?v=20261222-roster-hide-phone-1/);
+  assert.match(html,/next-settings\.css\?v=20261230-roster-ward-1/);
+  assert.match(html,/next-settings\.js\?v=20261230-roster-ward-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -221,8 +221,8 @@ test('linked and unlinked children share the chronological directory',()=>{
   assert.match(js,/for\(const child of children\)/);
   assert.match(js,/for\(const parent of unlinked\)/);
   assert.doesNotMatch(js,/section\.append\(textNode\('h3','medsi-roster-unlinked-heading'/);
-  assert.match(js,/entries\.sort\(newestRegistrationFirst\)/);
-  assert.match(js,/for\(const \{card\} of entries\)pane\.append\(card\)/);
+  assert.match(js,/entries\.sort\(rosterRoomFirst\)/);
+  assert.match(js,/for\(const \{card,roomNumber\} of entries\)/);
   assert.match(js,/\/lab\/admin\/roster/);
 });
 
@@ -379,7 +379,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261222-roster-hide-phone-1/);
+  assert.match(html,/next-settings\.js\?v=20261230-roster-ward-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -1227,6 +1227,12 @@ test('newest registration first across linked, grouped pending and review cards;
   ['Илья Тестов','Лиза Образцова','Павел Примеров','Ольга Условная','Алёна Тестовая','Коля Условный']);
  await pane.children.at(-1).onclick();
  assert.equal(copied[0],'Илья -\n\nЛиза -\n\nПавел -\n\nОльга -\n\nАлёна -\n\nКоля -');
+ children[0].roomNumber='501';children[1].roomNumber='508';children[2].roomNumber='501';
+ render({children,unlinked,review});
+ assert.deepEqual(pane.children.slice(0,-1).map(card=>card.tag==='h3'?card.textContent:card.children[0].children[0].textContent),
+  ['Палата 501','Алёна Тестовая','Коля Условный','Палата 508','Павел Примеров','Палата не указана','Илья Тестов','Лиза Образцова','Ольга Условная']);
+ await pane.children.at(-1).onclick();
+ assert.equal(copied[1],'Алёна -\n\nКоля -\n\nПавел -\n\nИлья -\n\nЛиза -\n\nОльга -');
 });
 
 

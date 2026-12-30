@@ -548,7 +548,7 @@
     const needsReview=Array.isArray(data?.review)?data.review:[];
     if(!children.length&&!unlinked.length&&!needsReview.length){pane.append(textNode('p','medsi-reports-empty','В справочнике пока нет родительских профилей.'));appendRosterCopy(pane,children,unlinked,needsReview,data?.reportNames);return;}
     const entries=[],pendingForCopy=[];
-    const queueCard=(card,registrationAt)=>entries.push({card,registrationAt});
+    const queueCard=(card,registrationAt,roomNumber)=>entries.push({card,registrationAt,roomNumber});
     for(const child of children){
       const parents=Array.isArray(child.parents)?child.parents:[];
       const card=textNode('article','medsi-roster-line',''),info=textNode('div','medsi-roster-line-info','');
@@ -633,7 +633,7 @@
         }
       };
       if(editable)actions.append(del);
-      card.append(info,actions);queueCard(card,child.registrationAt);
+      card.append(info,actions);queueCard(card,child.registrationAt,child.roomNumber);
     }
     // Include unlinked parents in the same chronological list.
     // Report status stays unknown until the child's identity is verified.
@@ -728,29 +728,34 @@
         card.append(info);queueCard(card,parent.registrationAt);
       }
     }
-    entries.sort(newestRegistrationFirst);
-    for(const {card} of entries)pane.append(card);
+    entries.sort(rosterRoomFirst);
+    const grouped=entries.some(entry=>rosterRoom(entry.roomNumber)!==null);
+    let previousRoom;
+    for(const {card,roomNumber} of entries){
+      const room=rosterRoom(roomNumber);
+      if(grouped&&room!==previousRoom){
+        pane.append(textNode('h3','medsi-roster-room',room===null?'Палата не указана':'Палата '+room));
+        previousRoom=room;
+      }
+      pane.append(card);
+    }
     appendRosterCopy(pane,children,pendingForCopy,needsReview,data?.reportNames);
-  }
-  function newestRegistrationFirst(a,b){
-    const time=value=>{const n=Number(value);return Number.isSafeInteger(n)&&n>0?n:0};
-    return time(b.registrationAt)-time(a.registrationAt);
   }
   function rosterReportTemplate(children,unlinked,needsReview,reportNames={}){
     const clean=value=>String(value||'').normalize('NFC').trim().replace(/\s+/gu,' ');
     const key=value=>clean(value).toLocaleLowerCase('ru').replace(/ё/g,'е');
     const rows=[],seen=new Set();
-    function add(firstName,surname,registrationAt){
+    function add(firstName,surname,registrationAt,roomNumber){
       const first=clean(firstName);
       if(!first||/^(?:без имени|реб[её]нок не указан|не указан|неизвестно|[-—])$/iu.test(first))return;
       const family=clean(surname).replace(/^[^\p{L}]+/u,'').replace(/\.$/u,'');
       const preferred=Object.prototype.hasOwnProperty.call(reportNames,key(first))?clean(reportNames[key(first)]):'';
-      rows.push({first:preferred||first,surname:family,registrationAt});
+      rows.push({first:preferred||first,surname:family,registrationAt,roomNumber});
     }
     for(const child of children){
       if(child.childId&&seen.has(child.childId))continue;
       if(child.childId)seen.add(child.childId);
-      add(child.firstName,child.surname,child.registrationAt);
+      add(child.firstName,child.surname,child.registrationAt,child.roomNumber);
     }
     // Unverified rows have only the registered child label, conventionally
     // first name followed by surname/initial. Never inspect parent names.
@@ -761,7 +766,7 @@
       add(first,surname,profile.registrationAt);
     }
     // Keep template order identical to the visible cards before numbering namesakes.
-    rows.sort((a,b)=>{const time=value=>{const n=Number(value);return Number.isSafeInteger(n)&&n>0?n:0};return time(b.registrationAt)-time(a.registrationAt)});
+    rows.sort(rosterRoomFirst);
     const groups=new Map(),indices=new Map();
     for(const row of rows){
       const k=key(row.first);
@@ -793,6 +798,13 @@
       }
       return label+' -';
     }).join('\n\n');
+  }
+  function rosterRoom(value){
+    return typeof value==='string'&&/^[1-9]\d{0,3}$/.test(value)?Number(value):null;
+  }
+  function rosterRoomFirst(a,b){
+    const time=value=>{const n=Number(value);return Number.isSafeInteger(n)&&n>0?n:0};
+    return (rosterRoom(a.roomNumber)??Infinity)-(rosterRoom(b.roomNumber)??Infinity)||time(b.registrationAt)-time(a.registrationAt);
   }
   function appendRosterCopy(pane,children,unlinked,needsReview,reportNames){
     const template=rosterReportTemplate(children,unlinked,needsReview,reportNames);

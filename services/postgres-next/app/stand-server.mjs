@@ -1,3 +1,4 @@
+import {assignEducatorRooms} from './educator-room-assignment.mjs';
 import express from 'express';
 import path from 'node:path';
 import {createRequire} from 'node:module';
@@ -159,7 +160,6 @@ export function createNextServices({sql,env=process.env,team=null}) {
   const reports=createCurrentReportSubmissionService(sql,{queuePush});
   const chatOperations=createChatOperations(sql),chatStore=createChatStore(sql,{queuePush});
   const dashboard=createCurrentEducatorDashboardStore(sql);
-  const roster=createCurrentEducatorRosterStore(sql);
   const nameVariants=createNameVariantsStore(sql);
   const reportEdits=createCurrentEducatorReportEditsStore(sql);
   const reportHistoryReview=createCurrentReportHistoryReview(sql);
@@ -177,6 +177,11 @@ export function createNextServices({sql,env=process.env,team=null}) {
   const consultations=createPsychologyConsultations(env);
   const doctorsRoster=createDoctorsRoster(sql,env,{greenwood,plans:doctorsPlans,consultations});
   const doctorsDocuments=createDoctorsDocuments({env,physicianStore:createDoctorsPhysicianStore({sql}),persistence:createDocumentCache({sql,env}),listPatients:source.current,listActivePatients:doctorsRoster.currentVisible,nameVariants,diskRead:doctorsDiskRead,getPatientDates:(p,display)=>doctorsPlans.dates(p.id,p,display)});
+  const roster=createCurrentEducatorRosterStore(sql,{roomAssignments:async children=>{
+    const options={requireHealthy:true,cacheOnly:true};
+    const [patients,visible]=await Promise.all([source.current(options),doctorsRoster.currentVisible(options)]);
+    return assignEducatorRooms(children,patients,new Set(visible.map(p=>p.id)),doctorsDocuments.roomNumberFor);
+  }});
   const doctorsHistory=createDoctorsHistory({sql,env,roster:doctorsRoster,source,documents:doctorsDocuments,consultations,rosterVersion:()=>greenwood.diagnostics().lastComplete});
   const doctorsAnnualFinance=createAnnualFinance({env,nameVariants,sql});
   greenwood.onBeforeRemoval(doctorsHistory.captureBeforeRemoval);

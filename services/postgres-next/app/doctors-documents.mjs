@@ -222,6 +222,51 @@ function orderPeriod(blocks){
   }
   return {hasHeader,dates:[...new Set(found.filter(validIsoDate))].sort()};
 }
+// Only an explicitly labelled ward in the form heading counts. Never treat a
+// medication, dose, birth date, text in the treatment history or filename as a ward.
+export function orderRoomNumber(blocks){
+  const values=new Set();let unclear=false;
+  const label=/(?:^|[\s;,(])(?:№\s*палаты|палата|номер\s+палаты|пал\.\s*№)(?!\p{L})\s*(?:№|N[оo]?\.?)?\s*[:：–—-]?\s*/giu;
+  const numeric=/^([1-9]\d{0,3})(?=$|\s|[,;.)])/u;
+  function scan(cells){
+    for(let i=0;i<cells.length;i++){
+      const text=String(cells[i]||'').trim();
+      for(const match of text.matchAll(label)){
+        const suffix=text.slice(match.index+match[0].length).trim();
+        const value=suffix||String(cells[i+1]||'').trim();
+        const parsed=numeric.exec(value);
+        if(!parsed||/^\d+[./-]\d/u.test(value)||/^\d+\s*(?:[/-]|или)\s*\d/u.test(value))unclear=true;
+        else values.add(parsed[1]);
+      }
+    }
+  }
+  for(const block of blocks.slice(0,20)){
+    if(block.kind==='paragraph')scan(block.text.split('\n'));
+    else if(block.kind==='table'){
+      for(const row of block.rows.slice(0,7)){
+        if(row.some(c=>/препарат\s*[/\\]?\s*дата/iu.test(c.text)))return !unclear&&values.size===1?[...values][0]:null;
+        scan(row.map(c=>c.text));
+      }
+    }
+  }
+  return null;
+}
+export function latestOrderRoom(results,admission,today){
+  if(!validIsoDate(admission)||!validIsoDate(today)||admission>today)return null;
+  let latest='',rooms=[];
+  for(const item of results){
+    if(item.metadata.type!=='orders')continue;
+    if(item.ordersFolderVerified!==true)return null;
+    const {dates}=orderPeriod(item.doc.blocks);
+    // Without actual document dates we cannot establish which sheet supersedes it.
+    if(!dates.length)return null;
+    const date=dates.filter(d=>d>=admission&&d<=today).at(-1);
+    if(!date||date<latest)continue;
+    if(date>latest){latest=date;rooms=[];}
+    rooms.push(orderRoomNumber(item.doc.blocks));
+  }
+  return rooms.length&&rooms[0]&&rooms.every(room=>room===rooms[0])?rooms[0]:null;
+}
 function wordDates(blocks){
   const found=[];
   for(const [index,b] of blocks.slice(0,45).entries()){
@@ -572,7 +617,8 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
       // workbook of the same kind may supersede an older verified amount.
       const financialAmbiguous=ambiguousPlanFiles(files,results,'final'),preliminaryAmbiguous=ambiguousPlanFiles(files,results,'plan');
       // Never retain an oversized snapshot in the bounded process cache.
-      await publish(key,{view,results,financialAmbiguous,preliminaryAmbiguous,identity:ctx.identity,signature:ctx.signature,folder:resolved.folder.path,expires:syncedAt+maxAge,refreshAt:syncedAt+(failed.size?Math.min(interval,30000):interval),syncedAt});
+      const ordersInventoryComplete=files.filter(f=>f.kind==='orders').length===results.filter(r=>r.metadata.type==='orders').length;
+      await publish(key,{view,results,ordersInventoryComplete,ordersAdmission:ctx.admission,financialAmbiguous,preliminaryAmbiguous,identity:ctx.identity,signature:ctx.signature,folder:resolved.folder.path,expires:syncedAt+maxAge,refreshAt:syncedAt+(failed.size?Math.min(interval,30000):interval),syncedAt});
       return view;
     })().finally(()=>pending.delete(key));
     pending.set(key,{signature:ctx.signature,task});return task;
@@ -637,6 +683,14 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
   }
   // No archive request or snapshot triggers Yandex I/O. Only already
   // validated, current inventory/blocks can be retained for later read-only use.
+  // The educator endpoint receives a ward number only, with no medical content
+  // or document IDs. An incomplete/stale scan must not reuse an old room.
+  function roomNumberFor(patient,patients){
+    const saved=cache.get(patient.id);
+    if(!readable(saved,{patient,patients})||saved.view.status!=='ready'||saved.refreshAt<=now()||pending.has(patient.id)||saved.ordersInventoryComplete!==true)return null;
+    const today=new Date(now()).toLocaleDateString('sv-SE',{timeZone:'Europe/Moscow'});
+    return latestOrderRoom(saved.results,saved.ordersAdmission,today);
+  }
   async function snapshotPhysician(patient){
     const manual=await physicianStore?.read(patient);
     return manual?.doctor??displayPhysician(patient.registryDoctor);
@@ -781,5 +835,5 @@ export function createDoctorsDocuments({env,listPatients,listActivePatients=list
   }
   function start(){if(!enabled||!stopped)return;stopped=false;void hydrate();timer=setTimeout(cycle,100);timer.unref?.();}
   function stop(){stopped=true;if(timer)clearTimeout(timer);timer=null;}
-  return {enabled,physicianEditable:Boolean(physicianStore),savePhysician,list,read,snapshotPhysician,snapshotVerified,historicalFolders,historicalNameMatches,refreshAll,start,stop};
+  return {enabled,physicianEditable:Boolean(physicianStore),savePhysician,list,read,snapshotPhysician,snapshotVerified,roomNumberFor,historicalFolders,historicalNameMatches,refreshAll,start,stop};
 }

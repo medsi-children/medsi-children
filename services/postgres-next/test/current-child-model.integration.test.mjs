@@ -288,6 +288,16 @@ test('admission-free end-to-end: parent timing, two parents, namesakes, therapy 
     assert.equal((await lookup('9991000044')).relationship,'Опекун');
     await ensureParentDirectoryArchive(sql);
     assert.equal((await lookup('9991000044')).relationship,'Опекун');
+    // A room is owned only by the active child row, not any clinical document.
+    const roomStore=createCurrentEducatorRosterStore(sql,{now});
+    const room=async()=>((await roomStore.list({includeWard:true})).children.find(c=>c.childId===firstProfile.child_id))?.roomNumber;
+    assert.equal(await room(),null);
+    await roomStore.update({kind:'room',childId:firstProfile.child_id,roomNumber:'501',expectedRoomNumber:null});
+    assert.equal(await room(),'501');
+    assert.equal(Object.hasOwn((await roomStore.list()).children.find(c=>c.childId===firstProfile.child_id),'roomNumber'),false);
+    await assert.rejects(()=>roomStore.update({kind:'room',childId:firstProfile.child_id,roomNumber:'510',expectedRoomNumber:null}),/Roster changed/);
+    await roomStore.update({kind:'room',childId:firstProfile.child_id,roomNumber:'510',expectedRoomNumber:'501'});
+    assert.equal(await room(),'510');
     // Deletion is triggered by removing registered parent profiles only.
     await sql`DELETE FROM parent_profiles WHERE phone10=${phoneA}`;
     assert.equal(await sql.begin({isolation:'serializableReadWrite'},tx=>

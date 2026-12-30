@@ -23,7 +23,7 @@ async function fixture() {
     chatStore:{send:async(payload)=>{calls.push({op:'send',payload});return {status:'created',messageKey:'synthetic-message'}}},
     chatOperations:{markRead:async(role,phone)=>{calls.push({role,phone});return {ok:true}}},
     reportReader:{markRead:async()=>{calls.push({op:'report-read'});return {ok:true}}},
-    reports:{submit:async payload=>{calls.push({op:'report',payload});return {ok:true}},preview:async()=>({ok:true})},dashboard:{readForEducator:async()=>({ok:true})},roster:{update:async()=>({ok:true})},reportEdits:{update:async()=>({ok:true})},nameVariants:{list:async()=>({ok:true})},passkeys:{},
+    reports:{submit:async payload=>{calls.push({op:'report',payload});return {ok:true}},preview:async()=>({ok:true})},dashboard:{readForEducator:async()=>({ok:true})},roster:{list:async options=>{calls.push({op:'roster-read',options});return {ok:true,children:[]}},update:async payload=>{calls.push({op:'roster-write',payload});return {ok:true}}},reportEdits:{update:async()=>({ok:true})},nameVariants:{list:async()=>({ok:true})},passkeys:{},
     reportHistoryReview:{list:async()=>({ok:true,items:[]}),assign:async payload=>{calls.push({op:'history-assign',payload});return {ok:true,assigned:true}}},
     parentRegistration:{},parentAccess:{},parentDeletion:{},push:{}
   };
@@ -144,5 +144,21 @@ test('administrator can edit all staff report types and roster but cannot acknow
   assert.equal((await f.markRead('administrator')).status,401);
   const sent=await req('messages',{phone:'9000000001',side:'educator',senderRole:'doctor',text:'synthetic'});
   assert.equal(sent.status,200);assert.equal((await sent.json()).message.senderRole,'administrator');
+ }finally{await f.close()}
+});
+
+
+test('manual room assignment reads and writes only for educators and administrators',async()=>{
+ const f=await fixture();
+ const payload={kind:'room',childId:'child_synthetic_123',roomNumber:'501',expectedRoomNumber:null};
+ try{
+  for(const [role,allowed] of [['educator',true],['administrator',true],['doctor',false],['psychologist',false],['parent-a',false],['preview',false],['',false]]){
+   const headers={'X-Medsi-Chat-Session':role,'content-type':'application/json'};
+   const read=await fetch(f.base+'/lab/admin/roster',{headers});
+   const write=await fetch(f.base+'/lab/admin/roster/edit',{method:'POST',headers,body:JSON.stringify(payload)});
+   assert.equal(read.status===200,allowed,role+' read');assert.equal(write.status===200,allowed,role+' write');
+  }
+  assert.deepEqual(f.calls.filter(x=>x.op==='roster-read').map(x=>x.options),[{includeWard:true},{includeWard:true}]);
+  assert.deepEqual(f.calls.filter(x=>x.op==='roster-write').map(x=>x.payload),[payload,payload]);
  }finally{await f.close()}
 });

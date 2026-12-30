@@ -28,7 +28,7 @@ export function createNextLabRouter({sessions,chatStore,chatOperations,reportRea
         return;
       }
       // Expose only deliberately authored, non-clinical clarification errors.
-      const stale=/^(Report (source changed|roster changed|source or roster changed|clarification)|Parent profile changed|Report ownership changed)/.test(safe);
+      const stale=/^(Report (source changed|roster changed|source or roster changed|clarification)|Parent profile changed|Report ownership changed|Roster changed; reload\.)/.test(safe);
       const known=/^(Invalid |Unsupported |Bad |Forbidden|Unauthorized|Only own |Reply target|Chat is closed|Message not found|Subscription belongs|Report blocked|Parent roster changed|Report ownership changed|Report source or roster changed|Report clarification|Invalid child selected|A different report already exists)/.test(safe);
       if(!res.headersSent)return res.status(stale?409:known?400:503).json({
         ok:false,code:stale?'REPORT_RELOAD_REQUIRED':undefined,

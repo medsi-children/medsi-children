@@ -633,7 +633,18 @@
         }
       };
       if(editable)actions.append(del);
-      card.append(info,actions);queueCard(card,child.registrationAt,child.roomNumber);
+      card.append(info);
+      if(editable){
+        card.classList.add('medsi-roster-line-with-room');
+        const assigned=rosterRoom(child.roomNumber);
+        const badge=textNode('button','medsi-roster-room-badge','');
+        badge.type='button';badge.dataset.assigned=assigned===null?'0':'1';
+        badge.setAttribute('aria-label',assigned===null?'Назначить палату':'Палата '+assigned+', изменить');
+        badge.append(textNode('span','medsi-roster-room-caption','Палата'),textNode('strong','',assigned===null?'???':String(assigned)));
+        badge.onclick=()=>openRoomPicker(child,badge,pane);
+        card.append(badge);
+      }
+      card.append(actions);queueCard(card,child.registrationAt,editable?child.roomNumber:null);
     }
     // Include unlinked parents in the same chronological list.
     // Report status stays unknown until the child's identity is verified.
@@ -729,7 +740,7 @@
       }
     }
     entries.sort(rosterRoomFirst);
-    const grouped=entries.some(entry=>rosterRoom(entry.roomNumber)!==null);
+    const grouped=editable&&children.some(child=>Object.hasOwn(child,'roomNumber'));
     let previousRoom;
     for(const {card,roomNumber} of entries){
       const room=rosterRoom(roomNumber);
@@ -740,6 +751,71 @@
       pane.append(card);
     }
     appendRosterCopy(pane,children,pendingForCopy,needsReview,data?.reportNames);
+  }
+  function openRoomPicker(child,trigger,pane){
+    const values=[null,...Array.from({length:10},(_,i)=>String(501+i))];
+    const expected=rosterRoom(child.roomNumber)===null?null:String(child.roomNumber);
+    let selected=Math.max(0,values.indexOf(expected)),saving=false;
+    const modal=document.createElement('dialog');
+    modal.className='medsi-name-dialog medsi-roster-room-picker';
+    modal.setAttribute('aria-labelledby','medsiRoomPickerTitle');
+    const title=textNode('h3','','Палата');title.id='medsiRoomPickerTitle';
+    const label=textNode('div','medsi-room-picker-child',[child.firstName,child.surname].filter(Boolean).join(' '));
+    const frame=textNode('div','medsi-room-wheel-frame','');
+    const wheel=textNode('div','medsi-room-wheel','');wheel.tabIndex=0;wheel.setAttribute('role','listbox');wheel.setAttribute('aria-label','Номер палаты');
+    const options=values.map((value,i)=>{
+      const option=textNode('button','medsi-room-wheel-option',value===null?'???':value);
+      option.type='button';option.tabIndex=-1;option.id='medsi-room-entry-'+i;
+      option.setAttribute('role','option');option.setAttribute('aria-label',value===null?'Не указана':value);
+      option.onclick=()=>select(i);wheel.append(option);return option;
+    });
+    const error=textNode('div','medsi-room-picker-error','');error.setAttribute('role','status');
+    const actions=textNode('div','medsi-roster-actions medsi-room-picker-actions','');
+    const cancel=textNode('button','medsi-inline-cancel','Отмена'),save=textNode('button','medsi-inline-save','Готово');
+    cancel.type=save.type='button';actions.append(cancel,save);
+    frame.append(wheel);modal.append(title,label,frame,error,actions);pane.append(modal);
+    const rowHeight=44;
+    function updateSelection(index){
+      selected=Math.max(0,Math.min(values.length-1,index));
+      options.forEach((option,i)=>{option.dataset.selected=i===selected?'1':'0';option.setAttribute('aria-selected',i===selected?'true':'false');});
+      wheel.setAttribute('aria-activedescendant',options[selected].id);
+    }
+    function select(index,smooth=false){updateSelection(index);wheel.scrollTo({top:selected*rowHeight,behavior:smooth?'smooth':'auto'});}
+    wheel.addEventListener('scroll',()=>updateSelection(Math.round(wheel.scrollTop/rowHeight)),{passive:true});
+    wheel.addEventListener('keydown',event=>{
+      if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
+      event.preventDefault();select(event.key==='Home'?0:event.key==='End'?values.length-1:selected+(event.key==='ArrowDown'?1:-1));
+    });
+    function close(){if(saving)return;modal.close();modal.remove();if(trigger.isConnected)trigger.focus({preventScroll:true});}
+    modal.addEventListener('cancel',event=>{event.preventDefault();close();});
+    modal.addEventListener('keydown',event=>{if(event.key==='Escape'){event.stopPropagation();event.preventDefault();close();}});
+    modal.addEventListener('click',event=>{if(event.target===modal){const r=modal.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)close();}});
+    cancel.onclick=close;
+    save.onclick=async()=>{
+      if(saving)return;
+      const value=values[selected];
+      if(value===expected){close();return;}
+      saving=true;save.disabled=true;cancel.disabled=true;wheel.inert=true;error.textContent='';
+      try{
+        const result=await request('/lab/admin/roster/edit','POST',{kind:'room',childId:child.childId,roomNumber:value,expectedRoomNumber:expected},{silent:true});
+        if(result.childId!==child.childId||result.roomNumber!==value)throw Error('Не удалось подтвердить номер палаты. Обновите список.');
+        // Let any older polling response finish while this modal is still
+        // open, so it cannot flash the previous room after a successful save.
+        if(rosterRefreshPromise)await rosterRefreshPromise;
+        // Reorder only after the backend confirms the write. No copied or
+        // clinical fields are changed; a later refresh reconciles other edits.
+        saving=false;close();
+        if(rosterData?.children){
+          rosterData={...rosterData,children:rosterData.children.map(row=>row.childId===child.childId?{...row,roomNumber:value}:row)};
+          renderRoster(rosterData);
+        }
+        await refreshRoster({force:true,renderEvenIfEditing:true});
+      }catch(err){
+        saving=false;save.disabled=false;cancel.disabled=false;wheel.inert=false;
+        error.textContent=err.message||'Не удалось сохранить палату.';
+      }
+    };
+    modal.showModal();select(selected);wheel.focus({preventScroll:true});
   }
   function rosterReportTemplate(children,unlinked,needsReview,reportNames={}){
     const clean=value=>String(value||'').normalize('NFC').trim().replace(/\s+/gu,' ');
@@ -800,7 +876,7 @@
     }).join('\n\n');
   }
   function rosterRoom(value){
-    return typeof value==='string'&&/^[1-9]\d{0,3}$/.test(value)?Number(value):null;
+    return typeof value==='string'&&/^(?:50[1-9]|510)$/.test(value)?Number(value):null;
   }
   function rosterRoomFirst(a,b){
     const time=value=>{const n=Number(value);return Number.isSafeInteger(n)&&n>0?n:0};
@@ -834,7 +910,7 @@
         if(!opened)return false;
         rosterData=data;
         const pane=byId('medsiRosterPane');
-        const editing=!!pane.querySelector('.medsi-roster-form, .medsi-roster-line-delete:disabled');
+        const editing=!!pane.querySelector('.medsi-roster-form, .medsi-roster-line-delete:disabled, .medsi-roster-room-picker[open]');
         if(activeTab==='roster' && (renderEvenIfEditing||!editing) &&
           (renderEvenIfEditing || rosterRenderedSignature!==JSON.stringify(data)))renderRoster(data);
         return true;

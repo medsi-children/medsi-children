@@ -29,8 +29,8 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.doesNotMatch(css,/dark layered Settings tiles/);
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
-  assert.match(html,/next-settings\.css\?v=20261230-roster-ward-1/);
-  assert.match(html,/next-settings\.js\?v=20261230-roster-ward-1/);
+  assert.match(html,/next-settings\.css\?v=20261231-roster-ward-manual-1/);
+  assert.match(html,/next-settings\.js\?v=20261231-roster-ward-manual-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -379,7 +379,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261230-roster-ward-1/);
+  assert.match(html,/next-settings\.js\?v=20261231-roster-ward-manual-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -1892,4 +1892,23 @@ test('archive cards retain discharge and admission dates but omit obsolete archi
  assert.doesNotMatch(source,/patient-archive-stamp/);
  assert.match(source,/dates.append\(patientDate\('Госпитализация',patient.admission\),discharge\)/);
  assert.match(source,/if\(!patient.archived\)row.append\(patientDeadline\(patient,day,scale\)\)/);
+});
+
+test('manual wards sort from 501 to 510, newest registrations first, copy names only',()=>{
+ const source=read('tutors/next-settings.js');
+ const begin=source.indexOf('  function rosterReportTemplate('),end=source.indexOf('  async function refreshRoster(',begin);
+ const copy=new Function(source.slice(begin,end)+';return rosterReportTemplate;')();
+ const rows=[
+  {firstName:'Вера',surname:'Тестовая',roomNumber:'510',registrationAt:200},
+  {firstName:'Алёна',surname:'Тестовая',roomNumber:'503',registrationAt:100},
+  {firstName:'Игорь',surname:'Тестовый',roomNumber:null,registrationAt:500},
+  {firstName:'Егор',surname:'Тестовый',roomNumber:'503',registrationAt:300},
+  {firstName:'Павел',surname:'Тестовый',roomNumber:'501',registrationAt:90},
+  {firstName:'Лена',surname:'Тестовая',roomNumber:'511',registrationAt:400}
+ ];
+ assert.equal(copy(rows,[],[]),'Павел -\n\nЕгор -\n\nАлёна -\n\nВера -\n\nИгорь -\n\nЛена -');
+ assert.doesNotMatch(copy(rows,[],[]),/Палата|50[1-9]|510/);
+ assert.match(source,/kind:'room',childId:child\.childId,roomNumber:value,expectedRoomNumber:expected/);
+ assert.match(source,/medsi-roster-room-picker\[open\]/);
+ assert.match(read('tutors/next-settings.css'),/scroll-snap-type:y mandatory/);
 });

@@ -7,6 +7,9 @@ import {syncArchivedRelationship} from './parent-directory.mjs';
 export async function ensureCurrentChildColumns(sql){
   if(!sql?.begin)throw new Error('PostgreSQL required.');
   return sql.begin({isolation:'serializableReadWrite',idempotent:true},async tx=>{
+    // Operational only: a new child starts with no room; discharge deletes the row.
+    await tx`ALTER TABLE children ADD COLUMN IF NOT EXISTS educator_room_number TEXT
+      CHECK (educator_room_number IS NULL OR educator_room_number IN ('501','502','503','504','505','506','507','508','509','510'))`;
     await tx`ALTER TABLE parent_current_reports
       ADD COLUMN IF NOT EXISTS child_id TEXT NOT NULL DEFAULT ''`;
     await tx`ALTER TABLE parent_report_history

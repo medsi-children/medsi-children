@@ -8,11 +8,13 @@ const ID=/^[A-Za-z0-9_-]{8,128}$/;
 const name=x=>String(x||'').trim().normalize('NFC').replace(/\s+/g,' ');
 const valid=(x,max=100)=>{const s=name(x);if(!s||s.length>max||/[<>\x00-\x1f]/.test(s))throw Error('Invalid name.');return s};
 const validId=x=>{const s=String(x||'');if(!ID.test(s))throw Error('Invalid child ID.');return s};
+const roomValue=x=>typeof x==='string'&&/^(?:50[1-9]|510)$/.test(x)?x:null;
+const validRoom=x=>{if(x===null)return null;if(roomValue(x)!==null)return x;throw Error('Invalid room number.');};
 
 // Only children with REGISTERED profiles appear in the registered-parent
 // directory. The staff source itself keeps the unregistered children.
 export function assembleCurrentEducatorRoster({children=[],profiles=[],current=[],
-  authenticated=[],heads=[],nameVariants=[]}={}){
+  authenticated=[],heads=[],nameVariants=[],includeWard=false}={}){
   const childById=new Map(children.map(c=>[String(c.child_id),c]));
   const registered=new Map(authenticated.map(x=>[String(x.phone10),x.created_at]));
   // Registration dates are immutable for the current profile generation.
@@ -32,6 +34,7 @@ export function assembleCurrentEducatorRoster({children=[],profiles=[],current=[
     if(!child){review.push({...parent,linked:false,reason:'missing-child'});continue}
     if(!linked.has(childId))linked.set(childId,{childId,
       firstName:String(child.registered_first_name||''),surname:String(child.surname||''),
+      ...(includeWard?{roomNumber:roomValue(child.educator_room_number)}:{}),
       parents:[],morning:false,evening:false});
     linked.get(childId).parents.push(parent);
   }
@@ -68,34 +71,38 @@ export function assembleCurrentEducatorRoster({children=[],profiles=[],current=[
       activeParentProfiles:cards.reduce((n,c)=>n+c.parents.length,0),
       unlinkedProfiles:unlinked.length,reviewProfiles:review.length}};
 }
-export function createCurrentEducatorRosterStore(sql,{now=()=>Date.now(),roomAssignments=null}={}){
+export function createCurrentEducatorRosterStore(sql,{now=()=>Date.now()}={}){
   if(!sql?.begin)throw Error('PostgreSQL required.');
   const linking=createCurrentChildLinkStore(sql,{now});
   const backfill=createCurrentReportBackfill(sql,{now});
   async function list({includeWard=false}={}){
     try{await linking.reconcile()}catch(_){}
     try{await backfill.recover()}catch(_){}
-    const {data,children}=await sql.begin({isolation:'snapshotReadOnly',idempotent:true},async tx=>{
+    const data=await sql.begin({isolation:'snapshotReadOnly',idempotent:true},async tx=>{
       const [[children],[profiles],[current],[auth],[heads],[nameVariants]]=await Promise.all([
-        tx`SELECT child_id,registered_first_name,surname FROM children`,
+        tx`SELECT child_id,registered_first_name,surname,educator_room_number FROM children`,
         tx`SELECT phone10,parent_name,relationship,child_name,child_id,created_at FROM parent_profiles`,
         tx`SELECT phone10,child_id,publication_id,kind,text FROM parent_current_reports`,
         tx`SELECT phone10,created_at FROM parent_auth_profiles`,
         tx`SELECT kind,publication_id FROM report_publication_head`,
         tx`SELECT preferred_name,variants_json FROM name_variants ORDER BY base_key`
       ]);
-      return {children,data:assembleCurrentEducatorRoster({children,profiles,current,authenticated:auth,heads,nameVariants})};
+      return assembleCurrentEducatorRoster({children,profiles,current,authenticated:auth,heads,nameVariants,includeWard});
     });
-    if(includeWard&&roomAssignments&&data.children.length){
-      try{
-        const rooms=await roomAssignments(children);
-        for(const child of data.children)if(rooms.has(child.childId))child.roomNumber=rooms.get(child.childId);
-      }catch{/* The registered parent directory survives a stale registry. */}
-    }
     return data;
   }
   async function update(payload={}){
     const kind=String(payload.kind||'');
+    if(kind==='room'){
+      const childId=validId(payload.childId),roomNumber=validRoom(payload.roomNumber),expected=validRoom(payload.expectedRoomNumber);
+      return sql.begin({isolation:'serializableReadWrite',idempotent:true},async tx=>{
+        const [[child]]=await tx`SELECT educator_room_number FROM children WHERE child_id=${childId} FOR UPDATE`;
+        const [parents]=await tx`SELECT phone10 FROM parent_profiles WHERE child_id=${childId}`;
+        if(!child||!parents.length||roomValue(child.educator_room_number)!==expected)throw Error('Roster changed; reload.');
+        await tx`UPDATE children SET educator_room_number=${roomNumber} WHERE child_id=${childId}`;
+        return {ok:true,childId,roomNumber};
+      });
+    }
     if(kind==='child'){
       const childId=validId(payload.childId);
       const firstName=valid(payload.firstName,70),surname=valid(payload.surname,100);

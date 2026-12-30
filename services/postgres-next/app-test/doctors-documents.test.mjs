@@ -5,7 +5,7 @@ import {once} from 'node:events';
 import AdmZip from 'adm-zip';
 import express from 'express';
 import {createDoctorNameMatcher} from '../app/doctors-names.mjs';
-import {createDoctorsDocuments,readMedicalDocument,verifyMedicalDocument} from '../app/doctors-documents.mjs';
+import {createDoctorsDocuments,readMedicalDocument,verifyMedicalDocument,orderRoomNumber} from '../app/doctors-documents.mjs';
 import {createDoctorsRouter} from '../app/doctors-router.mjs';
 const id='a'.repeat(43),name='Примеров Тестовый',root='disk:/',folder=root+name;
 const patient={id,childName:name,registry:true,episode:'2035-02-14',registryDischarge:'2035-02-28'};
@@ -529,4 +529,11 @@ test('educator ward comes only from the latest verified order period, not timest
  assert.equal(svc.roomNumberFor(patient,[patient]),null,'unverified order may be newest');
  records.delete(third);await svc.refreshAll();assert.equal(svc.roomNumberFor(patient,[patient]),'503');
  time+=300001; assert.equal(svc.roomNumberFor(patient,[patient]),null,'stale snapshot is not reused');
+});
+
+test('ward form field refuses ambiguous values even on the same line',()=>{
+ for(const value of ['503/504','503, 504','503 или 504','503 504','15.02.2035','503а','Палата № 504']){
+  const blocks=readMedicalDocument(book(p('Палата № '+value)+ '<w:tbl>'+tr(cell('ПРЕПАРАТ/ДАТА'),cell('14.02.2035'))+'</w:tbl>'),'docx');
+  assert.equal(orderRoomNumber(blocks),null,value);
+ }
 });

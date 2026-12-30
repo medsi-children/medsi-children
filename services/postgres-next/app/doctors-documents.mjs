@@ -235,7 +235,7 @@ export function orderRoomNumber(blocks){
         const suffix=text.slice(match.index+match[0].length).trim();
         const value=suffix||String(cells[i+1]||'').trim();
         const parsed=numeric.exec(value);
-        if(!parsed||/^\d+[./-]\d/u.test(value)||/^\d+\s*(?:[/-]|или)\s*\d/u.test(value))unclear=true;
+        if(!parsed||/^\d+\s*(?:[.,;/–—-]|или|и)\s*\d/iu.test(value)||/^\d+\s+\d/u.test(value))unclear=true;
         else values.add(parsed[1]);
       }
     }

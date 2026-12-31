@@ -29,8 +29,8 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.doesNotMatch(css,/dark layered Settings tiles/);
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
-  assert.match(html,/next-settings\.css\?v=20261231-roster-ward-manual-1/);
-  assert.match(html,/next-settings\.js\?v=20261231-roster-ward-manual-1/);
+  assert.match(html,/next-settings\.css\?v=20261231-roster-ward-drag-1/);
+  assert.match(html,/next-settings\.js\?v=20261231-roster-ward-drag-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -379,7 +379,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261231-roster-ward-manual-1/);
+  assert.match(html,/next-settings\.js\?v=20261231-roster-ward-drag-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -1911,4 +1911,32 @@ test('manual wards sort from 501 to 510, newest registrations first, copy names 
  assert.match(source,/kind:'room',childId:child\.childId,roomNumber:value,expectedRoomNumber:expected/);
  assert.match(source,/medsi-roster-room-picker\[open\]/);
  assert.match(read('tutors/next-settings.css'),/scroll-snap-type:y mandatory/);
+});
+
+test('drag ward move confirms the server before reorder, preserves exact child identity and refuses overlapping writes',async()=>{
+ const source=read('tutors/next-settings.js');
+ const start=source.indexOf('  async function moveRoomByDrag('),end=source.indexOf('  function openRoomPicker(',start);
+ const writes=[],draws=[],refreshes=[],notices=[],pending=[];
+ const original={children:[{childId:'synthetic-drag-a',roomNumber:'501',firstName:'Алина',registrationAt:200},{childId:'synthetic-drag-b',roomNumber:'510',firstName:'Алина',registrationAt:100}]};
+ const harness=new Function('request','renderRoster','refreshRoster','notifyOperation','initial',
+  "let opened=true,activeTab='roster',rosterRefreshPromise=null,rosterData=initial;"+source.slice(start,end)+";return {moveRoomByDrag,data:()=>rosterData};")(
+  (...args)=>{writes.push(args);return new Promise((resolve,reject)=>pending.push({resolve,reject}))},
+  data=>draws.push(data),async opts=>refreshes.push(opts),msg=>notices.push(msg),original);
+ const card={classList:{add(){},remove(){}}},pane={};
+ const child=original.children[0];
+ await harness.moveRoomByDrag(child,'501','501',card,pane);assert.equal(writes.length,0);
+ const move=harness.moveRoomByDrag(child,'507','501',card,pane);
+ assert.deepEqual(writes[0],['/lab/admin/roster/edit','POST',{kind:'room',childId:child.childId,roomNumber:'507',expectedRoomNumber:'501'},{silent:true}]);
+ assert.equal(draws.length,0);assert.equal(harness.data().children[0].roomNumber,'501');
+ await harness.moveRoomByDrag(original.children[1],null,'510',card,pane);assert.equal(writes.length,1);
+ pending.shift().resolve({childId:child.childId,roomNumber:'507'});await move;
+ assert.equal(harness.data().children[0].roomNumber,'507');assert.deepEqual(harness.data().children[1],original.children[1]);assert.equal(draws.length,1);
+ assert.equal(refreshes.length,1);assert.equal(pane._roomSaving,false);
+ const failed=harness.moveRoomByDrag(harness.data().children[0],null,'507',card,pane);
+ pending.shift().reject(Error('Палата уже изменена'));await failed;
+ assert.equal(harness.data().children[0].roomNumber,'507');assert.equal(draws.length,1);
+ assert.match(notices.at(-1),/Палата уже изменена/);assert.equal(pane._roomSaving,false);
+ assert.match(source,/if\(Object\.hasOwn\(child,'roomNumber'\)&&child\.childId\)bindRoomDrag/);
+ assert.match(source,/medsi-roster-drag-pending, \.medsi-roster-room-saving/);
+ assert.match(read('tutors/next-settings.css'),/medsi-roster-room-draggable \.medsi-roster-room-badge\{touch-action:none/);
 });

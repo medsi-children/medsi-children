@@ -558,3 +558,22 @@ html[data-staff-role="doctor"] .medsi-reports-switch{grid-template-columns:repea
 .medsi-room-picker-error:empty{display:none}
 @media(max-width:650px){.medsi-roster-line-with-room{gap:7px}.medsi-roster-room-badge{min-width:40px;padding:5px 4px}.medsi-roster-room-caption{font-size:8px}.medsi-roster-room-badge strong{font-size:13px}}
 @media(max-width:355px){.medsi-roster-line-with-room{gap:4px;padding-inline:7px}.medsi-roster-room-badge{min-width:36px;padding:4px 3px}.medsi-roster-line-with-room .medsi-roster-line-actions{gap:3px}.medsi-roster-line-with-room .medsi-roster-status-icon,.medsi-roster-line-with-room .medsi-roster-line-delete{width:29px;height:29px}}
+
+/* Move a linked child to another ward without changing the report order.
+   The compact badge is the dedicated touch grip; the rest still scrolls. */
+.medsi-roster-room-draggable{transition:opacity .15s,background .15s,border-color .15s}
+.medsi-roster-room-draggable .medsi-roster-room-badge{touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.medsi-roster-drag-source{opacity:.42;cursor:grabbing}
+.medsi-roster-room-saving{opacity:.65;pointer-events:none}
+.medsi-room-drop-active.medsi-roster-line{background:#e4f7f5;border-color:#76c2c3;box-shadow:0 0 0 1px #76c2c3}
+.medsi-roster-room.medsi-room-drop-active{color:#16848c;background:#e4f7f5;border-radius:8px;outline:1px solid #9ed5d5}
+.medsi-room-drop-rail{position:fixed;z-index:1510;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);box-sizing:border-box;width:min(460px,calc(100vw - 24px));padding:12px;background:#fff;border:1px solid #c7e4e6;border-radius:17px;box-shadow:0 10px 32px #164c6433;color:#246271;touch-action:none}
+.medsi-room-drop-title{font-size:12px;font-weight:760;text-align:center;margin:0 0 8px;color:#527c84}
+.medsi-room-drop-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+.medsi-room-drop-slot{display:grid;place-items:center;min-height:44px;background:#f1f8f9;border:1px solid #dcebed;border-radius:10px;font-size:15px;font-weight:760;font-variant-numeric:tabular-nums}
+.medsi-room-drop-slot[data-current="1"]{opacity:.42}
+.medsi-room-drop-slot[data-room-drop="none"]{grid-column:span 2;color:#8da2aa}
+.medsi-room-drop-slot.medsi-room-drop-active{background:#c9efeb;border-color:#59bdb6;color:#146a70;box-shadow:0 0 0 1px #59bdb6}
+.medsi-room-drag-ghost{position:fixed;z-index:1511;left:0;top:0;pointer-events:none;max-width:min(240px,calc(100vw - 16px));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:11px 15px;border:1px solid #b2d9dc;border-radius:13px;background:#fff;color:#245b69;font-size:14px;font-weight:750;box-shadow:0 7px 22px #164c6433}
+@media(hover:hover) and (pointer:fine){.medsi-roster-room-draggable,.medsi-roster-room-draggable .medsi-roster-line-name{cursor:grab}}
+.medsi-roster-room-draggable .medsi-roster-room-caption::after{content:'';display:inline-block;width:5px;height:8px;margin-left:3px;vertical-align:-1px;background:radial-gradient(circle,#8daab2 1px,transparent 1.1px) 0 0/3px 4px;opacity:.85}

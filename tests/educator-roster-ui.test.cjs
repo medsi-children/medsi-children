@@ -30,7 +30,7 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
   assert.match(html,/next-settings\.css\?v=20261231-roster-room-number-1/);
-  assert.match(html,/next-settings\.js\?v=20261231-roster-room-number-1/);
+  assert.match(html,/next-settings\.js\?v=20261231-roster-room-empty-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -379,7 +379,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261231-roster-room-number-1/);
+  assert.match(html,/next-settings\.js\?v=20261231-roster-room-empty-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -1962,7 +1962,8 @@ test('inactive wards are not sections or drag destinations and existing assignme
  assert.match(source,/medsi-room-empty-visible/);
  assert.doesNotMatch(read('tutors/next-settings.css'),/medsi-roster-room-caption|medsi-room-drop-rail/);
  assert.doesNotMatch(source,/medsi-roster-room-caption/);
- assert.match(source,/badge\.append\(textNode\('strong','',assigned===null\?'\?\?\?':String\(assigned\)\)\)/);
+ assert.match(source,/if\(assigned!==null\)badge\.append\(textNode\('strong','',String\(assigned\)\)\)/);
+ assert.match(source,/badge\.setAttribute\('aria-label',assigned===null\?'Назначить палату'/);
  assert.match(source,/room===null\?'Палата не указана':'Палата '\+room/);
 });
 

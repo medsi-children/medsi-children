@@ -29,8 +29,8 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.doesNotMatch(css,/dark layered Settings tiles/);
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
-  assert.match(html,/next-settings\.css\?v=20261231-roster-ward-drag-1/);
-  assert.match(html,/next-settings\.js\?v=20261231-roster-ward-drag-1/);
+  assert.match(html,/next-settings\.css\?v=20261231-roster-ward-drag-2/);
+  assert.match(html,/next-settings\.js\?v=20261231-roster-ward-drag-2/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -379,7 +379,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261231-roster-ward-drag-1/);
+  assert.match(html,/next-settings\.js\?v=20261231-roster-ward-drag-2/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -1916,27 +1916,80 @@ test('manual wards sort from 501 to 510, newest registrations first, copy names 
 test('drag ward move confirms the server before reorder, preserves exact child identity and refuses overlapping writes',async()=>{
  const source=read('tutors/next-settings.js');
  const start=source.indexOf('  async function moveRoomByDrag('),end=source.indexOf('  function openRoomPicker(',start);
+ const helperStart=source.indexOf('  function activeRosterRooms('),helperEnd=source.indexOf('  function rosterGroupRoom(',helperStart);
  const writes=[],draws=[],refreshes=[],notices=[],pending=[];
  const original={children:[{childId:'synthetic-drag-a',roomNumber:'501',firstName:'Алина',registrationAt:200},{childId:'synthetic-drag-b',roomNumber:'510',firstName:'Алина',registrationAt:100}]};
  const harness=new Function('request','renderRoster','refreshRoster','notifyOperation','initial',
-  "let opened=true,activeTab='roster',rosterRefreshPromise=null,rosterData=initial;"+source.slice(start,end)+";return {moveRoomByDrag,data:()=>rosterData};")(
+  "let opened=true,activeTab='roster',rosterRefreshPromise=null,rosterData=initial;"+source.slice(helperStart,helperEnd)+source.slice(start,end)+";return {moveRoomByDrag,data:()=>rosterData};")(
   (...args)=>{writes.push(args);return new Promise((resolve,reject)=>pending.push({resolve,reject}))},
   data=>draws.push(data),async opts=>refreshes.push(opts),msg=>notices.push(msg),original);
  const card={classList:{add(){},remove(){}}},pane={};
  const child=original.children[0];
- await harness.moveRoomByDrag(child,'501','501',card,pane);assert.equal(writes.length,0);
- const move=harness.moveRoomByDrag(child,'507','501',card,pane);
- assert.deepEqual(writes[0],['/lab/admin/roster/edit','POST',{kind:'room',childId:child.childId,roomNumber:'507',expectedRoomNumber:'501'},{silent:true}]);
+ await harness.moveRoomByDrag(child,'501','501',card,pane);
+ await harness.moveRoomByDrag(child,'506','501',card,pane);await harness.moveRoomByDrag(child,'507','501',card,pane);assert.equal(writes.length,0);
+ const move=harness.moveRoomByDrag(child,'508','501',card,pane);
+ assert.deepEqual(writes[0],['/lab/admin/roster/edit','POST',{kind:'room',childId:child.childId,roomNumber:'508',expectedRoomNumber:'501'},{silent:true}]);
  assert.equal(draws.length,0);assert.equal(harness.data().children[0].roomNumber,'501');
  await harness.moveRoomByDrag(original.children[1],null,'510',card,pane);assert.equal(writes.length,1);
- pending.shift().resolve({childId:child.childId,roomNumber:'507'});await move;
- assert.equal(harness.data().children[0].roomNumber,'507');assert.deepEqual(harness.data().children[1],original.children[1]);assert.equal(draws.length,1);
+ pending.shift().resolve({childId:child.childId,roomNumber:'508'});await move;
+ assert.equal(harness.data().children[0].roomNumber,'508');assert.deepEqual(harness.data().children[1],original.children[1]);assert.equal(draws.length,1);
  assert.equal(refreshes.length,1);assert.equal(pane._roomSaving,false);
- const failed=harness.moveRoomByDrag(harness.data().children[0],null,'507',card,pane);
+ const failed=harness.moveRoomByDrag(harness.data().children[0],null,'508',card,pane);
  pending.shift().reject(Error('Палата уже изменена'));await failed;
- assert.equal(harness.data().children[0].roomNumber,'507');assert.equal(draws.length,1);
+ assert.equal(harness.data().children[0].roomNumber,'508');assert.equal(draws.length,1);
  assert.match(notices.at(-1),/Палата уже изменена/);assert.equal(pane._roomSaving,false);
  assert.match(source,/if\(Object\.hasOwn\(child,'roomNumber'\)&&child\.childId\)bindRoomDrag/);
  assert.match(source,/medsi-roster-drag-pending, \.medsi-roster-room-saving/);
  assert.match(read('tutors/next-settings.css'),/medsi-roster-room-draggable \.medsi-roster-room-badge\{touch-action:none/);
+});
+
+test('inactive wards are not sections or drag destinations and existing assignments remain visible',()=>{
+ const source=read('tutors/next-settings.js'),begin=source.indexOf('  function rosterRoom(value)'),end=source.indexOf('  function appendRosterCopy(',begin);
+ const helpers=new Function(source.slice(begin,end)+';return {activeRosterRooms,rosterGroupRoom,rosterRoom,rosterRoomFirst};')();
+ assert.deepEqual(helpers.activeRosterRooms(),['501','502','503','504','505','508','509','510']);
+ assert.equal(helpers.rosterGroupRoom('506'),null);assert.equal(helpers.rosterGroupRoom('507'),null);
+ assert.equal(helpers.rosterRoom('506'),506,'raw assigned room preserved for existing badge/concurrency');
+ assert.equal(helpers.rosterRoom('507'),507);
+ assert.doesNotMatch(source,/medsi-room-drop-rail|medsi-room-drop-slot/);
+ assert.match(source,/pane.insertBefore\(heading,next\|\|pane.querySelector\('\.medsi-roster-copy'\)\)/);
+ assert.match(source,/medsi-room-empty-visible/);
+ assert.doesNotMatch(read('tutors/next-settings.css'),/medsi-roster-room-caption::after|medsi-room-drop-rail/);
+});
+
+test('pointer gesture reveals inline active rooms, drops into the actual list and collapses after release or cancel',()=>{
+ const source=read('tutors/next-settings.js');
+ const start=source.indexOf('  function bindRoomDrag('),end=source.indexOf('  async function moveRoomByDrag(',start);
+ const helperStart=source.indexOf('  function rosterRoom(value)'),helperEnd=source.indexOf('  function rosterGroupRoom(',helperStart);
+ const timers=[],writes=[],listeners=new Map();let hit=null;
+ function node(tag,cls='',label=''){
+  const classes=new Set(cls.split(' ').filter(Boolean));
+  const n={tag,children:[],dataset:{},style:{},textContent:label,isConnected:true,offsetWidth:120,
+   classList:{add(...items){items.forEach(x=>classes.add(x))},remove(...items){items.forEach(x=>classes.delete(x))},contains(x){return classes.has(x)},toggle(x,on){on?classes.add(x):classes.delete(x)}},
+   append(...items){items.forEach(item=>{item.parent=this;this.children.push(item)})},
+   insertBefore(item,before){item.parent=this;const at=this.children.indexOf(before);this.children.splice(at<0?this.children.length:at,0,item)},
+   contains(item){return item===this||this.children.some(c=>c.contains(item))},
+   remove(){if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);this.isConnected=false},
+   closest(sel){if(sel==='[data-room-drop]')return this.dataset.roomDrop?this:this.parent?.closest(sel);return null},
+   setAttribute(){},setPointerCapture(){},hasPointerCapture(){return false},releasePointerCapture(){},
+   querySelectorAll(sel){const matches=c=>sel==='h3[data-room-drop]'?c.tag==='h3'&&c.dataset.roomDrop:sel==='[data-room-drop]'?c.dataset.roomDrop:sel.startsWith('.')&&c.classList.contains(sel.slice(1));return this.children.flatMap(c=>[...(matches(c)?[c]:[]),...c.querySelectorAll(sel)])},
+   querySelector(sel){return this.querySelectorAll(sel)[0]??null}};
+  return n;
+ }
+ const pane=node('div'),card=node('div'),badge=node('button','medsi-roster-room-badge'),body=node('body');
+ card.dataset.roomDrop='501';card.append(badge);
+ const h501=node('h3','medsi-roster-room','Палата 501'),h508=node('h3','medsi-roster-room','Палата 508'),copy=node('button','medsi-roster-copy');
+ h501.dataset.roomDrop='501';h508.dataset.roomDrop='508';pane.append(h501,card,h508,copy);
+ const document={body,elementFromPoint:()=>hit,addEventListener:(type,fn)=>listeners.set(type,fn),removeEventListener:(type,fn)=>{if(listeners.get(type)===fn)listeners.delete(type)}};
+ const window={innerWidth:390,innerHeight:800,addEventListener(){},removeEventListener(){}};
+ const run=new Function('document','window','textNode','requestAnimationFrame','cancelAnimationFrame','setTimeout','moveRoomByDrag',source.slice(helperStart,helperEnd)+source.slice(start,end)+';return bindRoomDrag;')(document,window,node,()=>1,()=>{},fn=>timers.push(fn),(...args)=>writes.push(args));
+ const child={childId:'drag-fixture',roomNumber:'501',firstName:'Тест'};run(card,badge,child,pane);
+ const event=(x,y,target=badge)=>({isPrimary:true,button:0,pointerId:1,pointerType:'touch',clientX:x,clientY:y,target,preventDefault(){},stopPropagation(){}});
+ card.onpointerdown(event(100,100));listeners.get('pointermove')(event(103,103));assert.equal(pane.querySelectorAll('.medsi-roster-room-empty').length,0);
+ listeners.get('pointermove')(event(100,140));
+ assert.deepEqual(pane.querySelectorAll('h3[data-room-drop]').map(x=>x.dataset.roomDrop),['501','502','503','504','505','508','509','510','none']);
+ assert.equal(body.children.length,1);assert.equal(body.children[0].classList.contains('medsi-room-drag-ghost'),true);
+ hit=pane.querySelectorAll('h3[data-room-drop]').find(x=>x.dataset.roomDrop==='504');listeners.get('pointermove')(event(100,300));assert.equal(hit.classList.contains('medsi-room-drop-active'),true);
+ listeners.get('pointerup')(event(100,300));assert.deepEqual(writes.map(x=>[x[0].childId,x[1],x[2]]),[['drag-fixture','504','501']]);
+ assert.equal(body.children.length,0);assert.equal(pane.querySelectorAll('.medsi-room-empty-visible').length,0);timers.splice(0).forEach(fn=>fn());assert.deepEqual(pane.querySelectorAll('h3[data-room-drop]').map(x=>x.dataset.roomDrop),['501','508']);
+ card.onpointerdown(event(100,100));listeners.get('pointermove')(event(100,150));listeners.get('pointercancel')(event(100,150));timers.splice(0).forEach(fn=>fn());assert.equal(writes.length,1);assert.equal(pane.querySelectorAll('.medsi-roster-room-empty').length,0);
 });

@@ -344,20 +344,12 @@
       return block;
     }
     for(const service of neuroServices){
-      const planned=patient[service.key+'Planned'],completed=patient[service.key+'Completed'];
-      const row=node('div','patient-eeg patient-neuro-line');
-      const badge=node('span','patient-eeg-status patient-meter-'+(planned==null?'unknown':planned?'yes':'no'),service.label+': '+(planned==null?'нет данных':planned?'есть':'нет'));
-      if(planned==null){
-        const explanation='Назначение не подтверждено доступным планом.';
-        badge.title=explanation;badge.setAttribute('aria-description',explanation);
-      }
+      const state=neurologyServiceState(patient,service);
+      const row=node('div','patient-eeg patient-neuro-line patient-neuro-live-line');
+      row.append(node('span','patient-neuro-service-label',service.label));
+      const badge=node('span','patient-neuro-text patient-neuro-text-'+state,neurologyLabels[state]);
+      if(state==='unknown')badge.title='Оплата не подтверждена доступным планом.';
       row.append(badge);
-      if(planned===true){
-        const state=completed===true?'yes':'no';
-        const label=completed===true?'Выполнено: да':'Выполнено: нет';
-        row.append(node('span','patient-neuro-completion patient-meter-'+state,label));
-        const check=eegCheck(patient,service);if(check)row.append(check);
-      }else row.append(node('span','patient-neuro-empty','—'));
       block.append(row);
     }
     return block;
@@ -992,12 +984,18 @@
     syncQuickNavigation();
     if(historyMode!=='live')loadHistory();else if(loaded||wasHistory)renderPatients();
   }
+  // The same verified plan total and completion flag drive both views.
+  const neurologyLabels={done:'Сделано',pending:'Оплачено, не сделано',absent:'Не оплачено',unknown:'Нет данных'};
+  function neurologyServiceState(patient,service){
+    const paid=patient[service.key+'Planned'];
+    return paid===false?'absent':paid!==true?'unknown':patient[service.key+'Completed']===true?'done':'pending';
+  }
   function neurologyStatusBadge(state){
-    const status={done:['✓','Выполнено'],pending:['','Не выполнено'],absent:['—','Не назначено'],unknown:['?','Нет данных']}[state];
-    const badge=node('span','patient-neuro-symbol patient-neuro-'+state,status[0]);
+    const status={done:'✓',pending:'',absent:'—',unknown:'?'}[state];
+    const badge=node('span','patient-neuro-symbol patient-neuro-'+state,status);
     badge.setAttribute('role','img');
-    badge.setAttribute('aria-label',status[1]);
-    badge.title=status[1];
+    badge.setAttribute('aria-label',neurologyLabels[state]);
+    badge.title=neurologyLabels[state];
     return badge;
   }
   function neurologyTable(rows){
@@ -1015,9 +1013,9 @@
       const name=node('th','patient-neuro-name',displayChildName(patient.childName,staffRole)||'Имя ребёнка не указано');
       name.setAttribute('scope','row');row.append(name);
       for(const service of neuroServices){
-        const planned=patient[service.key+'Planned'],completed=patient[service.key+'Completed'];
+        const completed=patient[service.key+'Completed'];
         const cell=node('td','patient-neuro-cell');
-        const state=planned==null?'unknown':planned===false?'absent':completed===true?'done':'pending';
+        const state=neurologyServiceState(patient,service);
         const check=eegCheck(patient,service);
         if(check){
           const action=completed===true?'Снять отметку':'Отметить выполненным';
@@ -1030,7 +1028,7 @@
     }
     table.append(body);section.append(table);
     const legend=node('div','patient-neuro-legend');
-    for(const [state,label] of [['done','Выполнено'],['pending','Не выполнено'],['absent','Не назначено'],['unknown','Нет данных']]){
+    for(const [state,label] of Object.entries(neurologyLabels)){
       const item=node('span','patient-neuro-legend-item');
       const mark=neurologyStatusBadge(state);mark.setAttribute('aria-hidden','true');item.append(mark,node('span','',label));legend.append(item);
     }

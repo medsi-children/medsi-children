@@ -265,6 +265,16 @@ details.patient-psychology[open] .patient-psychology-chevron {transform:rotate(2
 .patient-neuro-line .patient-eeg-status {font-size:12px;line-height:1.35;overflow-wrap:anywhere}
 .patient-neuro-completion {font-size:11px;font-weight:650;color:var(--patient-meter-color,currentColor);white-space:nowrap}
 .patient-neuro-empty {grid-column:2/4;text-align:right;opacity:.5;padding-right:4px}
+.patient-neuro-live-line {grid-template-columns:minmax(0,1fr) minmax(0,auto)}
+.patient-neuro-service-label {font-size:12px;font-weight:650}
+.patient-neuro-text {display:inline-flex;align-items:center;justify-self:end;gap:5px;font-size:12px;font-weight:650;line-height:1.35;text-align:right}
+.patient-neuro-text::before {content:"";width:7px;height:7px;flex:none;border-radius:50%;background:currentColor}
+.patient-neuro-text-absent,.patient-neuro-text-unknown {color:#647782}
+.patient-neuro-text-pending {color:#92600f}
+.patient-neuro-text-done {color:#16834b}
+[data-staff-theme="night"] .patient-neuro-text-absent,[data-staff-theme="night"] .patient-neuro-text-unknown {color:#aebfc6}
+[data-staff-theme="night"] .patient-neuro-text-pending {color:#f2c36d}
+[data-staff-theme="night"] .patient-neuro-text-done {color:#9ae0b8}
 .patient-neuro-line .patient-eeg-check {width:30px;height:30px}
 @media(max-width:360px){.patient-neuro-line{gap:4px;padding-inline:5px}.patient-quick-eeg svg{display:none}}
 
@@ -289,7 +299,7 @@ details.patient-psychology[open] .patient-psychology-chevron {transform:rotate(2
 .patient-neuro-absent {color:#91a3ad}
 .patient-neuro-unknown {background:color-mix(in srgb,currentColor 9%,transparent);color:#718892;font-size:14px;font-weight:750}
 .patient-neuro-legend {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;padding:0 8px;font-size:12px;color:inherit;opacity:.88}
-.patient-neuro-legend-item {display:flex;align-items:center;gap:7px;white-space:nowrap}
+.patient-neuro-legend-item {display:flex;align-items:center;gap:7px;min-width:0;line-height:1.3}
 .patient-neuro-legend-item .patient-neuro-symbol {width:20px;height:20px;font-size:14px;flex:none;margin:0}
 [data-staff-theme="night"] .patient-neuro-cell .patient-eeg-checked,[data-staff-theme="night"] .patient-neuro-done {background:#25483b;color:#9ae0b8;border-color:#6dbd95}
 [data-staff-theme="night"] .patient-neuro-unknown {color:#aebfc6}

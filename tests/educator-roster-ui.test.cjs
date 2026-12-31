@@ -1057,7 +1057,7 @@ test('shared patient screen keeps its header clear of the mobile safe area in bo
  assert.match(css,/#screenPatients\s*\{padding-top:max\(14px,calc\(env\(safe-area-inset-top,0px\) \+ 10px\)\)\}/);
  for(const path of ['tutors.html','doctors.html']){
   const html=read(path);assert.match(html,/viewport-fit=cover/);
-  assert.match(html,/shared-patients\.css\?v=patient-finance-2026-1/);
+  assert.match(html,/shared-patients\.css\?v=patient-neuro-payment-2026-1/);
   assert.ok(html.indexOf('/tutors/shared-patients.css')>html.indexOf('/tutors/next-settings.css'));
  }
  assert.match(read('tutors/full-web.js'),/patientScreen\.scrollTop=0/);
@@ -1334,8 +1334,8 @@ test('corner controls honor hidden and account position before deferred styles l
 test('neurologist plan and completion distinguish unknown from no; ordinary doctor cards stay uncluttered',()=>{
   const js=read('tutors/shared-patients.js');
   assert.match(js,/label:'ЭЭГ'/);assert.match(js,/label:'Осмотр'/);
-  assert.match(js,/planned==null\?'нет данных':planned\?'есть':'нет'/);
-  assert.match(js,/completed===true\?'Выполнено: да':'Выполнено: нет'/);
+  assert.match(js,/done:'Сделано',pending:'Оплачено, не сделано',absent:'Не оплачено',unknown:'Нет данных'/);
+  assert.match(js,/paid===false\?'absent':paid!==true\?'unknown':patient\[service.key\+'Completed'\]===true\?'done':'pending'/);
   assert.match(js,/if\(active==='eeg'\)content.append\(neurologyStrip\(patient\)\)/);
   assert.doesNotMatch(js,/checks\.append\(walk\)/);
 });
@@ -1407,6 +1407,8 @@ test('doctors have global neurology and walking lists plus individual clinical s
     assert.deepEqual(section.children.map(c=>c.textContent),['Психолог','Невролог']);
     section.children[1].onclick();
     assert.ok(find(list().children[2],n=>n.className?.split(' ').includes('patient-eeg')));
+    assert.equal(find(list().children[2],n=>n.className==='patient-neuro-text patient-neuro-text-pending').textContent,'Оплачено, не сделано');
+    assert.equal(find(list().children[2],n=>n.dataset?.neuroService),undefined,'individual card is read-only');
     const refreshed=find(list().children[2],n=>n.className==='patient-clinical-segments');
     refreshed.children[0].onclick();
     assert.match(flatten(list().children[2]).replace(/\s+/gu,' '),/Тестовый специалист ИК 2\/4/);
@@ -1425,7 +1427,7 @@ test('doctors have global neurology and walking lists plus individual clinical s
   assert.deepEqual(table().children[0].children[0].children.map(c=>c.textContent),['Пациент','ЭЭГ','Осмотр']);
   assert.equal(matrix().length,4);
   assert.deepEqual(matrix().map(r=>r.children[0].textContent),['А Тест','Б Тест','В Тест','Г Тест']);
-  assert.equal(status(0,1).attrs['aria-label'],'Не назначено');
+  assert.equal(status(0,1).attrs['aria-label'],'Не оплачено');
   assert.equal(status(0,2).attrs['aria-label'],'Нет данных');
   assert.equal(status(1,1).attrs['aria-label'],'Нет данных');
   assert.equal(status(1,1).tag,'span');assert.equal(status(0,1).tag,'span');
@@ -1435,8 +1437,8 @@ test('doctors have global neurology and walking lists plus individual clinical s
     assert.equal(eeg.textContent,'');assert.equal(eeg.attrs['aria-pressed'],'false');
     assert.equal(neuro.textContent,'');assert.equal(neuro.attrs['aria-pressed'],'false');
   }else{
-    assert.equal(status(2,1).attrs['aria-label'],'Не выполнено');
-    assert.equal(status(3,2).attrs['aria-label'],'Выполнено');
+    assert.equal(status(2,1).attrs['aria-label'],'Оплачено, не сделано');
+    assert.equal(status(3,2).attrs['aria-label'],'Сделано');
   }
   if(editable){
     await eeg.onclick();
@@ -1453,13 +1455,10 @@ test('doctors have global neurology and walking lists plus individual clinical s
     const section=find(card,n=>n.className==='patient-clinical-segments');
     section.children[1].onclick();
     const updated=list().children[2];
-    if(editable){
-      assert.equal(find(updated,n=>n.dataset?.neuroService==='eeg').attrs['aria-pressed'],'true');
-      assert.equal(find(updated,n=>n.dataset?.neuroService==='neuro').attrs['aria-pressed'],'true');
-    }else{
-      assert.equal(calls.length,0);
-      assert.equal(find(updated,n=>n.dataset?.neuroService==='eeg'),undefined);
-    }
+    assert.equal(find(updated,n=>n.dataset?.neuroService),undefined);
+    const badges=find(updated,n=>n.className==='patient-neurology').children.map(row=>row.children[1].textContent);
+    assert.deepEqual(badges,editable?['Сделано','Сделано']:['Оплачено, не сделано','Оплачено, не сделано']);
+    if(!editable)assert.equal(calls.length,0);
     find(updated,n=>n.className==='patient-clinical-segments').children[1].onclick();
   }
   tabs()[1].onclick();assert.deepEqual(labels(),['Можно гулять: да','Можно гулять: нет']);
@@ -1609,7 +1608,7 @@ test('professor rounds use the same section typography and preserve unfamiliar s
  assert.equal(nodes.find(n=>n.className==='patient-intake-title').textContent,'ЗАКЛЮЧЕНИЕ ПО КЛИНИЧЕСКОМУ ОБХОДУ ПРОФЕССОРА');
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-section-heading').map(n=>n.textContent),['ОСОБЕННОСТИ ДИНАМИКИ','ЗАКЛЮЧЕНИЕ']);
  assert.deepEqual(nodes.filter(n=>n.className==='patient-intake-paragraph').map(n=>n.textContent),['Синтетический текст без изменений.',' Следующая исходная строка.']);
- for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-archive-fallback-2026-1/);
+ for(const path of ['tutors.html','doctors.html'])assert.match(read(path),/shared-patients\.js\?v=patient-neuro-payment-2026-1/);
 });
 
 test('orders preamble shows weight and height only as numeric values, without placeholders',()=>{
@@ -1851,11 +1850,12 @@ test('archive import status remains concise, verifies role-authenticated endpoin
  assert.match(source,/String\(b\.discharge\|\|''\)\.localeCompare\(String\(a\.discharge\|\|''\)\)/);
 });
 
-test('archive neurology uses binary final statuses and one missing-plan label without changing live UI',()=>{
+test('archive keeps binary final statuses while current cards use payment and completion',()=>{
  const source=read('tutors/shared-patients.js'),start=source.indexOf('  function neurologyStrip('),end=source.indexOf('  function walkCheck(',start);
  const node=(tag,className,text='')=>({tag,className,textContent:text,children:[],append(...items){this.children.push(...items)},setAttribute(){}});
  const neuroServices=[{key:'eeg',label:'ЭЭГ'},{key:'neuro',label:'Осмотр'}];
- const render=new Function('node','neuroServices','eegCheck',source.slice(start,end)+';return neurologyStrip')(node,neuroServices,()=>null);
+ const stateStart=source.indexOf('  const neurologyLabels='),stateEnd=source.indexOf('  function neurologyStatusBadge(',stateStart);
+ const render=new Function('node','neuroServices',source.slice(stateStart,stateEnd)+source.slice(start,end)+';return neurologyStrip')(node,neuroServices);
  const result=render({archived:true,archiveFinalServices:{available:true,present:true,eeg:true,neuro:false}});
  assert.equal(result.children[0].children[1].textContent,'✓ Выполнено');
  assert.match(result.children[0].children[1].className,/patient-meter-yes/);
@@ -1871,8 +1871,12 @@ test('archive neurology uses binary final statuses and one missing-plan label wi
  assert.equal(fallback.children[1].children[0].textContent,'Осмотр: нет');
  assert.equal(fallback.children[1].children.length,1);
  const live=render({archived:false,eegPlanned:true,eegCompleted:null,neuroPlanned:null});
- assert.equal(live.children[0].children[1].textContent,'Выполнено: нет');
- assert.equal(live.children[1].children[0].textContent,'Осмотр: нет данных');
+ assert.equal(live.children[0].children[1].textContent,'Оплачено, не сделано');
+ assert.equal(live.children[1].children[1].textContent,'Нет данных');
+ const unpaid=render({eegPlanned:false,eegCompleted:true,neuroPlanned:true,neuroCompleted:true});
+ assert.equal(unpaid.children[0].children[1].textContent,'Не оплачено','verified unpaid overrides stale completion');
+ assert.equal(unpaid.children[1].children[1].textContent,'Сделано');
+ assert.equal(unpaid.children[0].children.length,2,'no edit control or confusing dash in the card');
 });
 
 test('archive professor result labels share the existing document vocabulary and preserve original result buttons',()=>{

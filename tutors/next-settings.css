@@ -538,8 +538,7 @@ html[data-staff-role="doctor"] .medsi-reports-switch{grid-template-columns:repea
 
 /* A room is a small operational badge, not another primary action. */
 .medsi-roster-line-with-room{grid-template-columns:minmax(0,1fr) auto auto;gap:9px}
-.medsi-roster-room-badge{appearance:none;display:grid;place-items:center;gap:1px;min-width:45px;padding:5px 6px;border:1px solid #dcebed;border-radius:10px;background:#f1f8f9;color:#416f7b;cursor:pointer;font:inherit;line-height:1.05}
-.medsi-roster-room-caption{font-size:9px;font-weight:650;color:#829ba4}
+.medsi-roster-room-badge{appearance:none;display:grid;place-items:center;min-width:45px;min-height:32px;padding:5px 6px;border:1px solid #dcebed;border-radius:10px;background:#f1f8f9;color:#416f7b;cursor:pointer;font:inherit;line-height:1.05}
 .medsi-roster-room-badge strong{font-size:15px;letter-spacing:.015em;font-weight:780;font-variant-numeric:tabular-nums}
 .medsi-roster-room-badge[data-assigned="0"]{background:#f7f9fa;border-color:#e4ebee;color:#9aafb7}
 .medsi-roster-room-badge:focus-visible,.medsi-room-wheel:focus-visible{outline:2px solid #83c7ce;outline-offset:3px}
@@ -556,7 +555,7 @@ html[data-staff-role="doctor"] .medsi-reports-switch{grid-template-columns:repea
 .medsi-room-picker-actions button{width:100%;min-height:42px}
 .medsi-room-picker-error{font-size:12px;line-height:1.35;color:#b24761;margin-bottom:8px}
 .medsi-room-picker-error:empty{display:none}
-@media(max-width:650px){.medsi-roster-line-with-room{gap:7px}.medsi-roster-room-badge{min-width:40px;padding:5px 4px}.medsi-roster-room-caption{font-size:8px}.medsi-roster-room-badge strong{font-size:13px}}
+@media(max-width:650px){.medsi-roster-line-with-room{gap:7px}.medsi-roster-room-badge{min-width:40px;padding:5px 4px}.medsi-roster-room-badge strong{font-size:13px}}
 @media(max-width:355px){.medsi-roster-line-with-room{gap:4px;padding-inline:7px}.medsi-roster-room-badge{min-width:36px;padding:4px 3px}.medsi-roster-line-with-room .medsi-roster-line-actions{gap:3px}.medsi-roster-line-with-room .medsi-roster-status-icon,.medsi-roster-line-with-room .medsi-roster-line-delete{width:29px;height:29px}}
 
 /* Move a linked child to another ward without changing the report order.

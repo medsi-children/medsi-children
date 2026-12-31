@@ -641,7 +641,7 @@
         const badge=textNode('button','medsi-roster-room-badge','');
         badge.type='button';badge.dataset.assigned=assigned===null?'0':'1';
         badge.setAttribute('aria-label',assigned===null?'Назначить палату':'Палата '+assigned+', изменить');
-        badge.append(textNode('span','medsi-roster-room-caption','Палата'),textNode('strong','',assigned===null?'???':String(assigned)));
+        badge.append(textNode('strong','',assigned===null?'???':String(assigned)));
         badge.onclick=()=>openRoomPicker(child,badge,pane);
         if(Object.hasOwn(child,'roomNumber')&&child.childId)bindRoomDrag(card,badge,child,pane);
         card.append(badge);

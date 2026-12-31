@@ -29,8 +29,8 @@ test('approved minimalist educator settings preserve reports, compact roster and
   assert.doesNotMatch(css,/dark layered Settings tiles/);
   assert.match(css,/medsi-tile-push\[data-enabled="1"\]/);
   assert.match(css,/medsi-roster-status-icon/);
-  assert.match(html,/next-settings\.css\?v=20261231-roster-ward-drag-2/);
-  assert.match(html,/next-settings\.js\?v=20261231-roster-ward-drag-2/);
+  assert.match(html,/next-settings\.css\?v=20261231-roster-room-number-1/);
+  assert.match(html,/next-settings\.js\?v=20261231-roster-room-number-1/);
   assert.doesNotMatch(js,/Выбрать ребёнка по сырому отчёту|Очистить удалённых детей/);
   assert.doesNotMatch(js,/Старая привязка — нужна проверка/);
   assert.match(js,/Нужна проверка привязки/);
@@ -379,7 +379,7 @@ test('roster refresh runs only in the open reports-and-names panel',()=>{
   assert.match(js,/library.classList.remove\('hidden'\);\s*startRosterPolling\(\)/);
   assert.match(js,/stopRosterPolling\(\);\s*if\(returnToSettings\)/);
   assert.match(js,/if\(!silent\)beginOperation\(\)/);
-  assert.match(html,/next-settings\.js\?v=20261231-roster-ward-drag-2/);
+  assert.match(html,/next-settings\.js\?v=20261231-roster-room-number-1/);
 });
 
 test('educator report tabs use four columns only on wide desktop layouts',()=>{
@@ -915,7 +915,7 @@ test('staff therapy reader and child history use parent formatting and role capa
  assert.match(history,/MedsiPsychologyFormatter\.render/);assert.match(history,/child-report-history/);assert.match(history,/staff\/therapy\/history/);assert.match(history,/report-calendar-day/);
 });
 
-test('administrator eye opens four live role panels without replacing team authentication',()=>{
+test('administrator eye offers three preview buttons without replacing team authentication',()=>{
  const html=read('tutors.html'),calendar=read('tutors/ward-calendar.js'),main=read('tutors/full-web.js'),preview=read('tutors/staff-preview.js');
  const script=html.match(/<script>\s*\(function\(\)\{\s*var route=[\s\S]*?<\/script>/)[0].replace(/^<script>|<\/script>$/g,'');
  const saved={role:'administrator',token:'admin-token'};
@@ -928,6 +928,9 @@ test('administrator eye opens four live role panels without replacing team authe
  new Function('window','document','location','localStorage','sessionStorage',script)(window,document,{pathname:'/doctors',search:'?staffPreview=1'},{getItem:()=>JSON.stringify(saved)},{getItem:()=>JSON.stringify({profile:'director',token:'preview-token'})});
  assert.equal(window.MedsiStaffPreview,false);
  assert.match(calendar,/\['director','Директор','#555b63'/);
+ const definitions=calendar.slice(calendar.indexOf('const defs=[',calendar.indexOf('function installStaffPreview')),calendar.indexOf('let opening=false;',calendar.indexOf('function installStaffPreview')));
+ assert.deepEqual([...definitions.matchAll(/\['(psychologist|educator|doctor|director)',/g)].map(m=>m[1]),['psychologist','doctor','director']);
+
  assert.match(calendar,/if\(actualRole!=='administrator'\)return/);
  assert.match(calendar,/fetch\('\/lab\/staff-preview'/);
  assert.match(main,/fetch\('\/lab\/staff-preview\/session'/);
@@ -946,7 +949,7 @@ test('shared calendar exposes optional multiline event descriptions safely',()=>
  assert.match(css,/\.ward-calendar-event-description\{[^}]*white-space:pre-wrap/);
  for(const html of ['tutors.html','doctors.html']){
    assert.match(read(html),/ward-calendar\.css\?v=20261130-event-description-1/);
-   assert.match(read(html),/ward-calendar\.js\?v=(?:staff-names-1|patient-history-menu-1)/);
+   assert.match(read(html),/ward-calendar\.js\?v=20261231-preview-three-1/);
  }
 });
 
@@ -1758,7 +1761,7 @@ test('patient history shortcuts stay directly below the patient list after staff
   layout(role);const buttons=host.children.map(node=>node.name);const pos=buttons.indexOf('#tutorPatientsOpen');assert.equal(buttons[pos+1],'#patientHistoryMenu');
   if(role==='doctor'||role==='psychologist')assert.equal(pos,0);else assert.equal(pos,buttons.length-2);
  }
- assert.match(read('tutors.html'),/ward-calendar\.js\?v=patient-history-menu-1/);
+ assert.match(read('tutors.html'),/ward-calendar\.js\?v=20261231-preview-three-1/);
 });
 
 test('finance graph palette offers three icon-only styles and charts never connect missing days',()=>{
@@ -1957,7 +1960,10 @@ test('inactive wards are not sections or drag destinations and existing assignme
  assert.doesNotMatch(source,/medsi-room-drop-rail|medsi-room-drop-slot/);
  assert.match(source,/pane.insertBefore\(heading,next\|\|pane.querySelector\('\.medsi-roster-copy'\)\)/);
  assert.match(source,/medsi-room-empty-visible/);
- assert.doesNotMatch(read('tutors/next-settings.css'),/medsi-roster-room-caption::after|medsi-room-drop-rail/);
+ assert.doesNotMatch(read('tutors/next-settings.css'),/medsi-roster-room-caption|medsi-room-drop-rail/);
+ assert.doesNotMatch(source,/medsi-roster-room-caption/);
+ assert.match(source,/badge\.append\(textNode\('strong','',assigned===null\?'\?\?\?':String\(assigned\)\)\)/);
+ assert.match(source,/room===null\?'Палата не указана':'Палата '\+room/);
 });
 
 test('pointer gesture reveals inline active rooms, drops into the actual list and collapses after release or cancel',()=>{
